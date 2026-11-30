@@ -586,10 +586,10 @@ class ParameterGroupCollection(BaseCollection):
         ParameterGroup
             The newly created group, populated with its assigned Parameter Group ID.
         """
-        if parameter_group.tags:
-            parameter_group.tags = resolve_tags(session=self.session, tags=parameter_group.tags)
         for parameter in parameter_group.parameters:
             ensure_new_row_unit_pair(parameter)
+        if parameter_group.tags:
+            parameter_group.tags = resolve_tags(session=self.session, tags=parameter_group.tags)
 
         response = self.session.post(
             self.base_path,

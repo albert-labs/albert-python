@@ -598,6 +598,77 @@ def test_update_units(client: Albert, seed_prefix: str, static_length_units: dic
             client.data_columns.delete(id=data_column.id)
 
 
+def test_create_rejects_family_only_parameter_before_writes(
+    client: Albert,
+    seed_prefix: str,
+    seeded_parameters: list[Parameter],
+    static_length_units: dict[str, dict],
+):
+    """Test that invalid new parameters do not create a template or tags."""
+    name = f"{seed_prefix} - Invalid create"
+    tag = f"{seed_prefix}-invalid-create"
+    family_id = static_length_units["m"]["unitFamilies"][0]["familyId"]
+
+    with pytest.raises(ValueError, match="without unit"):
+        client.data_templates.create(
+            data_template=DataTemplate(
+                name=name,
+                tags=[Tag(tag=tag)],
+                parameter_values=[
+                    ParameterValue(
+                        id=seeded_parameters[0].id,
+                        unit_family=EntityLink(id=family_id),
+                    )
+                ],
+            )
+        )
+
+    assert client.data_templates.get_by_name(name=name) is None
+    assert not client.tags.exists(tag=tag)
+
+
+def test_update_rejects_family_only_parameter_before_writes(
+    client: Albert,
+    seed_prefix: str,
+    seeded_parameters: list[Parameter],
+    static_length_units: dict[str, dict],
+):
+    """Test that invalid new parameters do not apply other template changes."""
+    family_id = static_length_units["m"]["unitFamilies"][0]["familyId"]
+    tag = f"{seed_prefix}-invalid-update"
+    data_column = client.data_columns.create(
+        data_column=DataColumn(name=f"{seed_prefix} - Invalid update column")
+    )
+    dt = None
+    try:
+        dt = client.data_templates.create(
+            data_template=DataTemplate(name=f"{seed_prefix} - Invalid update")
+        )
+        dt.data_column_values = [DataColumnValue(data_column=data_column)]
+        dt.parameter_values = [
+            ParameterValue(
+                id=seeded_parameters[0].id,
+                unit_family=EntityLink(id=family_id),
+            )
+        ]
+        dt.tags = [Tag(tag=tag)]
+
+        with pytest.raises(ValueError, match="without unit"):
+            client.data_templates.update(data_template=dt)
+
+        unchanged = client.data_templates.get_by_id(id=dt.id)
+        assert not unchanged.data_column_values
+        assert not unchanged.parameter_values
+        assert not unchanged.tags
+        assert not client.tags.exists(tag=tag)
+    finally:
+        if dt is not None:
+            with suppress(NotFoundError):
+                client.data_templates.delete(id=dt.id)
+        with suppress(NotFoundError):
+            client.data_columns.delete(id=data_column.id)
+
+
 def test_update_unit_pairs_across_families(
     client: Albert, seed_prefix: str, static_length_units: dict[str, dict]
 ):
@@ -623,11 +694,12 @@ def test_update_unit_pairs_across_families(
     data_column = client.data_columns.create(
         data_column=DataColumn(name=f"{seed_prefix} - Pair replacement column")
     )
-    parameter = client.parameters.create(
-        parameter=Parameter(name=f"{seed_prefix} - Pair replacement parameter")
-    )
+    parameter = None
     dt = None
     try:
+        parameter = client.parameters.create(
+            parameter=Parameter(name=f"{seed_prefix} - Pair replacement parameter")
+        )
         dt = client.data_templates.create(
             data_template=DataTemplate(
                 name=f"{seed_prefix} - Pair replacement",
@@ -650,6 +722,11 @@ def test_update_unit_pairs_across_families(
         dt = client.data_templates.get_by_id(id=dt.id)
         column = dt.data_column_values[0]
         parameter_value = dt.parameter_values[0]
+        assert length_family_id != mass_family_id
+        assert column.unit.id == meter["id"]
+        assert column.unit_family.id == length_family_id
+        assert parameter_value.unit.id == meter["id"]
+        assert parameter_value.unit_family.id == length_family_id
         column.unit = EntityLink(id=kilogram["id"])
         column.unit_family = EntityLink(id=mass_family_id)
         parameter_value.unit = EntityLink(id=kilogram["id"])
@@ -663,14 +740,30 @@ def test_update_unit_pairs_across_families(
         assert updated_column.unit_family.id == mass_family_id
         assert updated_parameter.unit.id == kilogram["id"]
         assert updated_parameter.unit_family.id == mass_family_id
+
+        updated_column.unit_family = None
+        updated_parameter.unit_family = None
+        with pytest.raises(ValueError, match="without also clearing unit"):
+            client.data_templates.update(data_template=updated)
+
+        updated_column.unit = None
+        updated_parameter.unit = None
+        cleared = client.data_templates.update(data_template=updated)
+        cleared_column = cleared.data_column_values[0]
+        cleared_parameter = cleared.parameter_values[0]
+        assert cleared_column.unit is None
+        assert cleared_column.unit_family is None
+        assert cleared_parameter.unit is None
+        assert cleared_parameter.unit_family is None
     finally:
         if dt is not None:
             with suppress(NotFoundError):
                 client.data_templates.delete(id=dt.id)
         with suppress(NotFoundError):
             client.data_columns.delete(id=data_column.id)
-        with suppress(NotFoundError):
-            client.parameters.delete(id=parameter.id)
+        if parameter is not None:
+            with suppress(NotFoundError):
+                client.parameters.delete(id=parameter.id)
 
 
 def test_update_parameters_and_data_columns(

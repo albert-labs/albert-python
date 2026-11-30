@@ -145,15 +145,24 @@ def test_parameter_unit_family_patches_newly_set_emits_add():
     )
 
 
-def test_parameter_unit_family_patches_cleared_emits_delete():
-    """Test that a cleared unit family emits a delete operation."""
-    patch = _parameter_unit_family_patches(
-        _pv(unit_family=EntityLink(id="UNF1", name="Mass")), _pv(unit_family=None)
+def test_parameter_pair_clear_emits_only_unit_delete():
+    """Test that clearing a real pair emits only the cascading unit deletion."""
+    patches, new_parameters, enum_patches = generate_parameter_patches(
+        [
+            _pv(
+                unit=Unit(id="UNI1", name="m"),
+                unit_family=EntityLink(id="UNF1", name="Length"),
+            )
+        ],
+        [_pv(unit=None, unit_family=None)],
+        remove_omitted=False,
     )
 
-    assert patch == PGPatchDatum(
-        operation="delete", attribute="unitFamilyId", oldValue="UNF1", rowId="1"
-    )
+    assert patches == [
+        PGPatchDatum(operation="delete", attribute="unitId", oldValue="UNI1", rowId="1")
+    ]
+    assert new_parameters == []
+    assert enum_patches == {}
 
 
 def test_parameter_unit_family_patches_changed_emits_update():
@@ -179,15 +188,24 @@ def test_data_column_unit_family_patches_newly_set_emits_add():
     )
 
 
-def test_data_column_unit_family_patches_cleared_emits_delete():
-    """Test that a cleared data column family emits a delete operation."""
-    patch = _data_column_unit_family_patches(
-        _dc(unit_family=EntityLink(id="UNF1", name="Mass")), _dc(unit_family=None)
+def test_data_column_pair_clear_emits_only_unit_delete():
+    """Test that clearing a real pair emits only the cascading unit deletion."""
+    patches, new_columns, enum_patches = generate_data_column_patches(
+        [
+            _dc(
+                unit=Unit(id="UNI1", name="m"),
+                unit_family=EntityLink(id="UNF1", name="Length"),
+            )
+        ],
+        [_dc(unit=None, unit_family=None)],
+        remove_omitted=False,
     )
 
-    assert patch == DTPatchDatum(
-        operation="delete", attribute="unitFamily", oldValue="UNF1", colId="1"
-    )
+    assert patches == [
+        DTPatchDatum(operation="delete", attribute="unit", oldValue="UNI1", colId="1")
+    ]
+    assert new_columns == []
+    assert enum_patches == {}
 
 
 def test_data_column_unit_family_patches_changed_emits_update():
@@ -234,6 +252,24 @@ def test_unit_family_patches_unset_is_no_op(builder, patch_fn):
 @pytest.mark.parametrize(
     "builder,patch_fn",
     [
+        pytest.param(_pv, _parameter_unit_family_patches, id="parameter"),
+        pytest.param(_dc, _data_column_unit_family_patches, id="data-column"),
+    ],
+)
+def test_unit_family_only_clear_is_rejected(builder, patch_fn):
+    """Test that a family cannot be cleared without explicitly clearing its unit."""
+    initial = builder(
+        unit=Unit(id="UNI1", name="m"), unit_family=EntityLink(id="UNF1", name="Length")
+    )
+    updated = builder(unit_family=None)
+
+    with pytest.raises(ValueError, match="without also clearing unit"):
+        patch_fn(initial, updated)
+
+
+@pytest.mark.parametrize(
+    "builder,patch_fn",
+    [
         pytest.param(_pv, _parameter_unit_patches, id="parameter"),
         pytest.param(_dc, _data_column_unit_patches, id="data-column"),
     ],
@@ -251,8 +287,8 @@ def test_unit_patches_same_id_different_metadata_is_no_op(builder, patch_fn):
 
 
 def test_sparse_parameter_family_add_leaves_existing_unit_unchanged():
-    """Test that adding only a family does not delete the existing unit."""
-    initial = _pv(unit=Unit(id="UNI1", name="m"))
+    """Test that adding only a family preserves the existing unit and value."""
+    initial = _pv(unit=Unit(id="UNI1", name="m"), value="500")
     updated = _pv(unit_family=EntityLink(id="UNF1"))
 
     patches, new_parameters, enum_patches = generate_parameter_patches(
@@ -267,8 +303,8 @@ def test_sparse_parameter_family_add_leaves_existing_unit_unchanged():
 
 
 def test_sparse_data_column_family_add_leaves_existing_unit_unchanged():
-    """Test that adding only a family does not delete the existing column unit."""
-    initial = _dc(unit=Unit(id="UNI1", name="m"))
+    """Test that adding only a family preserves the existing column unit and value."""
+    initial = _dc(unit=Unit(id="UNI1", name="m"), value="500")
     updated = _dc(unit_family=EntityLink(id="UNF1"))
 
     patches, new_columns, enum_patches = generate_data_column_patches(
@@ -358,6 +394,7 @@ def test_parameter_value_patches_matrix():
     """Test the add/update/delete/no-op matrix for a parameter's value."""
     assert _parameter_value_patches(_pv(value=None), _pv(value=None)) is None
     assert _parameter_value_patches(_pv(value="500"), _pv(value="500")) is None
+    assert _parameter_value_patches(_pv(value="500"), _pv()) is None
 
     add = _parameter_value_patches(_pv(value=None), _pv(value="500"))
     assert add == PGPatchDatum(operation="add", attribute="value", newValue="500", rowId="1")
@@ -375,6 +412,7 @@ def test_data_column_value_patches_matrix():
     """Test the add/update/delete/no-op matrix for a data column's value."""
     assert _data_column_value_patches(_dc(value=None), _dc(value=None)) is None
     assert _data_column_value_patches(_dc(value="10"), _dc(value="10")) is None
+    assert _data_column_value_patches(_dc(value="10"), _dc()) is None
 
     add = _data_column_value_patches(_dc(value=None), _dc(value="10"))
     assert add == DTPatchDatum(operation="add", attribute="value", newValue="10", colId="1")
@@ -1256,6 +1294,21 @@ def test_generate_data_template_patches_tags_explicit_empty_clears_all():
     assert [(p.operation, p.attribute, p.old_value) for p in general_patches.data] == [
         ("delete", "tag", "TAG1")
     ]
+
+
+def test_generate_data_template_patches_can_defer_tags():
+    """Test that tag changes can be excluded until tag references are resolved."""
+    existing = _data_template(tags=[Tag(id="TAG1", tag="old")])
+    updated = _data_template(tags=[Tag(id="TAG2", tag="new")])
+
+    general_patches, *_rest = generate_data_template_patches(
+        PatchPayload(data=[]),
+        updated_data_template=updated,
+        existing_data_template=existing,
+        include_tags=False,
+    )
+
+    assert general_patches.data == []
 
 
 def _two_row_template(**kwargs) -> DataTemplate:

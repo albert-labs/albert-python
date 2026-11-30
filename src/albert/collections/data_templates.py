@@ -36,6 +36,7 @@ from albert.utils._patch import (
     create_parameters_with_enums,
     ensure_new_row_unit_pair,
     generate_data_template_patches,
+    handle_tags,
     split_unit_pair_replacements,
 )
 from albert.utils.curve_data import fetch_curve_dataframe
@@ -186,8 +187,6 @@ class DataTemplateCollection(BaseCollection):
         DataTemplate
             The newly created template, populated with its assigned Data Template ID.
         """
-        if data_template.tags:
-            data_template.tags = resolve_tags(session=self.session, tags=data_template.tags)
         if (
             isinstance(data_template.data_column_values, list)
             and len(data_template.data_column_values) == 0
@@ -197,6 +196,11 @@ class DataTemplateCollection(BaseCollection):
             for column_value in data_template.data_column_values:
                 ensure_new_row_unit_pair(column_value)
                 ensure_data_column_validation(column_value)
+        if data_template.parameter_values is not None:
+            for parameter_value in data_template.parameter_values:
+                ensure_new_row_unit_pair(parameter_value)
+        if data_template.tags:
+            data_template.tags = resolve_tags(session=self.session, tags=data_template.tags)
         # remove them on the initial post
         parameter_values = data_template.parameter_values
         data_template.parameter_values = None
@@ -648,9 +652,6 @@ class DataTemplateCollection(BaseCollection):
         pair before applying the new pair. If the new pair is rejected, the row can
         remain cleared.
         """
-        if "tags" in data_template.model_fields_set and data_template.tags:
-            data_template.tags = resolve_tags(session=self.session, tags=data_template.tags)
-
         existing = self.get_by_id(id=data_template.id)
 
         base_payload = self._generate_patch_payload(existing=existing, updated=data_template)
@@ -670,7 +671,20 @@ class DataTemplateCollection(BaseCollection):
             updated_data_template=data_template,
             existing_data_template=existing,
             remove_omitted_rows=remove_omitted_rows,
+            include_tags=False,
         )
+        for value in [*new_data_columns, *new_parameters]:
+            ensure_new_row_unit_pair(value)
+        if "tags" in data_template.model_fields_set:
+            if data_template.tags:
+                data_template.tags = resolve_tags(session=self.session, tags=data_template.tags)
+            general_patches.data.extend(
+                handle_tags(
+                    existing_tags=existing.tags,
+                    updated_tags=data_template.tags,
+                    attribute_name="tag",
+                )
+            )
         general_patches.data, column_pair_clears, column_pair_adds = split_unit_pair_replacements(
             general_patches.data,
             unit_attribute="unit",

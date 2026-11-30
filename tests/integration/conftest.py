@@ -565,18 +565,21 @@ def seeded_units(client: Albert, seed_prefix: str) -> Iterator[list[Unit]]:
         generate_unit_seeds(seed_prefix),
     )
 
-    # Avoid race condition while it populated through search DBs
-    time.sleep(1.5)
-    _pmap(
-        lambda unit: poll_until(lambda: _get_unit_by_name_or_empty(client, unit.name)),
-        seeded,
-    )
+    try:
+        # Avoid race condition while it populated through search DBs
+        time.sleep(1.5)
+        visible = _pmap(
+            lambda unit: poll_until(lambda: _get_unit_by_name_or_empty(client, unit.name)),
+            seeded,
+        )
+        for unit, matches in zip(seeded, visible, strict=True):
+            assert [match.id for match in matches] == [unit.id]
 
-    yield seeded
-
-    _delete_all(
-        lambda unit: client.units.delete(id=unit.id), seeded, NotFoundError, BadRequestError
-    )
+        yield seeded
+    finally:
+        _delete_all(
+            lambda unit: client.units.delete(id=unit.id), seeded, NotFoundError, BadRequestError
+        )
 
 
 @pytest.fixture(scope="session")

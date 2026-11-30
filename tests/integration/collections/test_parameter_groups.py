@@ -185,6 +185,37 @@ def test_dupe_raises_error(client: Albert, seeded_parameter_groups: list[Paramet
         client.parameter_groups.create(parameter_group=pg)
 
 
+def test_create_rejects_family_only_parameter_before_writes(
+    client: Albert,
+    seed_prefix: str,
+    seeded_parameters,
+    seeded_units: list[Unit],
+    seeded_unit_families: dict[str, str],
+):
+    """Test that invalid new parameters do not create a group or tags."""
+    name = f"{seed_prefix} - Invalid create"
+    tag = f"{seed_prefix}-invalid-create"
+    unit = seeded_units[0]
+
+    with pytest.raises(ValueError, match="without unit"):
+        client.parameter_groups.create(
+            parameter_group=ParameterGroup(
+                name=name,
+                type=PGType.GENERAL,
+                tags=[Tag(tag=tag)],
+                parameters=[
+                    ParameterValue(
+                        parameter=seeded_parameters[0],
+                        unit_family=EntityLink(id=seeded_unit_families[unit.id]),
+                    )
+                ],
+            )
+        )
+
+    assert client.parameter_groups.get_by_name(name=name) is None
+    assert not client.tags.exists(tag=tag)
+
+
 def test_duplicate(
     client: Albert, seeded_parameter_groups: list[ParameterGroup], seed_prefix: str
 ):
@@ -350,6 +381,49 @@ def test_update_units(
     assert updated_param.unit.id == new_unit.id
     assert updated_param.unit.id != original_unit.id
     assert updated_param.unit_family.id == seeded_unit_families[new_unit.id]
+
+
+def test_unit_pair_clearing(
+    client: Albert,
+    seed_prefix: str,
+    seeded_parameters,
+    seeded_units: list[Unit],
+    seeded_unit_families: dict[str, str],
+):
+    """Test rejecting family-only clearing and clearing a complete unit pair."""
+    unit = seeded_units[0]
+    pg = None
+    try:
+        pg = client.parameter_groups.create(
+            parameter_group=ParameterGroup(
+                name=f"{seed_prefix} - Pair clearing",
+                type=PGType.GENERAL,
+                parameters=[
+                    ParameterValue(
+                        parameter=seeded_parameters[0],
+                        unit=EntityLink(id=unit.id),
+                        unit_family=EntityLink(id=seeded_unit_families[unit.id]),
+                    )
+                ],
+            )
+        )
+        pg = client.parameter_groups.get_by_id(id=pg.id)
+        parameter = pg.parameters[0]
+        assert parameter.unit.id == unit.id
+        assert parameter.unit_family.id == seeded_unit_families[unit.id]
+
+        parameter.unit_family = None
+        with pytest.raises(ValueError, match="without also clearing unit"):
+            client.parameter_groups.update(parameter_group=pg)
+
+        parameter.unit = None
+        cleared = client.parameter_groups.update(parameter_group=pg)
+        assert cleared.parameters[0].unit is None
+        assert cleared.parameters[0].unit_family is None
+    finally:
+        if pg is not None:
+            with suppress(NotFoundError):
+                client.parameter_groups.delete(id=pg.id)
 
 
 def test_update_required(client: Albert, seeded_parameter_groups: list[ParameterGroup]):

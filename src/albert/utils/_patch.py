@@ -113,12 +113,12 @@ def _parameter_unit_family_patches(
             rowId=updated_parameter_value.sequence,
         )
     if updated is None and initial is not None:
-        return PGPatchDatum(
-            operation="delete",
-            attribute="unitFamilyId",
-            oldValue=initial.id,
-            rowId=updated_parameter_value.sequence,
-        )
+        if (
+            "unit" not in updated_parameter_value.model_fields_set
+            or updated_parameter_value.unit is not None
+        ):
+            raise ValueError("unit_family cannot be removed without also clearing unit.")
+        return None
     if initial.id != updated.id:
         return PGPatchDatum(
             operation="update",
@@ -148,12 +148,12 @@ def _data_column_unit_family_patches(
             colId=initial_data_column_value.sequence,
         )
     if updated is None and initial is not None:
-        return DTPatchDatum(
-            operation="delete",
-            attribute="unitFamily",
-            oldValue=initial.id,
-            colId=initial_data_column_value.sequence,
-        )
+        if (
+            "unit" not in updated_data_column_value.model_fields_set
+            or updated_data_column_value.unit is not None
+        ):
+            raise ValueError("unit_family cannot be removed without also clearing unit.")
+        return None
     if initial.id != updated.id:
         return DTPatchDatum(
             operation="update",
@@ -228,6 +228,8 @@ def _parameter_value_patches(
 ) -> PGPatchDatum | None:
     """Generate a Patch for a parameter value."""
 
+    if "value" not in updated_parameter_value.model_fields_set:
+        return None
     if initial_parameter_value.value == updated_parameter_value.value:
         return None
     elif initial_parameter_value.value is None:
@@ -261,6 +263,8 @@ def _data_column_value_patches(
     initial_data_column_value: DataColumnValue, updated_data_column_value: DataColumnValue
 ) -> DTPatchDatum | None:
     """Generate a Patch for a data column value."""
+    if "value" not in updated_data_column_value.model_fields_set:
+        return None
     if initial_data_column_value.value == updated_data_column_value.value:
         return None
     elif initial_data_column_value.value is None:
@@ -899,6 +903,7 @@ def generate_data_template_patches(
     existing_data_template: DataTemplate,
     *,
     remove_omitted_rows: bool = True,
+    include_tags: bool = True,
 ):
     """Generate the patches for a data template update.
 
@@ -930,7 +935,7 @@ def generate_data_template_patches(
             updated_tags=updated_data_template.tags,
             attribute_name="tag",
         )
-        if "tags" in updated_data_template.model_fields_set
+        if include_tags and "tags" in updated_data_template.model_fields_set
         else []
     )
     # add the general patches
