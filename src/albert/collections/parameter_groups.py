@@ -705,6 +705,7 @@ class ParameterGroupCollection(BaseCollection):
             existing_parameter_group=existing,
             include_tags=False,
         )
+        # Parameter groups accept combined unit and family replacement, unlike data-template rows.
         for value in new_parameter_values:
             ensure_new_row_unit_pair(value)
         if "tags" in parameter_group.model_fields_set:

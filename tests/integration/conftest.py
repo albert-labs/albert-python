@@ -176,6 +176,8 @@ def _get_unit_by_name_or_empty(client: Albert, name: str) -> list[Unit]:
     return [unit] if unit is not None else []
 
 
+# The public SDK currently exposes only v3 unit operations, so these fixtures use
+# the authenticated session for v4 unit-family setup and lookups.
 def _get_unit_v4_or_empty(client: Albert, id: str) -> list:
     with suppress(NotFoundError):
         return [client.session.get(f"/api/v4/master-data/units/{id}")]

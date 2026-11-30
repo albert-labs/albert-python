@@ -29,6 +29,7 @@ from albert.resources.parameter_groups import (
 )
 from albert.resources.parameters import Parameter
 from albert.resources.tags import Tag
+from albert.resources.units import Unit
 from albert.resources.users import User
 from tests.utils.wait import poll_until
 
@@ -768,6 +769,70 @@ def test_update_unit_pairs_across_families(
         if parameter is not None:
             with suppress(NotFoundError):
                 client.parameters.delete(id=parameter.id)
+
+
+def test_update_enum_options_with_unit_pair_replacement(
+    client: Albert,
+    seed_prefix: str,
+    seeded_parameters: list[Parameter],
+    seeded_units: list[Unit],
+    seeded_unit_families: dict[str, str],
+):
+    """Test that enum options persist when replacing a parameter's unit pair."""
+    initial_unit = seeded_units[0]
+    replacement_unit = seeded_units[1]
+    initial_family_id = seeded_unit_families[initial_unit.id]
+    replacement_family_id = seeded_unit_families[replacement_unit.id]
+    dt = None
+    try:
+        dt = client.data_templates.create(
+            data_template=DataTemplate(
+                name=f"{seed_prefix} - Enum pair replacement",
+                parameter_values=[
+                    ParameterValue(
+                        id=seeded_parameters[2].id,
+                        value="OptionA",
+                        unit=EntityLink(id=initial_unit.id),
+                        unit_family=EntityLink(id=initial_family_id),
+                        validation=[
+                            ValueValidation(
+                                datatype=DataType.ENUM,
+                                value=[
+                                    EnumValidationValue(text="OptionA"),
+                                    EnumValidationValue(text="OptionB"),
+                                ],
+                            )
+                        ],
+                    )
+                ],
+            )
+        )
+        dt = client.data_templates.get_by_id(id=dt.id)
+        parameter = dt.parameter_values[0]
+        assert initial_family_id != replacement_family_id
+        assert parameter.validation is not None
+        parameter.unit = EntityLink(id=replacement_unit.id)
+        parameter.unit_family = EntityLink(id=replacement_family_id)
+        parameter.validation[0].value = [
+            EnumValidationValue(text="OptionA"),
+            EnumValidationValue(text="OptionC"),
+        ]
+
+        updated = client.data_templates.update(data_template=dt)
+
+        updated_parameter = updated.parameter_values[0]
+        assert updated_parameter.unit.id == replacement_unit.id
+        assert updated_parameter.unit_family.id == replacement_family_id
+        assert updated_parameter.validation is not None
+        assert {option.text for option in updated_parameter.validation[0].value} == {
+            "OptionA",
+            "OptionC",
+        }
+        assert updated_parameter.value == "OptionA"
+    finally:
+        if dt is not None:
+            with suppress(NotFoundError):
+                client.data_templates.delete(id=dt.id)
 
 
 def test_update_parameters_and_data_columns(

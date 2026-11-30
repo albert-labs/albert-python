@@ -402,25 +402,43 @@ def test_enum_validation_update(client: Albert, seeded_parameter_groups: list[Pa
 
 def test_update_units(
     client: Albert,
-    seeded_parameter_groups: list[ParameterGroup],
+    seed_prefix: str,
+    seeded_parameters,
     seeded_units: list[Unit],
     seeded_unit_families: dict[str, str],
 ):
-    pg = [x for x in seeded_parameter_groups if "Numbers Parameter Group" in x.name][0]
-    param = pg.parameters[0]  # Parameter with number validation and unit
-    original_unit = param.unit
-
-    # Update unit
+    original_unit = seeded_units[0]
     new_unit = seeded_units[2]
-    param.unit = EntityLink(id=new_unit.id)
-    param.unit_family = EntityLink(id=seeded_unit_families[new_unit.id])
-    updated_pg = client.parameter_groups.update(parameter_group=pg)
+    pg = None
+    try:
+        pg = client.parameter_groups.create(
+            parameter_group=ParameterGroup(
+                name=f"{seed_prefix} - Unit update",
+                type=PGType.GENERAL,
+                parameters=[
+                    ParameterValue(
+                        parameter=seeded_parameters[0],
+                        unit=EntityLink(id=original_unit.id),
+                        unit_family=EntityLink(id=seeded_unit_families[original_unit.id]),
+                    )
+                ],
+            )
+        )
+        pg = client.parameter_groups.get_by_id(id=pg.id)
+        param = pg.parameters[0]
+        param.unit = EntityLink(id=new_unit.id)
+        param.unit_family = EntityLink(id=seeded_unit_families[new_unit.id])
 
-    assert updated_pg is not None
-    updated_param = updated_pg.parameters[0]
-    assert updated_param.unit.id == new_unit.id
-    assert updated_param.unit.id != original_unit.id
-    assert updated_param.unit_family.id == seeded_unit_families[new_unit.id]
+        updated_pg = client.parameter_groups.update(parameter_group=pg)
+
+        updated_param = updated_pg.parameters[0]
+        assert updated_param.unit.id == new_unit.id
+        assert updated_param.unit.id != original_unit.id
+        assert updated_param.unit_family.id == seeded_unit_families[new_unit.id]
+    finally:
+        if pg is not None:
+            with suppress(NotFoundError):
+                client.parameter_groups.delete(id=pg.id)
 
 
 def test_unit_pair_clearing(
