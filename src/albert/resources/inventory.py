@@ -377,7 +377,9 @@ class InventoryItem(BaseTaggedResource):
     density: InventoryDensity | None = Field(default=None)
     """The density in g/mL for volume-based inventory items. Required at creation when ``unit_category`` is volume. Locked at creation and cannot be changed."""
 
-    security_class: SecurityClass | None = Field(default=None, alias="class")
+    security_class: SecurityClass | str | None = Field(
+        default=None, alias="class", union_mode="left_to_right"
+    )
     """The access/security class of the item (e.g. confidential, shared, restricted)."""
 
     company: SerializeAsEntityLink[Company] | None = Field(default=None, alias="Company")

@@ -32,7 +32,7 @@ class HazardSymbol(EntityLinkWithName):
     Returned by
     [`get_symbols`][albert.collections.hazards.HazardsCollection.get_symbols]."""
 
-    status: HazardSymbolStatus | None = Field(default=None)
+    status: HazardSymbolStatus | str | None = Field(default=None, union_mode="left_to_right")
     """Whether the symbol is active, inactive, manually added, or selected by a model."""
 
 

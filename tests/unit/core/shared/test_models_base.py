@@ -1,5 +1,7 @@
 import pytest
+from pydantic import ValidationError
 
+from albert.core.shared.enums import Status
 from albert.core.shared.models.base import (
     AuditFields,
     BaseResource,
@@ -113,3 +115,19 @@ def test_base_session_resource_session_defaults_to_none():
     resource = BaseSessionResource()
 
     assert resource.session is None
+
+
+def test_base_resource_status_preserves_known_enum_and_unknown_string():
+    """Known status values parse to Status; unknown API strings stay str without failing."""
+    active = BaseResource.model_validate({"status": "active"})
+    archived = BaseResource.model_validate({"status": "archived"})
+    unset = BaseResource.model_validate({})
+
+    assert active.status is Status.ACTIVE
+    assert archived.status == "archived"
+    assert type(archived.status) is str
+    assert archived.model_dump(mode="json", exclude_none=True) == {"status": "archived"}
+    assert unset.status is None
+
+    with pytest.raises(ValidationError):
+        BaseResource.model_validate({"status": 123})

@@ -160,7 +160,7 @@ class BTModel(BaseResource, protected_namespaces=()):
     type: BTModelType | None = Field(default=None)
     """Whether the model belongs to a session or is detached."""
 
-    state: BTModelState | None = Field(default=None)
+    state: BTModelState | str | None = Field(default=None, union_mode="left_to_right")
     """Current progress state of the model build."""
 
     target: list[str] | None = Field(default=None)

@@ -86,7 +86,9 @@ class User(BaseResource):
     )
     """The roles the user holds, which determine their permissions."""
 
-    user_class: UserClass = Field(default=UserClass.STANDARD, alias="userClass")
+    user_class: UserClass | str = Field(
+        default=UserClass.STANDARD, alias="userClass", union_mode="left_to_right"
+    )
     """The ACL class level of the user (broad permission tier)."""
 
     witnesser: bool | None = Field(default=None, alias="witnesser")
@@ -132,7 +134,9 @@ class UserSearchItem(BaseAlbertModel, HydrationMixin[User]):
     email: EmailStr | None = Field(default=None, alias="email")
     """The user's email address."""
 
-    user_class: UserClass = Field(default=UserClass.STANDARD, alias="userClass")
+    user_class: UserClass | str = Field(
+        default=UserClass.STANDARD, alias="userClass", union_mode="left_to_right"
+    )
     """The ACL class level of the user (broad permission tier)."""
 
     last_login_time: datetime | None = Field(None, alias="lastLoginTime")

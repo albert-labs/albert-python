@@ -308,7 +308,9 @@ class Lot(BaseResource):
     # because quarantined is an allowed Lot status, we need to extend the normal status
 
     # API-returned fields (read-only)
-    status: LotStatus | None = Field(default=None, exclude=True, frozen=True)
+    status: LotStatus | str | None = Field(
+        default=None, exclude=True, frozen=True, union_mode="left_to_right"
+    )
     """The lot's lifecycle status. Read-only."""
 
     location: SerializeAsEntityLink[Location] | None = Field(

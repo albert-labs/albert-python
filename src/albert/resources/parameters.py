@@ -127,7 +127,7 @@ class ParameterSearchItemLink(BaseAlbertModel):
     name: str | None = None
     """The display name of the linked resource."""
 
-    status: Status | None = None
+    status: Status | str | None = Field(default=None, union_mode="left_to_right")
     """The lifecycle status of the linked resource."""
 
 
@@ -152,7 +152,7 @@ class ParameterSearchItem(BaseAlbertModel, HydrationMixin[Parameter]):
     name: str | None = None
     """The name of the parameter."""
 
-    status: Status | None = None
+    status: Status | str | None = Field(default=None, union_mode="left_to_right")
     """The lifecycle status of the parameter."""
 
     created_by: str | None = Field(default=None, alias="createdBy")

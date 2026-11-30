@@ -58,7 +58,7 @@ class DataColumnSearchItemDataTemplate(BaseAlbertModel):
     name: str | None = None
     """The name of the data template."""
 
-    status: Status | None = None
+    status: Status | str | None = Field(default=None, union_mode="left_to_right")
     """The status of the data template."""
 
 
@@ -79,7 +79,7 @@ class DataColumnSearchItem(BaseAlbertModel, HydrationMixin[DataColumn]):
     name: str | None = None
     """The name of the data column."""
 
-    status: Status | None = None
+    status: Status | str | None = Field(default=None, union_mode="left_to_right")
     """The status of the data column."""
 
     created_by_name: str | None = Field(default=None, alias="createdByName")

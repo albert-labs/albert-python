@@ -46,7 +46,7 @@ class LocalizedNames(BaseAlbertModel):
 class BaseResource(BaseAlbertModel):
     """The base resource for all Albert resources."""
 
-    status: Status | None = Field(default=None)
+    status: Status | str | None = Field(default=None, union_mode="left_to_right")
     """The status of the resource, optional."""
 
     # Read-only fields

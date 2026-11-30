@@ -100,7 +100,9 @@ class SmartDataset(BaseResource):
     parent_id: ProjectId | None = Field(default=None, alias="parentId")
     """The ID of the parent project this smart dataset belongs to. When set, the smart dataset inherits its ACL policy from the referenced project."""
 
-    build_state: SmartDatasetBuildState | None = Field(default=None, alias="buildState")
+    build_state: SmartDatasetBuildState | str | None = Field(
+        default=None, alias="buildState", union_mode="left_to_right"
+    )
     """Where the dataset is in its build lifecycle. Data is available once this is ``ready``."""
 
     build_error: str | None = Field(default=None, alias="buildError")

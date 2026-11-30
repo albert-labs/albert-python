@@ -671,7 +671,7 @@ class NotebookSearchItem(BaseAlbertModel):
     name: str | None = Field(default=None)
     """The notebook name, when indexed."""
 
-    status: Status | None = Field(default=None)
+    status: Status | str | None = Field(default=None, union_mode="left_to_right")
     """The notebook status."""
 
     created: AuditFields | None = Field(default=None, alias="Created")

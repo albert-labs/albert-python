@@ -1132,7 +1132,7 @@ class WorkflowSearchItem(BaseAlbertModel, HydrationMixin[Workflow]):
     name: str
     """The name of the workflow."""
 
-    status: Status | None = None
+    status: Status | str | None = Field(default=None, union_mode="left_to_right")
     """The lifecycle status of the workflow."""
 
     created_by: str | None = Field(default=None, alias="createdBy")
@@ -1144,7 +1144,9 @@ class WorkflowSearchItem(BaseAlbertModel, HydrationMixin[Workflow]):
     created_at: str | None = Field(default=None, alias="createdAt")
     """ISO 8601 timestamp of when the workflow was created."""
 
-    resource_class: SecurityClass | None = Field(default=None, alias="resourceClass")
+    resource_class: SecurityClass | str | None = Field(
+        default=None, alias="resourceClass", union_mode="left_to_right"
+    )
     """The security class of the workflow."""
 
     data_template_ids: list[str] | None = Field(default=None, alias="dataTemplateIds")

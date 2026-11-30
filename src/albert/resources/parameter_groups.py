@@ -334,7 +334,9 @@ class ParameterGroup(BaseTaggedResource):
     description: str | None = Field(default=None)
     """A free-text description of the group."""
 
-    security_class: SecurityClass = Field(default=SecurityClass.RESTRICTED, alias="class")
+    security_class: SecurityClass | str = Field(
+        default=SecurityClass.RESTRICTED, alias="class", union_mode="left_to_right"
+    )
     """The access/security class of the group. Defaults to ``RESTRICTED``. Serialized as ``class``."""
 
     acl: list[SerializeAsEntityLink[User]] | None = Field(default=None, alias="ACL")

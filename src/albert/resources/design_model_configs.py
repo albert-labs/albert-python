@@ -230,7 +230,7 @@ class DesignModelConfig(_DesignRecord):
     parent_id: ProjectId | None = Field(default=None, alias="parentId")
     """The project (format ``PRO...``) that owns the config and controls access to it."""
 
-    state: DesignModelConfigState | None = Field(default=None)
+    state: DesignModelConfigState | str | None = Field(default=None, union_mode="left_to_right")
     """Lifecycle state: ``draft`` (editable) or ``published`` (frozen)."""
 
     published_at: datetime | None = Field(default=None, alias="publishedAt")

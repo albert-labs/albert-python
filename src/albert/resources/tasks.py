@@ -456,10 +456,12 @@ class BaseTask(BaseTaggedResource):
     location: SerializeAsEntityLink[Location] | None = Field(default=None, alias="Location")
     """Where the task is performed."""
 
-    priority: TaskPriority | None = Field(default=None)
+    priority: TaskPriority | str | None = Field(default=None, union_mode="left_to_right")
     """The task's urgency."""
 
-    security_class: SecurityClass | None = Field(alias="class", default=None)
+    security_class: SecurityClass | str | None = Field(
+        alias="class", default=None, union_mode="left_to_right"
+    )
     """Access-control classification (serialized as ``class``)."""
 
     pass_fail: bool | None = Field(alias="passOrFail", default=None)
@@ -486,7 +488,7 @@ class BaseTask(BaseTaggedResource):
     result: str | None = Field(default=None)
     """Overall result summary for the task."""
 
-    state: TaskState | None = Field(default=None)
+    state: TaskState | str | None = Field(default=None, union_mode="left_to_right")
     """Current lifecycle state of the task. A task without an ``assigned_to`` is always ``Unclaimed``; ``Not Started`` and ``In Progress`` require an assignee. On create, a missing state defaults to ``Unclaimed`` when the task has no assignee."""
 
     project: SerializeAsEntityLink[Project] | list[SerializeAsEntityLink[Project]] | None = Field(

@@ -217,7 +217,9 @@ class DataTemplate(BaseTaggedResource):
     description: str | None = None
     """A free-text description of the template."""
 
-    security_class: SecurityClass | None = Field(default=None, alias="class")
+    security_class: SecurityClass | str | None = Field(
+        default=None, alias="class", union_mode="left_to_right"
+    )
     """The access/security class of the template. Serialized as ``class``."""
 
     verified: bool = False

@@ -26,8 +26,8 @@ class ACL(BaseAlbertModel):
     """A single access rule for a user."""
 
     id: str = Field(description="The id of the user for which this ACL applies")
-    fgc: AccessControlLevel | None = Field(
-        default=None, description="The Fine-Grain Control Level"
+    fgc: AccessControlLevel | str | None = Field(
+        default=None, description="The Fine-Grain Control Level", union_mode="left_to_right"
     )
 
 

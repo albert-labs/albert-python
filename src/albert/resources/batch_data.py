@@ -253,7 +253,7 @@ class BatchDataColumn(BaseAlbertModel):
     reference_total: str | None = Field(default=None, alias="referenceTotal")
     """The reference total the batch is compared against."""
 
-    status: Status | None = Field(default=None)
+    status: Status | str | None = Field(default=None, union_mode="left_to_right")
     """The status of the column."""
 
     product_total: float | None = Field(default=None, alias="productTotal")

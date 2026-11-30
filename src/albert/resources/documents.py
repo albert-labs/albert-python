@@ -68,7 +68,7 @@ class DocumentVersion(BaseAlbertModel):
     document_class: DocumentClass | None = Field(default=None, alias="class")
     """The access class of the document."""
 
-    state: DocumentState | None = Field(default=None)
+    state: DocumentState | str | None = Field(default=None, union_mode="left_to_right")
     """The lifecycle state of this document version."""
 
     signed_url: str | None = Field(default=None, alias="signedUrl")

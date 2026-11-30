@@ -502,7 +502,7 @@ class Design(BaseSessionResource):
         sections.
     """
 
-    state: DesignState | None = Field(default=None)
+    state: DesignState | str | None = Field(default=None, union_mode="left_to_right")
     """The display state of the design. Optional. Default is None."""
 
     id: str = Field(alias="albertId")

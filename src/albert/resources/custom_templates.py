@@ -118,7 +118,7 @@ class GeneralData(BaseTaggedResource):
     location: SerializeAsEntityLink[Location] | None = Field(alias="Location", default=None)
     assigned_to: SerializeAsEntityLink[User] | None = Field(alias="AssignedTo", default=None)
     notebook_id: NotebookId | None = Field(alias="notebookId", default=None)
-    priority: Priority | None = Field(default=None)
+    priority: Priority | str | None = Field(default=None, union_mode="left_to_right")
     sources: list[TaskSource] | None = Field(alias="Sources", default=None)
     parent_id: str | None = Field(alias="parentId", default=None)
     metadata: dict[str, MetadataItem] | None = Field(default=None, alias="Metadata")
@@ -171,7 +171,9 @@ class SamConfig(BaseResource):
     input: list[SamInput] | None = Field(default=None)
     """The input parameters for this configuration."""
 
-    job_status: JobStatus | None = Field(default=None, alias="status")
+    job_status: JobStatus | str | None = Field(
+        default=None, alias="status", union_mode="left_to_right"
+    )
     """The status of the SAM job."""
 
 
@@ -266,7 +268,7 @@ class QCBatchData(BaseTaggedResource):
     location: SerializeAsEntityLink[Location] | None = Field(alias="Location", default=None)
     batch_size_unit: str | None = Field(alias="batchSizeUnit", default=None)
     batch_size: str | None = Field(alias="batchSize", default=None)
-    priority: Priority  # enum?!
+    priority: Priority | str = Field(union_mode="left_to_right")
     name: str | None = Field(default=None)
 
 
@@ -279,7 +281,7 @@ class BatchData(BaseTaggedResource):
     location: SerializeAsEntityLink[Location] | None = Field(alias="Location", default=None)
     batch_size_unit: str = Field(alias="batchSizeUnit", default=None)
     inventories: list[DataTemplateInventory] | None = Field(default=None, alias="Inventories")
-    priority: Priority  # enum?!
+    priority: Priority | str = Field(union_mode="left_to_right")
     workflow: list[EntityLink] = Field(default=None, alias="Workflow")
     notes: str | None = Field(default=None)
     due_date: str | None = Field(alias="dueDate", default=None)
@@ -291,7 +293,7 @@ class PropertyData(BaseTaggedResource):
     blocks: list[Block] = Field(default_factory=list, alias="Blocks")  # Needs to be it's own class
     increased_intervals: bool | None = Field(default=None, alias="increasedIntervals")
     """Whether this template uses the increased intervals combination behavior. When true, each block in ``blocks`` may carry ``intervals_start_from``, ``rules``, and ``overrides`` controlling which interval combinations are generated for tasks created from this template."""
-    priority: Priority  # enum?!
+    priority: Priority | str = Field(union_mode="left_to_right")
     location: SerializeAsEntityLink[Location] | None = Field(alias="Location", default=None)
     assigned_to: SerializeAsEntityLink[User] | None = Field(alias="AssignedTo", default=None)
     project: SerializeAsEntityLink[Project] | None = Field(alias="Project", default=None)
@@ -438,7 +440,9 @@ class CustomTemplateSearchItemData(BaseAlbertModel):
 
 class CustomTemplateSearchItemACL(ACL):
     name: str | None = None
-    user_type: UserClass | None = Field(default=None, alias="userType")
+    user_type: UserClass | str | None = Field(
+        default=None, alias="userType", union_mode="left_to_right"
+    )
     type: ACLType
 
 
@@ -446,7 +450,7 @@ class CustomTemplateSearchItemTeam(BaseAlbertModel):
     id: str
     name: str
     type: ACLType | None = None
-    fgc: AccessControlLevel | None = Field(default=None)
+    fgc: AccessControlLevel | str | None = Field(default=None, union_mode="left_to_right")
 
 
 class CustomTemplateSearchItem(BaseAlbertModel, HydrationMixin[CustomTemplate]):
@@ -474,10 +478,12 @@ class CustomTemplateSearchItem(BaseAlbertModel, HydrationMixin[CustomTemplate]):
     category: str | None = None
     """The template category."""
 
-    status: Status | None = None
+    status: Status | str | None = Field(default=None, union_mode="left_to_right")
     """The template's status."""
 
-    resource_class: SecurityClass | None = Field(default=None, alias="resourceClass")
+    resource_class: SecurityClass | str | None = Field(
+        default=None, alias="resourceClass", union_mode="left_to_right"
+    )
     """The security classification of the template."""
 
     data: CustomTemplateSearchItemData | None = None

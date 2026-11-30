@@ -89,10 +89,10 @@ class WorkerJob(BaseAlbertModel):
     metadata: WorkerJobMetadata
     """Metadata describing the job context."""
 
-    status: Status | str | None = None
+    status: Status | str | None = Field(default=None, union_mode="left_to_right")
     """The status of the job."""
 
-    state: WorkerJobState
+    state: WorkerJobState | str = Field(union_mode="left_to_right")
     """The current state of the job (e.g. inProgress, successful, failed)."""
 
     state_message: str | None = Field(default=None, alias="stateMessage")

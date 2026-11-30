@@ -125,7 +125,7 @@ class BTInsight(BaseResource, protected_namespaces=()):
     metadata: dict[str, Any] | None = Field(default=None, alias="Metadata")
     """Free-form metadata associated with the insight."""
 
-    state: BTInsightState | None = Field(default=None)
+    state: BTInsightState | str | None = Field(default=None, union_mode="left_to_right")
     """Current progress state of the insight computation."""
 
     id: BTInsightId | None = Field(default=None, alias="albertId")
