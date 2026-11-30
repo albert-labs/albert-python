@@ -11,7 +11,7 @@ from albert.core.shared.identifiers import ViewId
 from albert.exceptions import AlbertException, NotFoundError
 from albert.resources.views import View, ViewColumn, ViewEntity, ViewState
 
-# The list handler parses `limit` with no fallback, so the SDK always sends a page size.
+# The platform requires an explicit page size on list calls, so the SDK always sends one.
 _VIEW_PAGE_LIMIT = 200
 
 _STATE_ALIASES = {
