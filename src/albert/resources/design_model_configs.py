@@ -4,7 +4,7 @@ import sys
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, PositiveInt, model_validator
+from pydantic import ConfigDict, Field, PositiveInt, field_validator, model_validator
 
 from albert.core.base import BaseAlbertModel
 from albert.core.shared.identifiers import (
@@ -24,9 +24,11 @@ from albert.resources.design_operands import (
 )
 from albert.resources.design_spaces import (
     RemoveComponentOperation,
+    SetLabelOperation,
     UpdateComponentOperation,
     _DesignRecord,
     _DesignSpaceOperationBase,
+    _ReadLabelDefinition,
 )
 
 if sys.version_info >= (3, 11):  # pragma: no cover (py311+)
@@ -60,6 +62,13 @@ class OutputTransform(StrEnum):
     ASINH = "asinh"
     YEO_JOHNSON = "yeoJohnson"
     BOX_COX = "boxCox"
+
+
+class Estimator(StrEnum):
+    """The model family that predicts an output."""
+
+    RANDOM_FOREST = "randomForest"
+    TRANSFORMER = "transformer"
 
 
 class FeatureFamily(StrEnum):
@@ -102,8 +111,19 @@ class FamilySelector(TypedDesignModel):
     property aggregations, or parameters."""
 
 
+class ExtraFeatureRef(TypedDesignModel):
+    """A mask entry naming one of the config's extra features by its key."""
+
+    type: Literal["extraFeature"] = "extraFeature"
+    """Entry kind; fixed to ``extraFeature``."""
+
+    ref: str
+    """The key (format ``MDF...``) of the entry in the config's ``extra_features``."""
+
+
 MaskEntry = Annotated[
     FamilySelector
+    | ExtraFeatureRef
     | IngredientAmountOperand
     | LabelFractionOperand
     | ParameterOperand
@@ -137,6 +157,56 @@ class FeatureMask(BaseAlbertModel):
         return self
 
 
+class PropertyAggregationExtra(PropertyAggregationOperand):
+    """An extra feature: an aggregation of one inventory property, added to the default
+    features. Its identity is ``basis``, ``property`` and ``label``."""
+
+    name: str | None = Field(default=None)
+    """Optional display name. Unique within the config."""
+
+    rationale: str | None = Field(default=None)
+    """Free-text reason the feature was added."""
+
+
+ExtraFeature = Annotated[PropertyAggregationExtra, Field(discriminator="type")]
+"""An extra feature a caller can author. Only ``propertyAggregation`` is accepted."""
+
+
+class UnknownExtraFeature(BaseAlbertModel):
+    """An extra feature of a kind this SDK version does not know yet.
+
+    Only appears in configs read from the service: it keeps every key it carried.
+    Requests never accept it.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    type: str
+    """The kind the service reported."""
+
+    @field_validator("type")
+    @classmethod
+    def _only_unknown_kinds(cls, kind: str) -> str:
+        """Refuse a kind this version models: a malformed entry of it is an error."""
+        if kind == "propertyAggregation":
+            raise ValueError(f"{kind!r} extra feature does not match its schema")
+        return kind
+
+
+class _ReadPropertyAggregationExtra(PropertyAggregationExtra):
+    """A property-aggregation extra read from the service, keeping unknown fields."""
+
+    model_config = ConfigDict(extra="allow")
+
+
+ExtraFeatureRead = Annotated[
+    _ReadPropertyAggregationExtra | UnknownExtraFeature,
+    Field(union_mode="left_to_right"),
+]
+"""An extra feature as read from the service. A known kind parses to its model and keeps
+fields this version does not model; an unknown kind parses to ``UnknownExtraFeature``."""
+
+
 class OutputEntry(BaseAlbertModel):
     """One predicted target's wiring, keyed by target ID in a config's ``outputs``.
 
@@ -150,12 +220,18 @@ class OutputEntry(BaseAlbertModel):
     data_type: OutputDataType = Field(alias="dataType")
     """Whether the target is numeric or categorical."""
 
+    estimator: Estimator | None = Field(default=None)
+    """The model family that predicts this output. Omit to use the default."""
+
     output_transform: OutputTransform | None = Field(default=None, alias="outputTransform")
     """Transform for a numeric output. A transform other than ``none`` on a categorical
     output is rejected when applied (``invalid_settings``). Omit for no transform."""
 
     features: FeatureMask | None = Field(default=None)
     """Which features this output uses. Omit to use all features."""
+
+    rationale: str | None = Field(default=None)
+    """Free-text reason for this output's settings."""
 
 
 class _ReadFamilySelector(FamilySelector):
@@ -164,12 +240,18 @@ class _ReadFamilySelector(FamilySelector):
     model_config = ConfigDict(extra="allow")
 
 
+class _ReadExtraFeatureRef(ExtraFeatureRef):
+    """An extra-feature reference read from the service, keeping unknown fields."""
+
+    model_config = ConfigDict(extra="allow")
+
+
 MaskEntryRead = Annotated[
-    _ReadFamilySelector | QuantityOperandRead,
+    _ReadFamilySelector | _ReadExtraFeatureRef | QuantityOperandRead,
     Field(union_mode="left_to_right"),
 ]
 """A mask entry as read from the service. A known kind parses to its model (a
-``FamilySelector`` or a quantity descriptor) and keeps fields this version does not
+``FamilySelector``, an ``ExtraFeatureRef`` or a quantity descriptor) and keeps fields this version does not
 model; an unknown kind parses to ``UnknownDescriptor``."""
 
 
@@ -193,6 +275,10 @@ class OutputEntryRead(OutputEntry):
     data_type: OutputDataType | str = Field(alias="dataType", union_mode="left_to_right")
     """Whether the target is numeric or categorical. A type this version does not know yet
     is kept as a plain string."""
+
+    estimator: Estimator | str | None = Field(default=None, union_mode="left_to_right")
+    """The model family that predicts this output. ``None`` when the default applies. A
+    family this version does not know yet is kept as a plain string."""
 
     output_transform: OutputTransform | str | None = Field(
         default=None, alias="outputTransform", union_mode="left_to_right"
@@ -245,6 +331,18 @@ class DesignModelConfig(_DesignRecord):
 
     outputs: dict[TargetId, OutputEntryRead] | None = Field(default=None)
     """Output wiring, keyed by target ID (format ``TAR...``). Empty when absent."""
+
+    extra_features: dict[str, ExtraFeatureRead] | None = Field(default=None, alias="extraFeatures")
+    """Extra features added to the defaults, keyed by ``MDF...`` key."""
+
+    labels: dict[str, _ReadLabelDefinition] | None = Field(default=None)
+    """The config's local labels, keyed by ``local:...`` ID."""
+
+    component_index: dict[str, list[str]] | None = Field(
+        default=None, alias="componentIndex", frozen=True
+    )
+    """What each component (or inventory ID or tag) is referenced by, as paths such as
+    ``outputs/TAR046``. Computed by the service."""
 
     version: int | None = Field(default=None)
     """Optimistic-concurrency counter, checked on every write."""
@@ -494,14 +592,32 @@ class SetOutputOperation(_DesignSpaceOperationBase):
     """The target's full wiring: data type, transform and feature mask."""
 
 
+class SetExtraFeatureOperation(_DesignSpaceOperationBase):
+    """Create or replace an extra feature."""
+
+    op: Literal["setExtraFeature"] = "setExtraFeature"
+    """Operation kind; fixed to ``setExtraFeature``."""
+
+    key: str | None = Field(default=None)
+    """The key of the entry to replace. Omit to create one under a new ``MDF...`` key."""
+
+    value: ExtraFeature
+    """The extra feature."""
+
+
 DesignModelConfigOperation = Annotated[
-    SetOutputOperation | RemoveComponentOperation | UpdateComponentOperation,
+    SetOutputOperation
+    | SetExtraFeatureOperation
+    | SetLabelOperation
+    | RemoveComponentOperation
+    | UpdateComponentOperation,
     Field(discriminator="op"),
 ]
 """A builder operation on a draft design model config.
 
-``RemoveComponentOperation`` and ``UpdateComponentOperation`` are the same classes
-design spaces use; here the path is ``outputs/<target id>``.
+``SetLabelOperation``, ``RemoveComponentOperation`` and ``UpdateComponentOperation`` are
+the same classes design spaces use; here a component path is ``outputs/<target id>``,
+``extraFeatures/<key>`` or ``labels/<local key>``.
 """
 
 

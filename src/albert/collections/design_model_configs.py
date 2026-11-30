@@ -283,15 +283,20 @@ class DesignModelConfigCollection(BaseCollection):
         """Apply builder operations to a draft design model config.
 
         Operations apply atomically and in the order given: if any one cannot apply,
-        nothing is applied and the call fails with the violations listed. The three
-        operations:
+        nothing is applied and the call fails with the violations listed. The operations:
 
         - [`SetOutputOperation`][albert.resources.design_model_configs.SetOutputOperation]:
-          upsert one target's whole wiring (data type, transform and feature mask).
+          upsert one target's whole wiring (data type, estimator, transform and feature mask).
+        - [`SetExtraFeatureOperation`][albert.resources.design_model_configs.SetExtraFeatureOperation]:
+          create or replace an extra feature (a property aggregation). Without a key, a new
+          ``MDF...`` key is assigned. A mask can name it with an ``ExtraFeatureRef``.
+        - [`SetLabelOperation`][albert.resources.design_spaces.SetLabelOperation]:
+          define or replace a local label (``local:<name>``) that extra features and masks
+          can use.
         - [`RemoveComponentOperation`][albert.resources.design_spaces.RemoveComponentOperation]:
-          remove an output by its path, ``outputs/<target id>``.
+          remove a component by its path, such as ``outputs/<target id>``.
         - [`UpdateComponentOperation`][albert.resources.design_spaces.UpdateComponentOperation]:
-          change one field of an output in place (for example ``outputTransform``).
+          change one field of a component in place (for example ``outputTransform``).
 
         A transform other than ``none`` on a categorical output is rejected
         (``invalid_settings``), and fields the service does not accept are rejected
@@ -304,24 +309,36 @@ class DesignModelConfigCollection(BaseCollection):
         !!! example
             ```python
             from albert.resources.design_model_configs import (
+                ExtraFeatureRef,
                 FeatureMask,
                 OutputEntry,
+                PropertyAggregationExtra,
+                SetExtraFeatureOperation,
                 SetOutputOperation,
             )
-            from albert.resources.design_operands import IngredientAmountOperand
+            from albert.resources.design_spaces import LabelDefinition, SetLabelOperation
 
             result = client.design_model_configs.apply(
                 id="DMC123",
                 operations=[
+                    SetLabelOperation(
+                        key="local:thickeners",
+                        value=LabelDefinition(name="Thickeners", members=["INV009"]),
+                    ),
+                    SetExtraFeatureOperation(
+                        key="MDF1",
+                        value=PropertyAggregationExtra(
+                            basis="sum", property="Viscosity", label="local:thickeners"
+                        ),
+                    ),
                     SetOutputOperation(
                         key="TAR046",
                         value=OutputEntry(
                             data_type="numeric",
-                            features=FeatureMask(
-                                exclude=[IngredientAmountOperand(ingredient="INV009")]
-                            ),
+                            estimator="randomForest",
+                            features=FeatureMask(include=[ExtraFeatureRef(ref="MDF1")]),
                         ),
-                    )
+                    ),
                 ],
                 validate=True,
                 resolve=True,

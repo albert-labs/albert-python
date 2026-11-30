@@ -16,12 +16,17 @@ from albert.resources.design_model_configs import (
     DesignModelConfigValidationResponse,
     DesignModelConfigViolation,
     DesignModelConfigViolationCode,
+    Estimator,
+    ExtraFeatureRef,
     FamilySelector,
     FeatureMask,
     OutputEntry,
     PreviewCount,
+    PropertyAggregationExtra,
     ResolvedFeature,
+    SetExtraFeatureOperation,
     SetOutputOperation,
+    UnknownExtraFeature,
 )
 from albert.resources.design_operands import (
     IngredientAmountOperand,
@@ -30,7 +35,11 @@ from albert.resources.design_operands import (
     PropertyAggregationOperand,
     UnknownDescriptor,
 )
-from albert.resources.design_spaces import RemoveComponentOperation, UpdateComponentOperation
+from albert.resources.design_spaces import (
+    RemoveComponentOperation,
+    SetLabelOperation,
+    UpdateComponentOperation,
+)
 
 _AUDIT = {"at": "2026-10-01T09:00:00Z", "by": "USR12", "byName": "Jane Doe"}
 
@@ -665,3 +674,191 @@ def test_a_read_output_keeps_a_data_type_and_transform_this_version_does_not_kno
     assert (output.data_type, output.output_transform) == ("newType", "newT")
     with pytest.raises(ValidationError):
         OutputEntry(data_type="numeric", output_transform="newT")
+
+
+_EXTRA = {
+    "type": "propertyAggregation",
+    "basis": "sum",
+    "property": "Viscosity",
+    "label": "local:thick",
+    "impute": True,
+    "useReciprocal": False,
+    "name": "Thickener viscosity",
+    "rationale": "Sparse thickener data.",
+}
+
+_BETA_OPERATIONS = [
+    {"op": "setLabel", "key": "local:thick", "value": {"name": "Thick", "members": ["INV1"]}},
+    {"op": "setExtraFeature", "key": "MDF1", "value": _EXTRA},
+    {"op": "setExtraFeature", "value": _EXTRA},
+    {
+        "op": "setOutput",
+        "key": "TAR1",
+        "value": {
+            "dataType": "numeric",
+            "estimator": "transformer",
+            "rationale": "Small data.",
+            "features": {"include": [{"type": "extraFeature", "ref": "MDF1"}]},
+        },
+    },
+]
+
+
+def test_beta_operations_round_trip_with_their_discriminators():
+    """Test that every beta operation re-serializes unchanged and keeps its discriminators."""
+    request = DesignModelConfigOperationsRequest.model_validate({"operations": _BETA_OPERATIONS})
+
+    assert [type(op) for op in request.operations] == [
+        SetLabelOperation,
+        SetExtraFeatureOperation,
+        SetExtraFeatureOperation,
+        SetOutputOperation,
+    ]
+    assert request.operations[1].value.type == "propertyAggregation"
+    assert request.operations[3].value.estimator == Estimator.TRANSFORMER
+    assert isinstance(request.operations[3].value.features.include[0], ExtraFeatureRef)
+    dumped = request.model_dump(by_alias=True, mode="json", exclude_unset=True)
+    assert dumped["operations"] == _BETA_OPERATIONS
+
+
+def test_beta_config_round_trips():
+    """Test that a config with the beta collections parses and re-serializes unchanged."""
+    wire = {
+        "id": "DMC1",
+        "extraFeatures": {"MDF1": _EXTRA},
+        "labels": {"local:thick": {"name": "Thick", "members": ["INV1"]}},
+        "componentIndex": {"labels/local:thick": ["extraFeatures/MDF1"]},
+        "outputs": {
+            "TAR1": {
+                "dataType": "numeric",
+                "estimator": "randomForest",
+                "rationale": "r",
+                "features": {"include": [{"type": "extraFeature", "ref": "MDF1"}]},
+            }
+        },
+    }
+
+    config = DesignModelConfig.model_validate(wire)
+
+    assert config.model_dump(by_alias=True, mode="json", exclude_none=True) == wire
+    assert config.extra_features["MDF1"].basis == "sum"
+    assert config.labels["local:thick"].members == ["INV1"]
+
+
+def test_an_alpha_config_reads_with_no_beta_fields():
+    """Test that a config without beta content leaves every beta field unset."""
+    config = DesignModelConfig.model_validate({"id": "DMC1", "outputs": {"TAR1": _KNOWN_OUTPUT}})
+
+    assert config.extra_features is None
+    assert config.labels is None
+    assert config.component_index is None
+    assert config.outputs["TAR1"].estimator is None
+
+
+def test_a_read_extra_feature_of_an_unknown_kind_keeps_its_fields():
+    """Test that an unknown extra kind and unknown fields survive a read."""
+    config = DesignModelConfig.model_validate(
+        {
+            "id": "DMC1",
+            "extraFeatures": {
+                "MDF1": {"type": "molecularDescriptor", "molecule": "INV1", "descriptor": "MW"},
+                "MDF2": {**_EXTRA, "newField": 1},
+            },
+        }
+    )
+
+    unknown = config.extra_features["MDF1"]
+    assert isinstance(unknown, UnknownExtraFeature)
+    assert unknown.model_dump() == {
+        "type": "molecularDescriptor",
+        "molecule": "INV1",
+        "descriptor": "MW",
+    }
+    known = config.extra_features["MDF2"]
+    assert isinstance(known, PropertyAggregationExtra)
+    assert known.model_extra == {"newField": 1}
+
+
+def test_a_malformed_extra_feature_of_a_known_kind_raises():
+    """Test that a known extra kind missing a field fails, rather than reading as unknown."""
+    with pytest.raises(ValidationError):
+        DesignModelConfig.model_validate(
+            {"id": "DMC1", "extraFeatures": {"MDF1": {"type": "propertyAggregation"}}}
+        )
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: SetLabelOperation(key="thick", value={"name": "T", "members": []}),
+        lambda: SetExtraFeatureOperation(value={"basis": "sum", "property": "P"}),
+        lambda: SetExtraFeatureOperation(value={"type": "custom", "expression": "a"}),
+        lambda: SetExtraFeatureOperation(
+            value={"type": "molecularDescriptor", "molecule": "INV1", "descriptor": "MW"}
+        ),
+        lambda: SetExtraFeatureOperation(value=_EXTRA, extra="x"),
+        lambda: SetExtraFeatureOperation(value={**_EXTRA, "newField": 1}),
+    ],
+    ids=[
+        "non-local-label-key",
+        "extra-without-type",
+        "custom-extra",
+        "molecular-descriptor-extra",
+        "extra-field-on-operation",
+        "unknown-field-on-extra",
+    ],
+)
+def test_beta_requests_the_service_would_refuse_are_rejected(build):
+    """Test that requests are strict: unmodelled kinds, fields and keys are refused."""
+    with pytest.raises(ValidationError):
+        build()
+
+
+def test_a_read_extra_feature_with_unknown_content_is_refused_when_sent():
+    """Test that a read extra is checked again when sent, so nothing is silently dropped."""
+    config = DesignModelConfig.model_validate(
+        {"id": "DMC1", "extraFeatures": {"MDF1": {**_EXTRA, "newField": 1}}}
+    )
+
+    with pytest.raises(ValidationError):
+        SetExtraFeatureOperation(key="MDF1", value=config.extra_features["MDF1"])
+
+
+def test_a_read_output_keeps_an_estimator_this_version_does_not_know():
+    """Test that a newer estimator reads as a string; a request still refuses it."""
+    config = DesignModelConfig.model_validate(
+        {"id": "DMC1", "outputs": {"TAR1": {"dataType": "numeric", "estimator": "newEst"}}}
+    )
+
+    assert config.outputs["TAR1"].estimator == "newEst"
+    with pytest.raises(ValidationError):
+        OutputEntry(data_type="numeric", estimator="newEst")
+
+
+def test_an_unknown_mask_entry_still_reads_next_to_an_extra_feature_ref():
+    """Test that the extra-feature ref and unknown kinds both read in one mask."""
+    config = DesignModelConfig.model_validate(
+        {
+            "id": "DMC1",
+            "outputs": {
+                "TAR1": {
+                    "dataType": "numeric",
+                    "features": {
+                        "include": [{"type": "extraFeature", "ref": "MDF1"}, {"type": "newKind"}]
+                    },
+                }
+            },
+        }
+    )
+
+    first, second = config.outputs["TAR1"].features.include
+    assert isinstance(first, ExtraFeatureRef)
+    assert isinstance(second, UnknownDescriptor)
+
+
+def test_component_index_is_read_only():
+    """Test that component_index cannot be assigned on a read config."""
+    config = DesignModelConfig.model_validate({"id": "DMC1", "componentIndex": {"a": ["b"]}})
+
+    with pytest.raises(ValidationError):
+        config.component_index = {}
