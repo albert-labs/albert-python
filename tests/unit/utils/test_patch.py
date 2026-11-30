@@ -270,6 +270,26 @@ def test_unit_family_only_clear_is_rejected(builder, patch_fn):
 @pytest.mark.parametrize(
     "builder,patch_fn",
     [
+        pytest.param(_pv, _parameter_unit_family_patches, id="parameter"),
+        pytest.param(_dc, _data_column_unit_family_patches, id="data-column"),
+    ],
+)
+@pytest.mark.parametrize("initial_family_id", [None, "UNF1"], ids=["add", "replace"])
+def test_unit_family_change_while_clearing_unit_is_rejected(builder, patch_fn, initial_family_id):
+    """Test that a family cannot be added or replaced while clearing its unit."""
+    initial = builder(
+        unit=Unit(id="UNI1", name="m"),
+        unit_family=EntityLink(id=initial_family_id) if initial_family_id else None,
+    )
+    updated = builder(unit=None, unit_family=EntityLink(id="UNF2"))
+
+    with pytest.raises(ValueError, match="while clearing unit"):
+        patch_fn(initial, updated)
+
+
+@pytest.mark.parametrize(
+    "builder,patch_fn",
+    [
         pytest.param(_pv, _parameter_unit_patches, id="parameter"),
         pytest.param(_dc, _data_column_unit_patches, id="data-column"),
     ],
@@ -383,6 +403,40 @@ def test_split_unit_pair_replacements_leaves_unit_only_update_unchanged():
     )
 
     assert result == ([unit], [], [])
+
+
+@pytest.mark.parametrize(
+    "patch_type,row_attribute,unit_attribute,family_attribute",
+    [
+        pytest.param(PGPatchDatum, "rowId", "unitId", "unitFamilyId", id="parameter"),
+        pytest.param(DTPatchDatum, "colId", "unit", "unitFamily", id="data-column"),
+    ],
+)
+def test_split_unit_pair_replacements_clears_before_adding_first_family(
+    patch_type, row_attribute, unit_attribute, family_attribute
+):
+    """Test that changing a unit while adding its first family uses two phases."""
+    row = {row_attribute: "1"}
+    unit = patch_type(
+        operation="update", attribute=unit_attribute, oldValue="UNI1", newValue="UNI2", **row
+    )
+    family = patch_type(operation="add", attribute=family_attribute, newValue="UNF2", **row)
+
+    remaining, clears, additions = split_unit_pair_replacements(
+        [unit, family],
+        unit_attribute=unit_attribute,
+        family_attribute=family_attribute,
+        row_attribute=row_attribute,
+    )
+
+    assert remaining == []
+    assert clears == [
+        patch_type(operation="delete", attribute=unit_attribute, oldValue="UNI1", **row)
+    ]
+    assert additions == [
+        patch_type(operation="add", attribute=unit_attribute, newValue="UNI2", **row),
+        patch_type(operation="add", attribute=family_attribute, newValue="UNF2", **row),
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -1506,3 +1560,18 @@ def test_generate_parameter_group_patches_tags_explicit_empty_clears_all():
     assert [(p.operation, p.attribute, p.old_value) for p in general_patches.data] == [
         ("delete", "tagId", "TAG1")
     ]
+
+
+def test_generate_parameter_group_patches_can_defer_tags():
+    """Test that tag operations can be deferred until after tag resolution."""
+    existing = _parameter_group(tags=[Tag(id="TAG1", tag="old")])
+    updated = _parameter_group(tags=[Tag(id="TAG2", tag="new")])
+
+    general_patches, *_rest = generate_parameter_group_patches(
+        initial_patches=PatchPayload(data=[]),
+        updated_parameter_group=updated,
+        existing_parameter_group=existing,
+        include_tags=False,
+    )
+
+    assert general_patches.data == []

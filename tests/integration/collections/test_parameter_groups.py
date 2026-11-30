@@ -216,6 +216,46 @@ def test_create_rejects_family_only_parameter_before_writes(
     assert not client.tags.exists(tag=tag)
 
 
+def test_update_rejects_family_only_parameter_before_writes(
+    client: Albert,
+    seed_prefix: str,
+    seeded_parameters,
+    seeded_units: list[Unit],
+    seeded_unit_families: dict[str, str],
+):
+    """Test that invalid parameter updates do not create tags or change the group."""
+    tag = f"{seed_prefix}-invalid-update"
+    unit = seeded_units[0]
+    pg = None
+    try:
+        pg = client.parameter_groups.create(
+            parameter_group=ParameterGroup(
+                name=f"{seed_prefix} - Invalid update",
+                type=PGType.GENERAL,
+            )
+        )
+        pg = client.parameter_groups.get_by_id(id=pg.id)
+        pg.parameters = [
+            ParameterValue(
+                parameter=seeded_parameters[0],
+                unit_family=EntityLink(id=seeded_unit_families[unit.id]),
+            )
+        ]
+        pg.tags = [Tag(tag=tag)]
+
+        with pytest.raises(ValueError, match="without unit"):
+            client.parameter_groups.update(parameter_group=pg)
+
+        unchanged = client.parameter_groups.get_by_id(id=pg.id)
+        assert not unchanged.parameters
+        assert not unchanged.tags
+        assert not client.tags.exists(tag=tag)
+    finally:
+        if pg is not None:
+            with suppress(NotFoundError):
+                client.parameter_groups.delete(id=pg.id)
+
+
 def test_duplicate(
     client: Albert, seeded_parameter_groups: list[ParameterGroup], seed_prefix: str
 ):

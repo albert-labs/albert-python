@@ -676,7 +676,7 @@ def test_update_rejects_family_only_parameter_before_writes(
 def test_update_unit_pairs_across_families(
     client: Albert, seed_prefix: str, static_length_units: dict[str, dict]
 ):
-    """Test replacing column and parameter unit pairs with a different family."""
+    """Test adding and replacing column and parameter unit pairs across families."""
     mass_items = client.session.post(
         "/api/v4/master-data/units/search",
         json={
@@ -708,18 +708,10 @@ def test_update_unit_pairs_across_families(
             data_template=DataTemplate(
                 name=f"{seed_prefix} - Pair replacement",
                 data_column_values=[
-                    DataColumnValue(
-                        data_column=data_column,
-                        unit=EntityLink(id=meter["id"]),
-                        unit_family=EntityLink(id=length_family_id),
-                    )
+                    DataColumnValue(data_column=data_column, unit=EntityLink(id=meter["id"]))
                 ],
                 parameter_values=[
-                    ParameterValue(
-                        id=parameter.id,
-                        unit=EntityLink(id=meter["id"]),
-                        unit_family=EntityLink(id=length_family_id),
-                    )
+                    ParameterValue(id=parameter.id, unit=EntityLink(id=meter["id"]))
                 ],
             )
         )
@@ -728,9 +720,9 @@ def test_update_unit_pairs_across_families(
         parameter_value = dt.parameter_values[0]
         assert length_family_id != mass_family_id
         assert column.unit.id == meter["id"]
-        assert column.unit_family.id == length_family_id
+        assert column.unit_family is None
         assert parameter_value.unit.id == meter["id"]
-        assert parameter_value.unit_family.id == length_family_id
+        assert parameter_value.unit_family is None
         column.unit = EntityLink(id=kilogram["id"])
         column.unit_family = EntityLink(id=mass_family_id)
         parameter_value.unit = EntityLink(id=kilogram["id"])
@@ -744,6 +736,20 @@ def test_update_unit_pairs_across_families(
         assert updated_column.unit_family.id == mass_family_id
         assert updated_parameter.unit.id == kilogram["id"]
         assert updated_parameter.unit_family.id == mass_family_id
+
+        updated_column.unit = EntityLink(id=meter["id"])
+        updated_column.unit_family = EntityLink(id=length_family_id)
+        updated_parameter.unit = EntityLink(id=meter["id"])
+        updated_parameter.unit_family = EntityLink(id=length_family_id)
+
+        updated = client.data_templates.update(data_template=updated)
+
+        updated_column = updated.data_column_values[0]
+        updated_parameter = updated.parameter_values[0]
+        assert updated_column.unit.id == meter["id"]
+        assert updated_column.unit_family.id == length_family_id
+        assert updated_parameter.unit.id == meter["id"]
+        assert updated_parameter.unit_family.id == length_family_id
 
         updated_column.unit_family = None
         updated_parameter.unit_family = None

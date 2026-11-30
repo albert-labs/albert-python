@@ -22,6 +22,7 @@ from albert.utils._patch import (
     create_parameters_with_enums,
     ensure_new_row_unit_pair,
     generate_parameter_group_patches,
+    handle_tags,
 )
 from albert.utils.tags import resolve_tags
 
@@ -691,8 +692,6 @@ class ParameterGroupCollection(BaseCollection):
         ``required``, and ``validation``.
         Any tags that do not yet exist in Albert are created automatically.
         """
-        if "tags" in parameter_group.model_fields_set and parameter_group.tags:
-            parameter_group.tags = resolve_tags(session=self.session, tags=parameter_group.tags)
         existing = self.get_by_id(id=parameter_group.id)
         path = f"{self.base_path}/{existing.id}"
 
@@ -704,7 +703,22 @@ class ParameterGroupCollection(BaseCollection):
             initial_patches=base_payload,
             updated_parameter_group=parameter_group,
             existing_parameter_group=existing,
+            include_tags=False,
         )
+        for value in new_parameter_values:
+            ensure_new_row_unit_pair(value)
+        if "tags" in parameter_group.model_fields_set:
+            if parameter_group.tags:
+                parameter_group.tags = resolve_tags(
+                    session=self.session, tags=parameter_group.tags
+                )
+            general_patches.data.extend(
+                handle_tags(
+                    existing_tags=existing.tags,
+                    updated_tags=parameter_group.tags,
+                    attribute_name="tagId",
+                )
+            )
 
         # add new parameters
         if len(new_parameter_values) > 0:

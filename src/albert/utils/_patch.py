@@ -105,6 +105,12 @@ def _parameter_unit_family_patches(
     updated = updated_parameter_value.unit_family
     if initial == updated:
         return None
+    if (
+        updated is not None
+        and "unit" in updated_parameter_value.model_fields_set
+        and updated_parameter_value.unit is None
+    ):
+        raise ValueError("unit_family cannot be added or changed while clearing unit.")
     if initial is None and updated is not None:
         return PGPatchDatum(
             operation="add",
@@ -140,6 +146,12 @@ def _data_column_unit_family_patches(
     updated = updated_data_column_value.unit_family
     if initial == updated:
         return None
+    if (
+        updated is not None
+        and "unit" in updated_data_column_value.model_fields_set
+        and updated_data_column_value.unit is None
+    ):
+        raise ValueError("unit_family cannot be added or changed while clearing unit.")
     if initial is None and updated is not None:
         return DTPatchDatum(
             operation="add",
@@ -178,14 +190,17 @@ def split_unit_pair_replacements(
     family_attribute: str,
     row_attribute: str,
 ) -> tuple[list[PatchDatum], list[PatchDatum], list[PatchDatum]]:
-    """Split two-sided pair updates into clear and add phases."""
+    """Split unit replacements with a family add or update into clear and add phases."""
     candidates: dict[str, dict[str, PatchDatum]] = {}
     for patch in patches:
         row_id = getattr(patch, row_attribute, None)
+        if row_id is None:
+            continue
         if (
-            row_id is not None
+            patch.attribute == unit_attribute
             and patch.operation == "update"
-            and patch.attribute in {unit_attribute, family_attribute}
+            or patch.attribute == family_attribute
+            and patch.operation in {"add", "update"}
         ):
             candidates.setdefault(row_id, {})[patch.attribute] = patch
 
@@ -200,11 +215,8 @@ def split_unit_pair_replacements(
     remaining = []
     for patch in patches:
         row_id = getattr(patch, row_attribute, None)
-        if (
-            row_id in replacements
-            and patch.operation == "update"
-            and patch.attribute in {unit_attribute, family_attribute}
-        ):
+        selected = replacements.get(row_id, {})
+        if patch is selected.get(patch.attribute):
             continue
         remaining.append(patch)
 
@@ -1161,6 +1173,8 @@ def generate_parameter_group_patches(
     initial_patches: PatchPayload,
     updated_parameter_group: ParameterGroup,
     existing_parameter_group: ParameterGroup,
+    *,
+    include_tags: bool = True,
 ):
     # convert to PGPatchPayload to be able to add PGPatchDatum
     general_patches = PGPatchPayload(data=initial_patches.data)
@@ -1175,7 +1189,7 @@ def generate_parameter_group_patches(
             updated_tags=updated_parameter_group.tags,
             attribute_name="tagId",
         )
-        if "tags" in updated_parameter_group.model_fields_set
+        if include_tags and "tags" in updated_parameter_group.model_fields_set
         else []
     )
     # add to the general patches
