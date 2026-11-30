@@ -9,9 +9,9 @@ import pytest
 import albert
 
 _EXPECTED_MESSAGE = (
-    "Python 3.10 reached end of life in October 2026. The Albert Python SDK will stop "
-    "supporting it in releases after 2027-02-28. Upgrade to Python 3.11 or later to keep "
-    "receiving updates."
+    "Python 3.10 reached end of life in October 2026. The first minor Albert Python "
+    "SDK release after 2027-02-28 will require Python 3.11 or later. Upgrade to "
+    "Python 3.11 or later to keep receiving updates."
 )
 
 
