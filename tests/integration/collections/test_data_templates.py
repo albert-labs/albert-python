@@ -644,6 +644,8 @@ def test_update_rejects_family_only_parameter_before_writes(
         dt = client.data_templates.create(
             data_template=DataTemplate(name=f"{seed_prefix} - Invalid update")
         )
+        original_column_ids = {column.data_column_id for column in dt.data_column_values or []}
+        assert data_column.id not in original_column_ids
         dt.data_column_values = [DataColumnValue(data_column=data_column)]
         dt.parameter_values = [
             ParameterValue(
@@ -657,7 +659,9 @@ def test_update_rejects_family_only_parameter_before_writes(
             client.data_templates.update(data_template=dt)
 
         unchanged = client.data_templates.get_by_id(id=dt.id)
-        assert not unchanged.data_column_values
+        assert {
+            column.data_column_id for column in unchanged.data_column_values or []
+        } == original_column_ids
         assert not unchanged.parameter_values
         assert not unchanged.tags
         assert not client.tags.exists(tag=tag)
