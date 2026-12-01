@@ -7,7 +7,7 @@ import inspect
 import json
 import warnings
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 import requests
@@ -181,6 +181,26 @@ def test_find_stack_level_skips_validate_call_and_helper_frames(fake_sdk):
         fake_sdk.public_method(value=1)
 
     assert (record[0].filename, record[0].lineno) == (__file__, line)
+
+
+def test_find_stack_level_skips_frozen_importlib_frames(monkeypatch):
+    """Test that frozen import frames are skipped without losing the caller's stack level."""
+    external_frame = SimpleNamespace(f_code=SimpleNamespace(co_filename=__file__), f_back=None)
+    importlib_frame = SimpleNamespace(
+        f_code=SimpleNamespace(co_filename=str(Path(utils._IMPORTLIB_DIR) / "__init__.py")),
+        f_back=external_frame,
+    )
+    frozen_frame = SimpleNamespace(
+        f_code=SimpleNamespace(co_filename="<frozen importlib._bootstrap>"),
+        f_back=importlib_frame,
+    )
+    sdk_frame = SimpleNamespace(
+        f_code=SimpleNamespace(co_filename=str(Path(utils._ALBERT_DIR) / "__init__.py")),
+        f_back=frozen_frame,
+    )
+    monkeypatch.setattr(inspect, "currentframe", lambda: sdk_frame)
+
+    assert find_stack_level() == 2
 
 
 def test_hardcoded_stacklevel_is_attributed_to_sdk_internals(fake_sdk):
