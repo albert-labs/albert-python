@@ -49,7 +49,7 @@ class CurveDBMetadata(BaseAlbertModel):
     """Database metadata for a curve data column result."""
 
     table_name: str | None = Field(default=None, alias="tableName")
-    """The Athena/database table name storing the curve data."""
+    """The table name storing the curve data."""
 
     partition_key: str | None = Field(default=None, alias="partitionKey")
     """The partition key for the curve data table."""

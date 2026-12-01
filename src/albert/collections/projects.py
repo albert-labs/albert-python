@@ -1209,8 +1209,8 @@ class ProjectCollection(BaseCollection):
             elif linked_only:
                 params = {"worksheetId": "external"}
 
-        # The reference formula endpoints are backed by DynamoDB (not OpenSearch)
-        # and return a single-page response containing {total: int, Items: [...]}.
+        # The reference formula endpoints return a single-page response containing
+        # {total: int, Items: [...]}.
         # - The tenant-wide route rejects unknown query parameters (sending limit or offset
         #   causes a 400 Bad Request).
         # - The project-scoped route declares startKey in OpenAPI and does not accept offset.
