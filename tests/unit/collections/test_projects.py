@@ -558,14 +558,10 @@ def test_update_reference_formula_type_wire(offline_session) -> None:
     )
     call1 = responses.calls[0]
     assert json.loads(call1.request.body) == {
-        "data": [
-            {
-                "operation": "update",
-                "attribute": "referenceFormulaType",
-                "newValue": "Leading",
-                "oldValue": "Original",
-            }
-        ]
+        "operation": "update",
+        "attribute": "referenceFormulaType",
+        "newValue": "Leading",
+        "oldValue": "Original",
     }
     assert rf1.reference_formula_type == "Leading"
     assert rf1.sheet_id == "WKS456"
@@ -581,13 +577,9 @@ def test_update_reference_formula_type_wire(offline_session) -> None:
     )
     call2 = responses.calls[2]
     assert json.loads(call2.request.body) == {
-        "data": [
-            {
-                "operation": "update",
-                "attribute": "referenceFormulaType",
-                "newValue": "CustomType",
-            }
-        ]
+        "operation": "update",
+        "attribute": "referenceFormulaType",
+        "newValue": "CustomType",
     }
     assert rf2.reference_formula_type == "CustomType"
     assert rf2.sheet_id is None
