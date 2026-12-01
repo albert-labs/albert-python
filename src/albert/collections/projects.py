@@ -16,7 +16,7 @@ from albert.core.shared.identifiers import (
     SearchProjectId,
     WorksheetId,
 )
-from albert.core.shared.models.patch import PatchDatum, PatchOperation, PatchPayload
+from albert.core.shared.models.patch import PatchDatum, PatchOperation
 from albert.core.shared.types import SerializeAsEntityLink
 from albert.core.utils import ensure_list
 from albert.exceptions import AlbertHTTPError, BadRequestError, NotFoundError
@@ -1305,10 +1305,9 @@ class ProjectCollection(BaseCollection):
             patch_kwargs["oldValue"] = reference_formula_type_value(expected_type)
 
         datum = PatchDatum(**patch_kwargs)
-        payload = PatchPayload(data=[datum])
         self.session.patch(
             path,
-            json=payload.model_dump(by_alias=True, mode="json"),
+            json=datum.model_dump(by_alias=True, mode="json"),
         )
         try:
             matching = next(
