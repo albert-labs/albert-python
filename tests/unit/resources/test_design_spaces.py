@@ -18,9 +18,12 @@ from albert.resources.design_spaces import (
     ContinuousConstraint,
     CreateDesignSpaceRequest,
     DesignSpace,
+    DesignSpaceApplyResponse,
+    DesignSpaceDescriptions,
     DesignSpaceOperationsRequest,
     DesignSpaceReferences,
     DesignSpaceSample,
+    DesignSpaceValidationResponse,
     DesignSpaceViolation,
     DesignSpaceViolationCode,
     DiscreteConstraint,
@@ -369,12 +372,49 @@ def test_violation_keeps_an_unknown_code_as_a_string():
 
 def test_sample_and_references_preserve_undeclared_keys():
     """Test that the open-ended sample and reference documents keep unknown keys."""
-    sample = DesignSpaceSample.model_validate({"rows": [{"INV001": 0.5}], "seed": 7})
+    sample = DesignSpaceSample.model_validate(
+        {"rows": [{"INV001": 0.5}], "seed": 7, "descriptions": {}, "names": {}}
+    )
     references = DesignSpaceReferences.model_validate({"references": [], "newField": 1})
 
-    assert sample.model_dump() == {"rows": [{"INV001": 0.5}], "seed": 7}
+    assert sample.model_dump() == {
+        "descriptions": {},
+        "names": {},
+        "rows": [{"INV001": 0.5}],
+        "seed": 7,
+    }
     assert references.references == []
     assert references.model_dump() == {"references": [], "newField": 1}
+
+
+_DESCRIBED = {
+    "descriptions": {"constraints/CONRT001": "INV004 is at most 0.3 of the formulation."},
+    "names": {"INV004": "Butyl acetate"},
+}
+
+
+@pytest.mark.parametrize(
+    ("model", "body"),
+    [
+        (DesignSpaceApplyResponse, {"designSpace": {"albertId": "DSP123", "name": "n"}}),
+        (DesignSpaceValidationResponse, {"valid": True, "violations": []}),
+        (DesignSpaceSample, {"rows": []}),
+        (DesignSpaceDescriptions, {}),
+    ],
+)
+def test_descriptions_and_names_are_required_on_every_response(model, body):
+    """Test the P2 D15 envelope: a response without either field fails to parse.
+
+    An agent edits a constraint by matching a phrase against these descriptions, so a
+    response that silently dropped them would disable that.
+    """
+    parsed = model.model_validate({**body, **_DESCRIBED})
+    assert parsed.descriptions == _DESCRIBED["descriptions"]
+    assert parsed.names == _DESCRIBED["names"]
+    for field in ("descriptions", "names"):
+        missing = {**body, **{k: v for k, v in _DESCRIBED.items() if k != field}}
+        with pytest.raises(ValidationError):
+            model.model_validate(missing)
 
 
 # No explicit nulls, so the read round-trips under ``exclude_none``.

@@ -686,8 +686,26 @@ class DesignSpaceCreated(DesignSpace):
     ``message``. Always present; empty for an empty draft."""
 
 
-class DesignSpaceValidationResponse(BaseAlbertModel):
-    """Feasibility result for a design space."""
+class DesignSpaceDescriptions(BaseAlbertModel):
+    """Plain-language constraint descriptions and the display names of the ids they use.
+
+    Computed by the platform on every call and never stored. An agent matches a user's
+    phrase against ``descriptions`` (after substituting ``names``) to find the constraint
+    to edit, since constraint keys are generated and nobody says them.
+    """
+
+    descriptions: dict[str, str]
+    """One sentence per constraint, keyed by component path (``constraints/<key>``).
+    Sentences carry raw platform ids; ``names`` resolves them. Empty when the space has
+    no constraints; a constraint the engine cannot read has no entry."""
+
+    names: dict[str, str]
+    """The display name of every platform id the design space references, keyed by id.
+    An id the platform no longer returns is absent."""
+
+
+class DesignSpaceValidationResult(BaseAlbertModel):
+    """The feasibility envelope, as folded into an apply response."""
 
     valid: bool
     """Whether the space can produce valid formulations."""
@@ -696,8 +714,13 @@ class DesignSpaceValidationResponse(BaseAlbertModel):
     """Blocking and non-blocking findings. Empty when the space is feasible."""
 
 
-class DesignSpaceSample(BaseAlbertModel):
-    """A preview sample of formulations drawn from a design space."""
+class DesignSpaceValidationResponse(DesignSpaceValidationResult, DesignSpaceDescriptions):
+    """Feasibility result for a design space, with the constraint descriptions and names."""
+
+
+class DesignSpaceSample(DesignSpaceDescriptions):
+    """A preview sample of formulations drawn from a design space, with the constraint
+    descriptions and names."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -712,20 +735,22 @@ class DesignSpaceReferences(BaseAlbertModel):
     sorted. Empty when nothing does, which is always the case for a constraint."""
 
 
-class DesignSpaceApplyResponse(BaseAlbertModel):
-    """The result of applying builder operations to a draft design space."""
+class DesignSpaceApplyResponse(DesignSpaceDescriptions):
+    """The result of applying builder operations to a draft design space, with the
+    constraint descriptions and names of the result."""
 
     design_space: DesignSpace = Field(alias="designSpace")
     """The resulting design space."""
 
-    validation: DesignSpaceValidationResponse | None = Field(default=None)
+    validation: DesignSpaceValidationResult | None = Field(default=None)
     """The feasibility check, present when one was asked for."""
 
     warnings: list[DesignSpaceViolation] = Field(default_factory=list)
     """Non-blocking findings. Always present; empty when there are none."""
 
     preview: dict[str, Any] | None = Field(default=None)
-    """A sample of formulations, present when a preview was asked for."""
+    """A sample of formulations, present when a preview was asked for. It carries no
+    ``descriptions`` or ``names``; this response carries them once."""
 
 
 class _DesignSpaceOperationBase(BaseAlbertModel):

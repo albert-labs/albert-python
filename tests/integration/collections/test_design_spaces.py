@@ -8,6 +8,7 @@ from albert.exceptions import AlbertClientError, ConflictError, NotFoundError
 from albert.resources.design_spaces import (
     DesignSpace,
     DesignSpaceApplyResponse,
+    DesignSpaceDescriptions,
     DesignSpaceReferences,
     DesignSpaceSample,
     DesignSpaceState,
@@ -163,6 +164,8 @@ def test_apply_adds_an_ingredient(client: Albert, seeded_projects: list[Project]
         )
         assert isinstance(result, DesignSpaceApplyResponse)
         assert isinstance(result.warnings, list)
+        assert isinstance(result.descriptions, dict)
+        assert isinstance(result.names, dict)
     finally:
         with suppress(NotFoundError):
             client.design_spaces.delete(id=space.id)
@@ -179,6 +182,8 @@ def test_check_feasibility_returns_a_result(
         result = client.design_spaces.check_feasibility(id=space.id)
         assert isinstance(result, DesignSpaceValidationResponse)
         assert isinstance(result.valid, bool)
+        assert isinstance(result.descriptions, dict)
+        assert isinstance(result.names, dict)
     finally:
         with suppress(NotFoundError):
             client.design_spaces.delete(id=space.id)
@@ -192,6 +197,8 @@ def test_get_sample_returns_a_sample(client: Albert, seeded_projects: list[Proje
     try:
         sample = client.design_spaces.get_sample(id=space.id, num_samples=2)
         assert isinstance(sample, DesignSpaceSample)
+        assert isinstance(sample.descriptions, dict)
+        assert isinstance(sample.names, dict)
     finally:
         with suppress(NotFoundError):
             client.design_spaces.delete(id=space.id)
@@ -214,6 +221,23 @@ def test_publish_then_fork(client: Albert, seeded_projects: list[Project]) -> No
         if forked is not None:
             with suppress(NotFoundError):
                 client.design_spaces.delete(id=forked.id)
+        with suppress(NotFoundError):
+            client.design_spaces.delete(id=space.id)
+
+
+@ignore_in_ten0
+@builder_not_deployed
+def test_get_descriptions_returns_descriptions_and_names(
+    client: Albert, seeded_projects: list[Project]
+) -> None:
+    """Test reading the constraint descriptions and display names of a draft."""
+    space = _create_space(client, seeded_projects[0].id, "descriptions")
+    try:
+        described = client.design_spaces.get_descriptions(id=space.id)
+        assert isinstance(described, DesignSpaceDescriptions)
+        assert described.descriptions == {}
+        assert isinstance(described.names, dict)
+    finally:
         with suppress(NotFoundError):
             client.design_spaces.delete(id=space.id)
 
