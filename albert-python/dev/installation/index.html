@@ -5656,6 +5656,12 @@
 <li><a href="https://pypi.org/project/pandas/">pandas</a> — For Data frames</li>
 </ul>
 <p>If you’re on Python 3.10+ and already have <strong>pip</strong> or <strong>uv</strong> set up, you’re ready to go!</p>
+<div class="admonition warning">
+<p class="admonition-title">Python 3.10 deprecation</p>
+<p>Python 3.10 reached end of life in October 2026 and will remain supported through <strong>2027-02-28</strong>. The first minor SDK release after that date will require Python 3.11 or later.</p>
+<p>Older SDK releases will remain available on <a href="https://pypi.org/project/albert/">PyPI</a>. On Python 3.10, <code>pip</code> will continue installing the last compatible SDK release. Upgrade to Python 3.11 or later to keep receiving new features, bug fixes, and security updates.</p>
+<p>On Python 3.10, treating <code>FutureWarning</code> as an error, such as with <code>python -W error</code>, will cause <code>import albert</code> to raise an error.</p>
+</div>
 <h2 id="install-from-repository">Install from repository</h2>
 <p>And if you prefer to install albert directly from the repository:</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><input id="__tabbed_2_2" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">pip</label><label for="__tabbed_2_2">uv</label></div>
