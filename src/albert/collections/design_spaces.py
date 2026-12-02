@@ -294,7 +294,7 @@ class DesignSpaceCollection(BaseCollection):
         - [`SetCountBoundsOperation`][albert.resources.design_spaces.SetCountBoundsOperation]:
           set or clear the ingredient-count bounds.
         - [`RemoveComponentOperation`][albert.resources.design_spaces.RemoveComponentOperation]:
-          remove an ingredient or parameter by its path.
+          remove an ingredient, parameter, label or constraint by its path.
         - [`UpdateComponentOperation`][albert.resources.design_spaces.UpdateComponentOperation]:
           change one field of a component in place.
         - [`SetLabelOperation`][albert.resources.design_spaces.SetLabelOperation]:

@@ -393,7 +393,7 @@ _DESCRIBED = {
 }
 
 
-@pytest.mark.parametrize(
+_DESCRIBED_RESULTS = pytest.mark.parametrize(
     ("model", "body"),
     [
         (DesignSpaceApplyResponse, {"designSpace": {"albertId": "DSP123", "name": "n"}}),
@@ -402,19 +402,31 @@ _DESCRIBED = {
         (DesignSpaceDescriptions, {}),
     ],
 )
-def test_descriptions_and_names_are_required_on_every_response(model, body):
-    """Test the P2 D15 envelope: a response without either field fails to parse.
+
+
+@_DESCRIBED_RESULTS
+def test_a_described_result_keeps_its_descriptions_and_names(model, body):
+    """Test that each described result keeps the constraint descriptions and names."""
+    parsed = model.model_validate({**body, **_DESCRIBED})
+
+    assert (parsed.descriptions, parsed.names) == (
+        _DESCRIBED["descriptions"],
+        _DESCRIBED["names"],
+    )
+
+
+@_DESCRIBED_RESULTS
+@pytest.mark.parametrize("missing", ["descriptions", "names"])
+def test_a_described_result_without_descriptions_or_names_is_rejected(model, body, missing):
+    """Test the P2 D15 envelope: a result missing either map fails instead of dropping it.
 
     An agent edits a constraint by matching a phrase against these descriptions, so a
-    response that silently dropped them would disable that.
+    result that silently lost them would disable that.
     """
-    parsed = model.model_validate({**body, **_DESCRIBED})
-    assert parsed.descriptions == _DESCRIBED["descriptions"]
-    assert parsed.names == _DESCRIBED["names"]
-    for field in ("descriptions", "names"):
-        missing = {**body, **{k: v for k, v in _DESCRIBED.items() if k != field}}
-        with pytest.raises(ValidationError):
-            model.model_validate(missing)
+    partial = {k: v for k, v in _DESCRIBED.items() if k != missing}
+
+    with pytest.raises(ValidationError):
+        model.model_validate({**body, **partial})
 
 
 # No explicit nulls, so the read round-trips under ``exclude_none``.
@@ -610,22 +622,28 @@ def test_a_read_constraint_parses_to_its_kind(key, model):
     assert isinstance(space.constraints[key], model)
 
 
-def test_a_beta_space_keeps_local_label_keys_and_parses_typed_operands():
-    """Test that local: keys stay as written and weighted-sum operands parse to their kinds."""
+def test_a_beta_space_keeps_local_label_keys_as_written():
+    """Test that local: label keys stay as written, in labels and in the component index."""
     space = DesignSpace.model_validate(_BETA_SPACE)
 
     assert list(space.labels) == ["local:additives"]
     assert space.labels["local:additives"].members == ["INV004", "INV005"]
+    assert space.component_index["local:additives"] == [
+        "labels/local:additives",
+        "constraints/CONRT001",
+    ]
+
+
+def test_a_beta_space_parses_weighted_sum_operands_to_their_kinds():
+    """Test that each weighted-sum operand parses to the model of its kind."""
+    space = DesignSpace.model_validate(_BETA_SPACE)
+
     operands = [term.operand for term in space.constraints["CONLC001"].terms]
     assert [type(o).__mro__[1] for o in operands] == [
         IngredientAmountOperand,
         LabelCountOperand,
         PriceAggregationOperand,
         ConstantOperand,
-    ]
-    assert space.component_index["local:additives"] == [
-        "labels/local:additives",
-        "constraints/CONRT001",
     ]
 
 
@@ -793,15 +811,32 @@ def test_a_ratio_side_needs_exactly_one_of_ingredient_or_label(side):
         RatioSide.model_validate(side)
 
 
-def test_a_read_design_space_constraint_is_checked_again_when_sent():
-    """Test that a read constraint resends when known-only and is refused when it carries more."""
-    known = {"type": "label", "label": "local:a", "action": "exclude", "maxFraction": 0.2}
-    space = DesignSpace.model_validate(
-        {"constraints": {"CONLB001": known, "CONLB002": {**known, "newField": 1}}}
-    )
+_KNOWN_LABEL_CONSTRAINT = {
+    "type": "label",
+    "label": "local:a",
+    "action": "exclude",
+    "maxFraction": 0.2,
+}
+
+
+def test_a_read_design_space_constraint_resends_unchanged():
+    """Test that a read constraint with only known fields resends exactly as read."""
+    space = DesignSpace.model_validate({"constraints": {"CONLB001": _KNOWN_LABEL_CONSTRAINT}})
 
     resent = SetConstraintOperation(key="CONLB001", value=space.constraints["CONLB001"])
-    assert resent.model_dump(by_alias=True, mode="json", exclude_unset=True)["value"] == known
+
+    assert (
+        resent.model_dump(by_alias=True, mode="json", exclude_unset=True)["value"]
+        == _KNOWN_LABEL_CONSTRAINT
+    )
+
+
+def test_a_read_design_space_constraint_with_unknown_fields_is_refused_when_sent():
+    """Test that a read constraint carrying fields this version does not model is refused."""
+    space = DesignSpace.model_validate(
+        {"constraints": {"CONLB002": {**_KNOWN_LABEL_CONSTRAINT, "newField": 1}}}
+    )
+
     with pytest.raises(ValidationError):
         SetConstraintOperation(key="CONLB002", value=space.constraints["CONLB002"])
 
