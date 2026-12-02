@@ -4,6 +4,7 @@ from pydantic import ValidationError
 from albert.resources.custom_templates import (
     CustomTemplate,
     GeneralData,
+    NotebookData,
     PropertyData,
     TemplateCategory,
 )
@@ -65,3 +66,20 @@ def test_custom_template_revalidating_an_instance_is_a_no_op():
     revalidated = CustomTemplate.model_validate(template)
     assert revalidated.data is None
     assert revalidated.name == "No data template"
+
+
+def test_notebook_data_serializes_notebook_id_as_id():
+    """Test that NotebookData serializes the notebook ID as id."""
+    data = NotebookData(id="NTB123")
+
+    serialized = data.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+    assert serialized == {"id": "NTB123", "category": "Notebook"}
+
+
+@pytest.mark.parametrize("wire_key", ["id", "albertId"])
+def test_notebook_data_accepts_current_and_legacy_id_keys(wire_key):
+    """Test that NotebookData accepts both current and legacy notebook ID keys."""
+    data = NotebookData.model_validate({wire_key: "NTB123", "category": "Notebook"})
+
+    assert data.id == "NTB123"

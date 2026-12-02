@@ -17,6 +17,7 @@ from albert.core.shared.identifiers import (
     ensure_design_space_id,
     ensure_interval_id,
     ensure_inventory_id,
+    ensure_label_id,
     ensure_lot_id,
     ensure_parameter_id,
     ensure_paramter_group_id,
@@ -57,6 +58,7 @@ from albert.resources.workflows import Interval, IntervalCombination
         (ensure_storage_location_id, "STL", "", "StorageLocationId cannot be empty"),
         (ensure_project_id, "PRO", "P", "ProjectId cannot be empty"),
         (ensure_lot_id, "LOT", "", "LotId cannot be empty"),
+        (ensure_label_id, "LBL", "", "LabelId cannot be empty"),
         (ensure_parameter_id, "PRM", "", "ParameterId cannot be empty"),
         (ensure_paramter_group_id, "PRG", "", "ParameterGroupId cannot be empty"),
         (ensure_unit_id, "UNI", "", "UnitId cannot be empty"),
@@ -181,14 +183,11 @@ def test_ensure_interval_id():
 
     assert ensure_row_id("row123Xrow456") == "ROW123XROW456"
 
-    with pytest.raises(ValueError, match="Must be a ROW chain"):
-        ensure_interval_id("123")
 
-    with pytest.raises(ValueError, match="Must be a ROW chain"):
-        ensure_interval_id("123X456")
-
-    with pytest.raises(ValueError, match="Must be a ROW chain"):
-        ensure_interval_id("ROW123XROW456X")
+@pytest.mark.parametrize("interval_id", ["INNR4wxUsM0", "123", "123X456", "ROW123XROW456X"])
+def test_ensure_interval_id_passes_unrecognized_forms_through_unchanged(interval_id):
+    """Test that interval IDs in a form the SDK does not recognize are kept as given."""
+    assert ensure_interval_id(interval_id) == interval_id
 
 
 @pytest.mark.parametrize(

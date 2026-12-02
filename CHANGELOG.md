@@ -5,6 +5,94 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.79.0](https://github.com/albert-labs/albert-python/compare/v1.78.0...v1.79.0) (2026-12-02)
+
+
+### Features
+
+* **design_spaces:** beta labels, constraints, descriptions and names (AIM-1358, ML-2213) ([#989](https://github.com/albert-labs/albert-python/issues/989)) ([90d9a0b](https://github.com/albert-labs/albert-python/commit/90d9a0bcde1da074686b1e7bc2c8717dc596f7be))
+* **python:** deprecate Python 3.10 with support through 2027-02-28 ([#999](https://github.com/albert-labs/albert-python/issues/999)) ([6138602](https://github.com/albert-labs/albert-python/commit/613860237b3462cda848aeb657d6ab66a61b2631))
+
+
+### Bug Fixes
+
+* **attachments:** preserve unset metadata fields on update ([#1002](https://github.com/albert-labs/albert-python/issues/1002)) ([7709826](https://github.com/albert-labs/albert-python/commit/770982606163cada61d0c2735353509ad0f83d07))
+* **custom-templates:** serialize notebook IDs as id ([#1010](https://github.com/albert-labs/albert-python/issues/1010)) ([cb6d137](https://github.com/albert-labs/albert-python/commit/cb6d1375bcd15369435b0822586c5d16f0b5ec91))
+* **entity_types:** preserve unset searchQueryString fields on update ([#1006](https://github.com/albert-labs/albert-python/issues/1006)) ([9046211](https://github.com/albert-labs/albert-python/commit/9046211ba92cd21cbbb7394dc3c15c985a16b961))
+* **projects:** correct reference formula type updates ([#1011](https://github.com/albert-labs/albert-python/issues/1011)) ([6f331ce](https://github.com/albert-labs/albert-python/commit/6f331ce783b416a06cce9656cb222e65f9090d7b))
+* **release:** correct pull request links in release notes ([#996](https://github.com/albert-labs/albert-python/issues/996)) ([3a5c968](https://github.com/albert-labs/albert-python/commit/3a5c9684866ab97ff198b363ec5e89881fff1dc9))
+* **substances:** batch v4 metadata patches, expose CAS substance_id ([#1015](https://github.com/albert-labs/albert-python/issues/1015)) ([46e4d3a](https://github.com/albert-labs/albert-python/commit/46e4d3af9fd831d509aee589150a55eba1e865b9))
+* **targets:** persist managed labelId on Target ([#997](https://github.com/albert-labs/albert-python/issues/997)) ([566cdc2](https://github.com/albert-labs/albert-python/commit/566cdc25690379b64ca01149c044713678a9d485))
+* **units:** support unit families in v3 values ([#1004](https://github.com/albert-labs/albert-python/issues/1004)) ([dad3d1c](https://github.com/albert-labs/albert-python/commit/dad3d1c17972b5485a0accf86bb79b6f85b30c0b))
+
+
+### Documentation
+
+* keep public comments platform-neutral and clarify commit types ([#1009](https://github.com/albert-labs/albert-python/issues/1009)) ([daa16de](https://github.com/albert-labs/albert-python/commit/daa16de7b170279939e6002ba26f0ce76296371f))
+
+## [1.78.0](https://github.com/albert-labs/albert-python/compare/v1.77.0...v1.78.0) (2026-11-23)
+
+
+### Features
+
+* **data-templates:** use cursor pagination for search ([#971](https://github.com/albert-labs/albert-python/issues/971)) ([052df4b](https://github.com/albert-labs/albert-python/commit/052df4b7cfd10de2a5bbbc65679387aefc79d2ee))
+
+
+### Documentation
+
+* **migration:** restructure the increased intervals guide ([#995](https://github.com/albert-labs/albert-python/issues/995)) ([2d19545](https://github.com/albert-labs/albert-python/commit/2d195451b8eba06d5a8015b05732dce6f077cab1))
+
+## [1.77.0](https://github.com/albert-labs/albert-python/compare/v1.76.1...v1.77.0) (2026-11-23)
+
+
+### Features
+
+* **data-columns:** add scroll search pagination ([#972](https://github.com/albert-labs/albert-python/issues/972)) ([cbc14d6](https://github.com/albert-labs/albert-python/commit/cbc14d66b52009ad0fa6402719a44f1b157e681e))
+* **lots:** add reactivate for deleted lots ([#984](https://github.com/albert-labs/albert-python/issues/984)) ([7d5ae27](https://github.com/albert-labs/albert-python/commit/7d5ae27467562d62f267a25c18ba54adff11ed44))
+* **parameter-groups:** add cursor search pagination ([#979](https://github.com/albert-labs/albert-python/issues/979)) ([ffe33ef](https://github.com/albert-labs/albert-python/commit/ffe33ef3ae4e1621af469c7af18f3c5d16b44a25))
+* **parameters:** add cursor-paginated search ([#973](https://github.com/albert-labs/albert-python/issues/973)) ([edce8c3](https://github.com/albert-labs/albert-python/commit/edce8c3018d1ac578e1f227fcc2f85cb3220e792))
+* **property-data:** fill interval setpoints and add interval_row_key on increased-intervals tenants ([#956](https://github.com/albert-labs/albert-python/issues/956)) ([4307f4b](https://github.com/albert-labs/albert-python/commit/4307f4b2c9dad5b89d1ec370fce29f63e1e6c42c))
+* **storage_locations:** filter get_by_name by location ([#982](https://github.com/albert-labs/albert-python/issues/982)) ([baa1a3c](https://github.com/albert-labs/albert-python/commit/baa1a3cbe99a3f902f746c98a72797d44d3e8603))
+* **tasks:** generate block combinations automatically on increased-intervals tenants ([#959](https://github.com/albert-labs/albert-python/issues/959)) ([efa613b](https://github.com/albert-labs/albert-python/commit/efa613bfb163a366d1a0aad621efe7d8ac71985f))
+
+
+### Bug Fixes
+
+* **intervals:** accept any interval ID form and rewrite the migration guide ([#962](https://github.com/albert-labs/albert-python/issues/962)) ([f84efcc](https://github.com/albert-labs/albert-python/commit/f84efcc0820b58cba2d55bf38b090f4cab9b73d8))
+* **lambda:** use image Python for layer catalog ([#990](https://github.com/albert-labs/albert-python/issues/990)) ([8c5fad2](https://github.com/albert-labs/albert-python/commit/8c5fad25dce4958dab2259cef7bcb73691516e2b))
+* **property-data:** update existing trials given by ROW chain or barcode ([#993](https://github.com/albert-labs/albert-python/issues/993)) ([eb306d7](https://github.com/albert-labs/albert-python/commit/eb306d7aeb042c1e10ef11dc59892196aec76522))
+
+
+### Documentation
+
+* **intervals:** remove increased intervals beta warnings ([#992](https://github.com/albert-labs/albert-python/issues/992)) ([ef2bf64](https://github.com/albert-labs/albert-python/commit/ef2bf64dc8ba75fa72b277b7cf3a508d255981f7))
+* **migration:** update increased intervals guide for 1.77.0 ([#991](https://github.com/albert-labs/albert-python/issues/991)) ([dfa8c50](https://github.com/albert-labs/albert-python/commit/dfa8c508b5967f032deb8d13e3b146d33f6767ac))
+* **sheets:** document LST ids for list-backed cell writes ([#980](https://github.com/albert-labs/albert-python/issues/980)) ([6d5eadd](https://github.com/albert-labs/albert-python/commit/6d5eadd9f911ee09d718bc0f550a61229ce6d86e))
+
+## [1.76.1](https://github.com/albert-labs/albert-python/compare/v1.76.0...v1.76.1) (2026-11-19)
+
+
+### Bug Fixes
+
+* **entity-types:** allow omitted customFields.hidden ([#983](https://github.com/albert-labs/albert-python/issues/983)) ([493d0d8](https://github.com/albert-labs/albert-python/commit/493d0d8042ba535c6d4d5aa52a1094327e1fcd45))
+
+## [1.76.0](https://github.com/albert-labs/albert-python/compare/v1.75.0...v1.76.0) (2026-11-18)
+
+
+### Features
+
+* **descriptors:** add client.descriptors collection ([#963](https://github.com/albert-labs/albert-python/issues/963)) ([5881ffd](https://github.com/albert-labs/albert-python/commit/5881ffda2356f00c3fa720cca92a093edb90bfee))
+* **notebooks:** add single-block and version-history methods ([#954](https://github.com/albert-labs/albert-python/issues/954)) ([ca47dec](https://github.com/albert-labs/albert-python/commit/ca47dec41ac22c1083a4135a49df052fe6b46c7c))
+* **sheets:** add inventory rows to an existing section ([#932](https://github.com/albert-labs/albert-python/issues/932)) ([9561f0e](https://github.com/albert-labs/albert-python/commit/9561f0e0d1f82119e98acb18102b3fbb2448124b))
+
+
+### Bug Fixes
+
+* **lambda:** restore layer catalog publishing ([#976](https://github.com/albert-labs/albert-python/issues/976)) ([b2c7dd4](https://github.com/albert-labs/albert-python/commit/b2c7dd48acf2be930a279a2d03bceb8d8520fe15))
+* **parameter-groups:** accept the before and after validation operators ([#964](https://github.com/albert-labs/albert-python/issues/964)) ([307e1aa](https://github.com/albert-labs/albert-python/commit/307e1aa27faf6dd8f92872fee5cf08d0005a3bf0))
+* route signed-URL storage uploads through the session transport ([#974](https://github.com/albert-labs/albert-python/issues/974)) ([116b0a6](https://github.com/albert-labs/albert-python/commit/116b0a6b8e0d8e222fcd921e6e29abda32159fda))
+* **users:** skip the update call when nothing changed ([#981](https://github.com/albert-labs/albert-python/issues/981)) ([13b1539](https://github.com/albert-labs/albert-python/commit/13b15395bd0ee7c603249df9e8da3278e40b5f7d))
+
 ## [1.75.0](https://github.com/albert-labs/albert-python/compare/v1.74.0...v1.75.0) (2026-11-17)
 
 

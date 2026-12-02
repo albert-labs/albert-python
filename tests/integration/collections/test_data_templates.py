@@ -1,10 +1,12 @@
 from contextlib import suppress
 from pathlib import Path
+from uuid import uuid4
 
 import pandas as pd
 import pytest
 
 from albert import Albert
+from albert.core.shared.enums import PaginationMode
 from albert.core.shared.models.base import EntityLink
 from albert.exceptions import ForbiddenError, InternalServerError, NotFoundError
 from albert.resources.attachments import Attachment, AttachmentCategory
@@ -57,7 +59,7 @@ def test_data_template_get_all_basic(client: Albert, seeded_data_templates: list
 def test_data_template_search(
     client: Albert, seed_prefix: str, seeded_data_templates: list[DataTemplate]
 ):
-    """Test search with owner, tags, data columns, and additional fields."""
+    """Test search filters and additional fields."""
     seeded_ids = {dt.id for dt in seeded_data_templates}
     hits = poll_until(
         lambda: [
@@ -110,6 +112,49 @@ def test_data_template_search(
         )
     )
     assert_valid_data_template_items(results, DataTemplateSearchItem)
+
+
+def test_data_template_search_uses_cursor_pagination(
+    client: Albert, seed_prefix: str, monkeypatch: pytest.MonkeyPatch
+):
+    """Test search returns scoped matches exactly once across cursor pages."""
+    monkeypatch.setattr("albert.core.pagination.DEFAULT_LIMIT", 1)
+    search_token = uuid4().hex
+    data_templates = []
+    try:
+        for suffix in ("first", "second"):
+            data_templates.append(
+                client.data_templates.create(
+                    data_template=DataTemplate(
+                        name=f"{seed_prefix}-{search_token}-cursor-{suffix}"
+                    )
+                )
+            )
+        template_ids = [template.id for template in data_templates]
+
+        def search_all_matches():
+            results = client.data_templates.search(name=search_token)
+            matches = list(results)
+            assert results.mode == PaginationMode.SEARCH_AFTER
+            assert results.json["limit"] == 1
+            scoped_matches = [item for item in matches if item.id in template_ids]
+            return scoped_matches, results.has_more, results.json["searchAfter"]
+
+        matches, has_more, final_cursor = poll_until(
+            search_all_matches,
+            predicate=lambda result: sorted(item.id for item in result[0]) == sorted(template_ids),
+        )
+        assert sorted(item.id for item in matches) == sorted(template_ids)
+        assert not has_more
+        assert final_cursor
+
+        early_results = client.data_templates.search(name=search_token, max_items=1)
+        assert len(list(early_results)) == 1
+        assert early_results.has_more
+    finally:
+        for template in data_templates:
+            with suppress(NotFoundError):
+                client.data_templates.delete(id=template.id)
 
 
 def test_data_template_get_by_name(client: Albert, seeded_data_templates: list[DataTemplate]):
@@ -511,24 +556,283 @@ def test_update_calculation(client: Albert, calculation_dt: DataTemplate):
     assert updated_column.calculation == updated_calculation
 
 
-def test_update_units(
-    client: Albert, seeded_data_templates: list[DataTemplate], seeded_units: list[Unit]
-):
+def test_update_units(client: Albert, seed_prefix: str, static_length_units: dict[str, dict]):
     """Test updating units on a data template."""
-    dt = seeded_data_templates[3]
+    data_column = client.data_columns.create(
+        data_column=DataColumn(name=f"{seed_prefix} - Unit update")
+    )
+    dt = None
+    try:
+        meter = static_length_units["m"]
+        millimeter = static_length_units["mm"]
+        family_id = meter["unitFamilies"][0]["familyId"]
+        dt = client.data_templates.create(
+            data_template=DataTemplate(
+                name=f"{seed_prefix} - Unit update",
+                data_column_values=[
+                    DataColumnValue(
+                        data_column=data_column,
+                        value="1",
+                        unit=EntityLink(id=meter["id"]),
+                        unit_family=EntityLink(id=family_id),
+                    )
+                ],
+            )
+        )
+        dt = client.data_templates.get_by_id(id=dt.id)
+        column = dt.data_column_values[0]
+        original_unit = column.unit
 
-    column = [x for x in dt.data_column_values if x.unit is not None][0]  # Data column with unit
-    original_unit = column.unit
+        column.unit = EntityLink(id=millimeter["id"])
+        column.unit_family = EntityLink(id=family_id)
+        updated_dt = client.data_templates.update(data_template=dt)
 
-    # Update unit
-    new_unit = seeded_units[2]
-    column.unit = EntityLink(id=new_unit.id)
-    updated_dt = client.data_templates.update(data_template=dt)
+        updated_column = updated_dt.data_column_values[0]
+        assert updated_column.unit.id == millimeter["id"]
+        assert updated_column.unit.id != original_unit.id
+        assert updated_column.unit_family.id == family_id
+    finally:
+        if dt is not None:
+            with suppress(NotFoundError):
+                client.data_templates.delete(id=dt.id)
+        with suppress(NotFoundError):
+            client.data_columns.delete(id=data_column.id)
 
-    assert updated_dt is not None
-    updated_column = [x for x in updated_dt.data_column_values if x.unit is not None][0]
-    assert updated_column.unit.id == new_unit.id
-    assert updated_column.unit.id != original_unit.id
+
+def test_create_rejects_family_only_parameter_before_writes(
+    client: Albert,
+    seed_prefix: str,
+    seeded_parameters: list[Parameter],
+    static_length_units: dict[str, dict],
+):
+    """Test that invalid new parameters do not create a template or tags."""
+    name = f"{seed_prefix} - Invalid create"
+    tag = f"{seed_prefix}-invalid-create"
+    family_id = static_length_units["m"]["unitFamilies"][0]["familyId"]
+
+    with pytest.raises(ValueError, match="without unit"):
+        client.data_templates.create(
+            data_template=DataTemplate(
+                name=name,
+                tags=[Tag(tag=tag)],
+                parameter_values=[
+                    ParameterValue(
+                        id=seeded_parameters[0].id,
+                        unit_family=EntityLink(id=family_id),
+                    )
+                ],
+            )
+        )
+
+    assert client.data_templates.get_by_name(name=name) is None
+    assert not client.tags.exists(tag=tag)
+
+
+def test_update_rejects_family_only_parameter_before_writes(
+    client: Albert,
+    seed_prefix: str,
+    seeded_parameters: list[Parameter],
+    static_length_units: dict[str, dict],
+):
+    """Test that invalid new parameters do not apply other template changes."""
+    family_id = static_length_units["m"]["unitFamilies"][0]["familyId"]
+    tag = f"{seed_prefix}-invalid-update"
+    data_column = client.data_columns.create(
+        data_column=DataColumn(name=f"{seed_prefix} - Invalid update column")
+    )
+    dt = None
+    try:
+        dt = client.data_templates.create(
+            data_template=DataTemplate(name=f"{seed_prefix} - Invalid update")
+        )
+        original_column_ids = {column.data_column_id for column in dt.data_column_values or []}
+        assert data_column.id not in original_column_ids
+        dt.data_column_values = [DataColumnValue(data_column=data_column)]
+        dt.parameter_values = [
+            ParameterValue(
+                id=seeded_parameters[0].id,
+                unit_family=EntityLink(id=family_id),
+            )
+        ]
+        dt.tags = [Tag(tag=tag)]
+
+        with pytest.raises(ValueError, match="without unit"):
+            client.data_templates.update(data_template=dt)
+
+        unchanged = client.data_templates.get_by_id(id=dt.id)
+        assert {
+            column.data_column_id for column in unchanged.data_column_values or []
+        } == original_column_ids
+        assert not unchanged.parameter_values
+        assert not unchanged.tags
+        assert not client.tags.exists(tag=tag)
+    finally:
+        if dt is not None:
+            with suppress(NotFoundError):
+                client.data_templates.delete(id=dt.id)
+        with suppress(NotFoundError):
+            client.data_columns.delete(id=data_column.id)
+
+
+def test_update_unit_pairs_across_families(
+    client: Albert, seed_prefix: str, static_length_units: dict[str, dict]
+):
+    """Test replacing column and parameter unit pairs with a different family."""
+    mass_items = client.session.post(
+        "/api/v4/master-data/units/search",
+        json={
+            "text": "kg",
+            "origin": ["Albert Managed"],
+            "familyName": ["Mass"],
+            "limit": 100,
+        },
+        retry_safe=True,
+    ).json()
+    kilogram = next(
+        unit
+        for unit in (mass_items.get("items") or mass_items.get("Items") or [])
+        if unit["symbol"] == "kg"
+    )
+    meter = static_length_units["m"]
+    length_family_id = meter["unitFamilies"][0]["familyId"]
+    mass_family_id = kilogram["unitFamilies"][0]["familyId"]
+    data_column = client.data_columns.create(
+        data_column=DataColumn(name=f"{seed_prefix} - Pair replacement column")
+    )
+    parameter = None
+    dt = None
+    try:
+        parameter = client.parameters.create(
+            parameter=Parameter(name=f"{seed_prefix} - Pair replacement parameter")
+        )
+        dt = client.data_templates.create(
+            data_template=DataTemplate(
+                name=f"{seed_prefix} - Pair replacement",
+                data_column_values=[
+                    DataColumnValue(
+                        data_column=data_column,
+                        unit=EntityLink(id=meter["id"]),
+                        unit_family=EntityLink(id=length_family_id),
+                    )
+                ],
+                parameter_values=[
+                    ParameterValue(
+                        id=parameter.id,
+                        unit=EntityLink(id=meter["id"]),
+                        unit_family=EntityLink(id=length_family_id),
+                    )
+                ],
+            )
+        )
+        dt = client.data_templates.get_by_id(id=dt.id)
+        column = dt.data_column_values[0]
+        parameter_value = dt.parameter_values[0]
+        assert length_family_id != mass_family_id
+        assert column.unit.id == meter["id"]
+        assert column.unit_family.id == length_family_id
+        assert parameter_value.unit.id == meter["id"]
+        assert parameter_value.unit_family.id == length_family_id
+        column.unit = EntityLink(id=kilogram["id"])
+        column.unit_family = EntityLink(id=mass_family_id)
+        parameter_value.unit = EntityLink(id=kilogram["id"])
+        parameter_value.unit_family = EntityLink(id=mass_family_id)
+
+        updated = client.data_templates.update(data_template=dt)
+
+        updated_column = updated.data_column_values[0]
+        updated_parameter = updated.parameter_values[0]
+        assert updated_column.unit.id == kilogram["id"]
+        assert updated_column.unit_family.id == mass_family_id
+        assert updated_parameter.unit.id == kilogram["id"]
+        assert updated_parameter.unit_family.id == mass_family_id
+
+        updated_column.unit_family = None
+        updated_parameter.unit_family = None
+        with pytest.raises(ValueError, match="without also clearing unit"):
+            client.data_templates.update(data_template=updated)
+
+        updated_column.unit = None
+        updated_parameter.unit = None
+        cleared = client.data_templates.update(data_template=updated)
+        cleared_column = cleared.data_column_values[0]
+        cleared_parameter = cleared.parameter_values[0]
+        assert cleared_column.unit is None
+        assert cleared_column.unit_family is None
+        assert cleared_parameter.unit is None
+        assert cleared_parameter.unit_family is None
+    finally:
+        if dt is not None:
+            with suppress(NotFoundError):
+                client.data_templates.delete(id=dt.id)
+        with suppress(NotFoundError):
+            client.data_columns.delete(id=data_column.id)
+        if parameter is not None:
+            with suppress(NotFoundError):
+                client.parameters.delete(id=parameter.id)
+
+
+def test_update_enum_options_with_unit_pair_replacement(
+    client: Albert,
+    seed_prefix: str,
+    seeded_parameters: list[Parameter],
+    seeded_units: list[Unit],
+    seeded_unit_families: dict[str, str],
+):
+    """Test that enum options persist when replacing a parameter's unit pair."""
+    initial_unit = seeded_units[0]
+    replacement_unit = seeded_units[1]
+    initial_family_id = seeded_unit_families[initial_unit.id]
+    replacement_family_id = seeded_unit_families[replacement_unit.id]
+    dt = None
+    try:
+        dt = client.data_templates.create(
+            data_template=DataTemplate(
+                name=f"{seed_prefix} - Enum pair replacement",
+                parameter_values=[
+                    ParameterValue(
+                        id=seeded_parameters[2].id,
+                        value="OptionA",
+                        unit=EntityLink(id=initial_unit.id),
+                        unit_family=EntityLink(id=initial_family_id),
+                        validation=[
+                            ValueValidation(
+                                datatype=DataType.ENUM,
+                                value=[
+                                    EnumValidationValue(text="OptionA"),
+                                    EnumValidationValue(text="OptionB"),
+                                ],
+                            )
+                        ],
+                    )
+                ],
+            )
+        )
+        dt = client.data_templates.get_by_id(id=dt.id)
+        parameter = dt.parameter_values[0]
+        assert initial_family_id != replacement_family_id
+        assert parameter.validation is not None
+        parameter.unit = EntityLink(id=replacement_unit.id)
+        parameter.unit_family = EntityLink(id=replacement_family_id)
+        parameter.validation[0].value = [
+            EnumValidationValue(text="OptionA"),
+            EnumValidationValue(text="OptionC"),
+        ]
+
+        updated = client.data_templates.update(data_template=dt)
+
+        updated_parameter = updated.parameter_values[0]
+        assert updated_parameter.unit.id == replacement_unit.id
+        assert updated_parameter.unit_family.id == replacement_family_id
+        assert updated_parameter.validation is not None
+        assert {option.text for option in updated_parameter.validation[0].value} == {
+            "OptionA",
+            "OptionC",
+        }
+        assert updated_parameter.value == "OptionA"
+    finally:
+        if dt is not None:
+            with suppress(NotFoundError):
+                client.data_templates.delete(id=dt.id)
 
 
 def test_update_parameters_and_data_columns(
