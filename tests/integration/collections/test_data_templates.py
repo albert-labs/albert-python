@@ -30,6 +30,7 @@ from albert.resources.parameter_groups import (
 from albert.resources.parameters import Parameter
 from albert.resources.tags import Tag
 from albert.resources.units import Unit
+from albert.resources.units_v4 import UnitV4, UnitV4Origin
 from albert.resources.users import User
 from tests.utils.wait import poll_until
 
@@ -556,7 +557,7 @@ def test_update_calculation(client: Albert, calculation_dt: DataTemplate):
     assert updated_column.calculation == updated_calculation
 
 
-def test_update_units(client: Albert, seed_prefix: str, static_length_units: dict[str, dict]):
+def test_update_units(client: Albert, seed_prefix: str, static_length_units: dict[str, UnitV4]):
     """Test updating units on a data template."""
     data_column = client.data_columns.create(
         data_column=DataColumn(name=f"{seed_prefix} - Unit update")
@@ -565,7 +566,7 @@ def test_update_units(client: Albert, seed_prefix: str, static_length_units: dic
     try:
         meter = static_length_units["m"]
         millimeter = static_length_units["mm"]
-        family_id = meter["unitFamilies"][0]["familyId"]
+        family_id = meter.unit_families[0].id
         dt = client.data_templates.create(
             data_template=DataTemplate(
                 name=f"{seed_prefix} - Unit update",
@@ -573,7 +574,7 @@ def test_update_units(client: Albert, seed_prefix: str, static_length_units: dic
                     DataColumnValue(
                         data_column=data_column,
                         value="1",
-                        unit=EntityLink(id=meter["id"]),
+                        unit=EntityLink(id=meter.id),
                         unit_family=EntityLink(id=family_id),
                     )
                 ],
@@ -583,12 +584,12 @@ def test_update_units(client: Albert, seed_prefix: str, static_length_units: dic
         column = dt.data_column_values[0]
         original_unit = column.unit
 
-        column.unit = EntityLink(id=millimeter["id"])
+        column.unit = EntityLink(id=millimeter.id)
         column.unit_family = EntityLink(id=family_id)
         updated_dt = client.data_templates.update(data_template=dt)
 
         updated_column = updated_dt.data_column_values[0]
-        assert updated_column.unit.id == millimeter["id"]
+        assert updated_column.unit.id == millimeter.id
         assert updated_column.unit.id != original_unit.id
         assert updated_column.unit_family.id == family_id
     finally:
@@ -603,12 +604,12 @@ def test_create_rejects_family_only_parameter_before_writes(
     client: Albert,
     seed_prefix: str,
     seeded_parameters: list[Parameter],
-    static_length_units: dict[str, dict],
+    static_length_units: dict[str, UnitV4],
 ):
     """Test that invalid new parameters do not create a template or tags."""
     name = f"{seed_prefix} - Invalid create"
     tag = f"{seed_prefix}-invalid-create"
-    family_id = static_length_units["m"]["unitFamilies"][0]["familyId"]
+    family_id = static_length_units["m"].unit_families[0].id
 
     with pytest.raises(ValueError, match="without unit"):
         client.data_templates.create(
@@ -632,10 +633,10 @@ def test_update_rejects_family_only_parameter_before_writes(
     client: Albert,
     seed_prefix: str,
     seeded_parameters: list[Parameter],
-    static_length_units: dict[str, dict],
+    static_length_units: dict[str, UnitV4],
 ):
     """Test that invalid new parameters do not apply other template changes."""
-    family_id = static_length_units["m"]["unitFamilies"][0]["familyId"]
+    family_id = static_length_units["m"].unit_families[0].id
     tag = f"{seed_prefix}-invalid-update"
     data_column = client.data_columns.create(
         data_column=DataColumn(name=f"{seed_prefix} - Invalid update column")
@@ -675,27 +676,22 @@ def test_update_rejects_family_only_parameter_before_writes(
 
 
 def test_update_unit_pairs_across_families(
-    client: Albert, seed_prefix: str, static_length_units: dict[str, dict]
+    client: Albert, seed_prefix: str, static_length_units: dict[str, UnitV4]
 ):
     """Test replacing column and parameter unit pairs with a different family."""
-    mass_items = client.session.post(
-        "/api/v4/master-data/units/search",
-        json={
-            "text": "kg",
-            "origin": ["Albert Managed"],
-            "familyName": ["Mass"],
-            "limit": 100,
-        },
-        retry_safe=True,
-    ).json()
     kilogram = next(
         unit
-        for unit in (mass_items.get("items") or mass_items.get("Items") or [])
-        if unit["symbol"] == "kg"
+        for unit in client.units_v4.search(
+            text="kg",
+            origin=[UnitV4Origin.ALBERT_MANAGED],
+            family_name=["Mass"],
+            max_items=100,
+        )
+        if unit.symbol == "kg"
     )
     meter = static_length_units["m"]
-    length_family_id = meter["unitFamilies"][0]["familyId"]
-    mass_family_id = kilogram["unitFamilies"][0]["familyId"]
+    length_family_id = meter.unit_families[0].id
+    mass_family_id = kilogram.unit_families[0].id
     data_column = client.data_columns.create(
         data_column=DataColumn(name=f"{seed_prefix} - Pair replacement column")
     )
@@ -711,14 +707,14 @@ def test_update_unit_pairs_across_families(
                 data_column_values=[
                     DataColumnValue(
                         data_column=data_column,
-                        unit=EntityLink(id=meter["id"]),
+                        unit=EntityLink(id=meter.id),
                         unit_family=EntityLink(id=length_family_id),
                     )
                 ],
                 parameter_values=[
                     ParameterValue(
                         id=parameter.id,
-                        unit=EntityLink(id=meter["id"]),
+                        unit=EntityLink(id=meter.id),
                         unit_family=EntityLink(id=length_family_id),
                     )
                 ],
@@ -728,22 +724,22 @@ def test_update_unit_pairs_across_families(
         column = dt.data_column_values[0]
         parameter_value = dt.parameter_values[0]
         assert length_family_id != mass_family_id
-        assert column.unit.id == meter["id"]
+        assert column.unit.id == meter.id
         assert column.unit_family.id == length_family_id
-        assert parameter_value.unit.id == meter["id"]
+        assert parameter_value.unit.id == meter.id
         assert parameter_value.unit_family.id == length_family_id
-        column.unit = EntityLink(id=kilogram["id"])
+        column.unit = EntityLink(id=kilogram.id)
         column.unit_family = EntityLink(id=mass_family_id)
-        parameter_value.unit = EntityLink(id=kilogram["id"])
+        parameter_value.unit = EntityLink(id=kilogram.id)
         parameter_value.unit_family = EntityLink(id=mass_family_id)
 
         updated = client.data_templates.update(data_template=dt)
 
         updated_column = updated.data_column_values[0]
         updated_parameter = updated.parameter_values[0]
-        assert updated_column.unit.id == kilogram["id"]
+        assert updated_column.unit.id == kilogram.id
         assert updated_column.unit_family.id == mass_family_id
-        assert updated_parameter.unit.id == kilogram["id"]
+        assert updated_parameter.unit.id == kilogram.id
         assert updated_parameter.unit_family.id == mass_family_id
 
         updated_column.unit_family = None
