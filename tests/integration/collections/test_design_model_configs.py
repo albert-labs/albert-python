@@ -280,10 +280,11 @@ def test_get_references_returns_a_reference_set(
     """Test reading what references a component of a draft."""
     config = _create_config(client, seeded_projects[0].id, "references")
     try:
-        references = client.design_model_configs.get_references(
-            id=config.id, component="outputs/TAR1"
-        )
+        references = client.design_model_configs.get_references(id=config.id, key="TAR1")
         assert isinstance(references, DesignModelConfigReferences)
+        assert isinstance(references.present, bool)
+        assert isinstance(references.defined_at, list)
+        assert isinstance(references.references, list)
     finally:
         with suppress(NotFoundError):
             client.design_model_configs.delete(id=config.id)
@@ -339,9 +340,7 @@ def test_apply_beta_label_extra_feature_and_output_estimator(
         assert fetched.outputs[target_id].estimator == "randomForest"
         assert f"extraFeatures/{extra_key}" in fetched.component_index[label_key]
 
-        references = client.design_model_configs.get_references(
-            id=config.id, component=f"extraFeatures/{extra_key}"
-        )
+        references = client.design_model_configs.get_references(id=config.id, key=extra_key)
         assert f"outputs/{target_id}" in references.references
     finally:
         with suppress(NotFoundError):

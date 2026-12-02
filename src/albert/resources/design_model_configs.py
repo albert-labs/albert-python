@@ -23,6 +23,7 @@ from albert.resources.design_operands import (
     TypedDesignModel,
 )
 from albert.resources.design_spaces import (
+    DesignReferences,
     RemoveComponentOperation,
     SetLabelOperation,
     UpdateComponentOperation,
@@ -546,15 +547,8 @@ class DesignModelConfigFeaturePreview(BaseAlbertModel):
     """Non-blocking findings. Empty when there are none."""
 
 
-class DesignModelConfigReferences(BaseAlbertModel):
-    """What references a component of a design model config. Powers safe removal."""
-
-    model_config = ConfigDict(extra="allow")
-
-    references: list[str] = Field(default_factory=list)
-    """Component paths (``<collection>/<key>``, for example ``outputs/TAR046``) that point
-    at the requested component, such as the outputs whose feature mask names it. Empty
-    when nothing does."""
+class DesignModelConfigReferences(DesignReferences):
+    """What references an ID in a design model config. Powers safe removal."""
 
 
 class DesignModelConfigApplyResponse(BaseAlbertModel):

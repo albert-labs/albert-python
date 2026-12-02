@@ -466,7 +466,13 @@ def test_references_parse_the_list_and_keep_undeclared_keys():
     )
 
     assert references.references == ["outputs/TAR046"]
-    assert references.model_dump() == {"references": ["outputs/TAR046"], "newField": 1}
+    assert references.model_dump() == {
+        "key": None,
+        "present": None,
+        "defined_at": [],
+        "references": ["outputs/TAR046"],
+        "newField": 1,
+    }
 
 
 def test_violation_carries_the_operation_it_came_from():
