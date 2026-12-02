@@ -71,6 +71,7 @@ from albert.collections.worksheets import WorksheetCollection
 from albert.core.async_session import AsyncAlbertSession
 from albert.core.auth.credentials import AlbertClientCredentials
 from albert.core.auth.sso import DEFAULT_LOGIN_TIMEOUT, AlbertSSOClient
+from albert.core.proxy import ProxyResolver
 from albert.core.session import DEFAULT_TIMEOUT, AlbertSession
 from albert.utils._auth import default_albert_base_url
 
@@ -107,12 +108,11 @@ class Albert:
         Static proxy URLs keyed by scheme, for example
         ``{"https": "http://proxy.company.com:8080"}``. Applied to every call,
         including file uploads. Ignored if `session` is provided.
-    pac_url : str, optional
-        URL of a PAC (Proxy Auto-Configuration) file used to decide, for each
-        call, which proxy to use. Pass ``"auto"`` to discover the PAC
-        configuration from the operating system proxy settings or network
-        auto-discovery. Requires the optional ``pac`` extra
-        (``pip install albert[pac]``). Ignored if `session` is provided.
+    proxy_resolver : ProxyResolver, optional
+        A callable that decides, for each call, which proxy to use. Called
+        with the full destination URL and returns the proxy URL for that
+        call, or ``None`` for a direct connection. Applied to every call,
+        including file uploads. Ignored if `session` is provided.
     session : AlbertSession, optional
         A fully configured session instance. If provided, `base_url`, `token`, and `auth_manager`
         are all ignored.
@@ -147,7 +147,7 @@ class Albert:
         timeout: float | tuple[float, float] | None = DEFAULT_TIMEOUT,
         headers: Mapping[str, str] | None = None,
         proxies: Mapping[str, str] | None = None,
-        pac_url: str | None = None,
+        proxy_resolver: ProxyResolver | None = None,
         session: AlbertSession | None = None,
     ):
         if auth_manager and base_url and base_url != auth_manager.base_url:
@@ -167,7 +167,7 @@ class Albert:
             timeout=timeout,
             headers=headers,
             proxies=proxies,
-            pac_url=pac_url,
+            proxy_resolver=proxy_resolver,
         )
 
     @classmethod
@@ -179,7 +179,7 @@ class Albert:
         timeout: float | tuple[float, float] | None = DEFAULT_TIMEOUT,
         headers: Mapping[str, str] | None = None,
         proxies: Mapping[str, str] | None = None,
-        pac_url: str | None = None,
+        proxy_resolver: ProxyResolver | None = None,
     ) -> Albert:
         """Create an Albert client using a static token for authentication.
 
@@ -196,10 +196,10 @@ class Albert:
             Extra headers applied to every call.
         proxies : Mapping[str, str] | None, optional
             Static proxy URLs keyed by scheme, applied to every call.
-        pac_url : str | None, optional
-            URL of a PAC file used to decide, for each call, which proxy to use.
-            Pass ``"auto"`` for system discovery. Requires the optional ``pac``
-            extra (``pip install albert[pac]``).
+        proxy_resolver : ProxyResolver | None, optional
+            A callable deciding, for each call, which proxy to use. Called with
+            the full destination URL and returns the proxy URL for that call,
+            or ``None`` for a direct connection.
 
         Returns
         -------
@@ -212,7 +212,7 @@ class Albert:
             timeout=timeout,
             headers=headers,
             proxies=proxies,
-            pac_url=pac_url,
+            proxy_resolver=proxy_resolver,
         )
 
     @classmethod
@@ -227,7 +227,7 @@ class Albert:
         timeout: float | tuple[float, float] | None = DEFAULT_TIMEOUT,
         headers: Mapping[str, str] | None = None,
         proxies: Mapping[str, str] | None = None,
-        pac_url: str | None = None,
+        proxy_resolver: ProxyResolver | None = None,
         login_timeout: int = DEFAULT_LOGIN_TIMEOUT,
     ) -> Albert:
         """Create an Albert client using interactive OAuth2 SSO login.
@@ -253,10 +253,11 @@ class Albert:
         proxies : Mapping[str, str] | None, optional
             Static proxy URLs keyed by scheme, applied to every call, including
             the SSO login and token refresh calls.
-        pac_url : str | None, optional
-            URL of a PAC file used to decide, for each call, which proxy to use.
-            Pass ``"auto"`` for system discovery. Requires the optional ``pac``
-            extra (``pip install albert[pac]``).
+        proxy_resolver : ProxyResolver | None, optional
+            A callable deciding, for each call, which proxy to use. Called with
+            the full destination URL and returns the proxy URL for that call,
+            or ``None`` for a direct connection. Applied to every call,
+            including the SSO login and token refresh calls.
         login_timeout : int, optional
             Seconds to wait for the user to complete the browser login (default is 120).
 
@@ -267,7 +268,7 @@ class Albert:
         """
         resolved_base_url = base_url or default_albert_base_url()
         oauth = AlbertSSOClient(
-            base_url=resolved_base_url, email=email, proxies=proxies, pac_url=pac_url
+            base_url=resolved_base_url, email=email, proxies=proxies, proxy_resolver=proxy_resolver
         )
         oauth.authenticate(minimum_port=port, tenant_id=tenant_id, timeout=login_timeout)
         return cls(
@@ -276,7 +277,7 @@ class Albert:
             timeout=timeout,
             headers=headers,
             proxies=proxies,
-            pac_url=pac_url,
+            proxy_resolver=proxy_resolver,
         )
 
     @classmethod
@@ -290,7 +291,7 @@ class Albert:
         timeout: float | tuple[float, float] | None = DEFAULT_TIMEOUT,
         headers: Mapping[str, str] | None = None,
         proxies: Mapping[str, str] | None = None,
-        pac_url: str | None = None,
+        proxy_resolver: ProxyResolver | None = None,
     ) -> Albert:
         """Create an Albert client using client credentials authentication.
 
@@ -312,10 +313,11 @@ class Albert:
         proxies : Mapping[str, str] | None, optional
             Static proxy URLs keyed by scheme, applied to every call, including
             token refresh calls.
-        pac_url : str | None, optional
-            URL of a PAC file used to decide, for each call, which proxy to use.
-            Pass ``"auto"`` for system discovery. Requires the optional ``pac``
-            extra (``pip install albert[pac]``).
+        proxy_resolver : ProxyResolver | None, optional
+            A callable deciding, for each call, which proxy to use. Called with
+            the full destination URL and returns the proxy URL for that call,
+            or ``None`` for a direct connection. Applied to every call,
+            including token refresh calls.
 
         Returns
         -------
@@ -328,7 +330,7 @@ class Albert:
             secret=SecretStr(client_secret),
             base_url=resolved_base_url,
             proxies=proxies,
-            pac_url=pac_url,
+            proxy_resolver=proxy_resolver,
         )
         return cls(
             auth_manager=creds,
@@ -336,7 +338,7 @@ class Albert:
             timeout=timeout,
             headers=headers,
             proxies=proxies,
-            pac_url=pac_url,
+            proxy_resolver=proxy_resolver,
         )
 
     @property

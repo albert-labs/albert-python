@@ -9,6 +9,7 @@ from albert.core.auth._listener import local_http_server
 from albert.core.auth._manager import AuthManager, OAuthTokenInfo
 from albert.core.base import BaseAlbertModel
 from albert.core.logging import logger
+from albert.core.proxy import ProxyResolver
 from albert.exceptions import AlbertAuthError, handle_http_errors
 from albert.utils._auth import default_albert_base_url
 
@@ -55,11 +56,15 @@ class AlbertSSOClient(BaseAlbertModel, AuthManager):
     proxies: dict[str, str] | None = Field(default=None)
     """Static proxy URLs keyed by scheme, applied to login and token refresh calls.
 
-    Ignored when `pac_url` is set, since the PAC file decides the proxy per call.
+    Ignored when `proxy_resolver` is set, since the resolver decides the proxy per call.
     """
 
-    pac_url: str | None = Field(default=None)
-    """URL of a PAC file deciding the proxy per call. Requires the optional ``pac`` extra."""
+    proxy_resolver: ProxyResolver | None = Field(default=None)
+    """A callable deciding the proxy for each login and token refresh call.
+
+    Called with the full destination URL and returns the proxy URL for that
+    call, or ``None`` for a direct connection.
+    """
 
     def authenticate(
         self,

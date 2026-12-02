@@ -229,22 +229,13 @@ def test_request_access_token_uses_static_proxies(monkeypatch: pytest.MonkeyPatc
     assert captured["proxies"] == {"https": "http://proxy.corp:8080"}
 
 
-def test_request_access_token_uses_pac_decision(monkeypatch: pytest.MonkeyPatch):
-    """Test that the token call honors the PAC file's proxy decision."""
-    from pypac.parser import PACFile
-    from pypac.resolver import ProxyResolver
-
-    monkeypatch.setattr(
-        "albert.core.session._load_pac_proxy_resolver",
-        lambda pac_url: ProxyResolver(
-            PACFile('function FindProxyForURL(url, host) { return "PROXY proxy.corp:8080"; }')
-        ),
-    )
+def test_request_access_token_uses_proxy_resolver(monkeypatch: pytest.MonkeyPatch):
+    """Test that the token call honors the proxy resolver's decision."""
     creds = AlbertClientCredentials(
         id="my-client-id",
         secret=SecretStr("my-client-secret"),
         base_url=UNIT_BASE_URL,
-        pac_url="https://proxy.corp/x.pac",
+        proxy_resolver=lambda url: "http://proxy.corp:8080",
     )
     captured = _capture_send_kwargs(monkeypatch)
 
