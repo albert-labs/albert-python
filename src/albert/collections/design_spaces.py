@@ -11,6 +11,7 @@ from albert.resources.design_spaces import (
     DesignSpace,
     DesignSpaceApplyResponse,
     DesignSpaceCreated,
+    DesignSpaceDescriptions,
     DesignSpaceForkRequest,
     DesignSpaceOperation,
     DesignSpaceOperationsRequest,
@@ -87,6 +88,8 @@ class DesignSpaceCollection(BaseCollection):
         Fork a published design space into a new editable draft.
     get_references(id, component) -> DesignSpaceReferences
         Get what references a component of a design space.
+    get_descriptions(id) -> DesignSpaceDescriptions
+        Get the plain-language constraint descriptions and the display names of a design space.
     delete(id) -> None
         Delete a design space by its ID.
     """
@@ -281,7 +284,7 @@ class DesignSpaceCollection(BaseCollection):
 
         Operations apply atomically and in the order given; if one cannot apply (for
         example an unknown reference or an invalid constraint) nothing is applied. The
-        five operations:
+        seven operations:
 
         - [`SetIngredientOperation`][albert.resources.design_spaces.SetIngredientOperation]:
           upsert an ingredient. Its value carries the three-way action (must include,
@@ -291,9 +294,19 @@ class DesignSpaceCollection(BaseCollection):
         - [`SetCountBoundsOperation`][albert.resources.design_spaces.SetCountBoundsOperation]:
           set or clear the ingredient-count bounds.
         - [`RemoveComponentOperation`][albert.resources.design_spaces.RemoveComponentOperation]:
-          remove an ingredient or parameter by its path.
+          remove an ingredient, parameter, label or constraint by its path.
         - [`UpdateComponentOperation`][albert.resources.design_spaces.UpdateComponentOperation]:
           change one field of a component in place.
+        - [`SetLabelOperation`][albert.resources.design_spaces.SetLabelOperation]:
+          define or replace a local label (a named group of ingredients, keyed
+          ``local:...``). Every member must be an existing inventory item.
+        - [`SetConstraintOperation`][albert.resources.design_spaces.SetConstraintOperation]:
+          create a constraint (label, ratio, property, property ratio, price, or weighted
+          sum), or replace one by its key. A new constraint's key (``CONLB001``,
+          ``CONRT001``, ...) is in the result's ``design_space.constraints``. A kind of
+          operand the service does not support yet is refused (``unsupported_operand``),
+          and a second constraint on the same thing is applied with a
+          ``duplicate_constraint_subject`` warning.
 
         Ingredient bounds are checked as they are applied: ``min`` greater than ``max``
         is rejected for any action, and ``mustInclude`` with a ``max`` of 0 is rejected.
@@ -534,7 +547,11 @@ class DesignSpaceCollection(BaseCollection):
 
         Powers safe removal: check whether anything still points at the component
         before removing it with
-        [`apply`][albert.collections.design_spaces.DesignSpaceCollection.apply].
+        [`apply`][albert.collections.design_spaces.DesignSpaceCollection.apply]. Labels
+        and constraints can point at ingredients and labels; nothing points at a
+        constraint, so a constraint's references are always empty. If you already hold
+        the current design space, read its ``component_index`` instead; this method is
+        for when you have only the ID or your copy may be out of date.
 
         !!! example
             ```python
@@ -559,6 +576,37 @@ class DesignSpaceCollection(BaseCollection):
             f"{self.base_path}/{id}/references", params={"component": component}
         )
         return DesignSpaceReferences(**response.json())
+
+    @validate_call
+    def get_descriptions(self, *, id: DesignSpaceId) -> DesignSpaceDescriptions:
+        """Get the plain-language constraint descriptions and display names of a design space.
+
+        Read this when opening a space to find the constraint a user means by matching
+        their words against ``descriptions`` (after substituting ``names``): constraint
+        keys are generated, so nobody says them.
+        [`apply`][albert.collections.design_spaces.DesignSpaceCollection.apply],
+        [`check_feasibility`][albert.collections.design_spaces.DesignSpaceCollection.check_feasibility]
+        and [`get_sample`][albert.collections.design_spaces.DesignSpaceCollection.get_sample]
+        return the same two fields.
+
+        !!! example
+            ```python
+            described = client.design_spaces.get_descriptions(id="DSP123")
+            ```
+
+        Parameters
+        ----------
+        id : DesignSpaceId
+            The design space ID (format ``DSP...``).
+
+        Returns
+        -------
+        DesignSpaceDescriptions
+            One sentence per constraint, keyed by component path, and the display name
+            of every platform id the space references.
+        """
+        response = self.session.get(f"{self.base_path}/{id}/descriptions")
+        return DesignSpaceDescriptions(**response.json())
 
     @validate_call
     def delete(self, *, id: DesignSpaceId) -> None:
