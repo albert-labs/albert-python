@@ -33,6 +33,7 @@ def assert_valid_project_items(returned_list: list, entity_type: type = Project)
 def test_project_get_all(client: Albert, seed_prefix: str, seeded_projects: list[Project]):
     """Test get_all returns hydrated Project items."""
     expected = seeded_projects[0]
+    assert expected.state is not None
     project_list = poll_until(
         lambda: [
             project
@@ -64,6 +65,7 @@ def test_project_search_basic(client: Albert, seed_prefix: str, seeded_projects:
 def test_project_search_filtered(client: Albert, seeded_projects: list[Project]):
     """Test search with status filter."""
     expected = seeded_projects[0]
+    assert expected.state is not None
     advanced_list = poll_until(
         lambda: [
             project

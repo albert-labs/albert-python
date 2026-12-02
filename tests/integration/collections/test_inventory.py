@@ -41,17 +41,20 @@ def assert_valid_inventory_items(returned_list: list[InventoryItem]):
 def test_inventory_get_all_with_pagination(client: Albert, seeded_inventory: list[InventoryItem]):
     """Test inventory get_all respects pagination and item type."""
     seeded_ids = {item.id for item in seeded_inventory}
+    max_items = 3
+    assert len(seeded_ids) > max_items
     results = poll_until(
         lambda: [
-            item
-            for item in client.inventory.get_all(
+            result
+            for result in client.inventory.get_all(
                 albert_id=[item.id.removeprefix("INV") for item in seeded_inventory],
-                max_items=10,
+                max_items=max_items,
             )
-            if item.id in seeded_ids
-        ]
+            if result.id in seeded_ids
+        ],
+        predicate=lambda results: len(results) == max_items,
     )
-    assert len(results) <= 10
+    assert len(results) == max_items
     assert_valid_inventory_items(results)
 
 
@@ -136,6 +139,8 @@ def test_inventory_get_all_with_filters(
         lambda: filter_seeded(
             list(
                 client.inventory.get_all(
+                    text=seed_prefix,
+                    albert_id=[item.id.removeprefix("INV") for item in seeded_inventory],
                     created_by=static_user.id,
                     max_items=100,
                 )
@@ -143,7 +148,7 @@ def test_inventory_get_all_with_filters(
         ),
         predicate=lambda results: {normalize_inv_id(item.id) for item in results} == seeded_ids,
     )
-    assert hydrated_by_creator
+    assert {normalize_inv_id(item.id) for item in hydrated_by_creator} == seeded_ids
 
     facets = client.inventory.get_all_facets(text=seed_prefix, created_by=static_user.id)
     assert facets

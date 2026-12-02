@@ -8,8 +8,6 @@ from albert.exceptions import NotFoundError
 from albert.resources.users import User, UserSearchItem
 from tests.utils.wait import poll_until
 
-pytestmark = pytest.mark.xdist_group("users")
-
 
 def assert_user_items(
     users: Iterator[User | UserSearchItem],
@@ -53,7 +51,8 @@ def test_advanced_users_search(client: Albert, static_user: User):
     )
     assert next(adv_list_no_match, None) is None
 
-    short_list = client.users.search(user_id=[static_user.id], max_items=3)
+    short_list = list(client.users.search(max_items=3))
+    assert len(short_list) == 3
     assert_user_items(short_list, UserSearchItem)
 
 
