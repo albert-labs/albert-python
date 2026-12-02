@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import sys
 from datetime import datetime
-from typing import Annotated, Any, ClassVar, Literal, get_args
+from typing import Annotated, Any, ClassVar, Literal
 
-from pydantic import ConfigDict, Field, field_validator, model_serializer, model_validator
+from pydantic import ConfigDict, Field, model_serializer, model_validator
 
 from albert.core.base import BaseAlbertModel
 from albert.core.shared.identifiers import (
@@ -22,8 +22,10 @@ from albert.resources.design_operands import (
     LinearTerm,
     PropertyAggregation,
     TypedDesignModel,
+    _kinds,
     _ReadLinearTerm,
     _ReadPropertyAggregation,
+    _UnknownKind,
 )
 
 if sys.version_info >= (3, 11):  # pragma: no cover (py311+)
@@ -133,35 +135,6 @@ ParameterConstraint = Annotated[
 of numbers, or a set of categories."""
 
 
-def _kinds(union: object) -> frozenset[str]:
-    """The ``type`` values of a discriminated union's member models."""
-    (members, *_) = get_args(union)
-    return frozenset(model.model_fields["type"].default for model in get_args(members))
-
-
-class _UnknownKind(BaseAlbertModel):
-    """Base for a read-only placeholder of a kind this SDK version does not know yet.
-
-    A subclass sets ``_known_kinds``. A known kind that fails its own schema is an error,
-    not an unknown kind.
-    """
-
-    model_config = ConfigDict(extra="allow")
-
-    _known_kinds: ClassVar[frozenset[str]] = frozenset()
-
-    type: str
-    """The kind the service reported."""
-
-    @field_validator("type")
-    @classmethod
-    def _only_unknown_kinds(cls, kind: str) -> str:
-        """Refuse a kind this version models: a malformed constraint of it is an error."""
-        if kind in cls._known_kinds:
-            raise ValueError(f"{kind!r} constraint does not match its schema")
-        return kind
-
-
 class UnknownParameterConstraint(_UnknownKind):
     """A parameter constraint of a kind this SDK version does not know yet.
 
@@ -171,6 +144,7 @@ class UnknownParameterConstraint(_UnknownKind):
     """
 
     _known_kinds: ClassVar[frozenset[str]] = _kinds(ParameterConstraint)
+    _noun: ClassVar[str] = "constraint"
 
 
 class _ReadContinuousConstraint(ContinuousConstraint):
@@ -462,6 +436,7 @@ class UnknownDesignSpaceConstraint(_UnknownKind):
     """
 
     _known_kinds: ClassVar[frozenset[str]] = _kinds(DesignSpaceConstraint)
+    _noun: ClassVar[str] = "constraint"
 
 
 class _ReadRatioSide(RatioSide):

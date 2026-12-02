@@ -1,4 +1,3 @@
-import uuid
 from contextlib import suppress
 
 import pytest
@@ -6,7 +5,6 @@ import pytest
 from albert.client import Albert
 from albert.exceptions import NotFoundError
 from albert.resources.design_spaces import (
-    DesignSpace,
     IngredientEntry,
     LabelConstraint,
     LabelDefinition,
@@ -16,26 +14,11 @@ from albert.resources.design_spaces import (
 )
 from albert.resources.inventory import InventoryItem
 from albert.resources.projects import Project
+from tests.utils.design_spaces import builder_not_deployed, create_space, ignore_in_ten0
 
 # Labels need a real inventory item as a member, so this file runs with the worker that
 # seeds the inventory (tests/integration/TESTING.md, Rule 1).
 pytestmark = pytest.mark.xdist_group("inventory")
-
-ignore_in_ten0 = pytest.mark.skip(
-    reason="Design functionality is not available in the TEN0 test environment.",
-)
-
-builder_not_deployed = pytest.mark.skip(
-    reason="Design-space builder is not available in the TEN0 test environment.",
-)
-
-
-def _create_space(client: Albert, parent_id: str, name_suffix: str) -> DesignSpace:
-    return client.design_spaces.create(
-        name=f"TEST - {name_suffix} {uuid.uuid4()}",
-        parent_id=parent_id,
-        description="SDK integration test space.",
-    )
 
 
 @ignore_in_ten0
@@ -45,7 +28,7 @@ def test_apply_adds_a_label_and_a_label_constraint(
 ) -> None:
     """Test that a local label and a label constraint apply, persist and show as references."""
     member = seeded_inventory[0].id
-    space = _create_space(client, seeded_projects[0].id, "beta label")
+    space = create_space(client, seeded_projects[0].id, "beta label")
     try:
         result = client.design_spaces.apply(
             id=space.id,
