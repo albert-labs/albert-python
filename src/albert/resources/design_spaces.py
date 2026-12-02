@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sys
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal, get_args
 
 from pydantic import ConfigDict, Field, field_validator, model_serializer, model_validator
 
@@ -133,21 +133,22 @@ ParameterConstraint = Annotated[
 of numbers, or a set of categories."""
 
 
-_CONSTRAINT_KINDS = frozenset(
-    model.model_fields["type"].default
-    for model in (ContinuousConstraint, DiscreteConstraint, CategoricalConstraint)
-)
+def _kinds(union: object) -> frozenset[str]:
+    """The ``type`` values of a discriminated union's member models."""
+    (members, *_) = get_args(union)
+    return frozenset(model.model_fields["type"].default for model in get_args(members))
 
 
-class UnknownParameterConstraint(BaseAlbertModel):
-    """A parameter constraint of a kind this SDK version does not know yet.
+class _UnknownKind(BaseAlbertModel):
+    """Base for a read-only placeholder of a kind this SDK version does not know yet.
 
-    Only appears in design spaces read from the service: a space written by a newer
-    release parses with this model in place of the constraint instead of failing, and the
-    constraint keeps every key it carried. Requests never accept it.
+    A subclass sets ``_known_kinds``. A known kind that fails its own schema is an error,
+    not an unknown kind.
     """
 
     model_config = ConfigDict(extra="allow")
+
+    _known_kinds: ClassVar[frozenset[str]] = frozenset()
 
     type: str
     """The kind the service reported."""
@@ -156,9 +157,20 @@ class UnknownParameterConstraint(BaseAlbertModel):
     @classmethod
     def _only_unknown_kinds(cls, kind: str) -> str:
         """Refuse a kind this version models: a malformed constraint of it is an error."""
-        if kind in _CONSTRAINT_KINDS:
+        if kind in cls._known_kinds:
             raise ValueError(f"{kind!r} constraint does not match its schema")
         return kind
+
+
+class UnknownParameterConstraint(_UnknownKind):
+    """A parameter constraint of a kind this SDK version does not know yet.
+
+    Only appears in design spaces read from the service: a space written by a newer
+    release parses with this model in place of the constraint instead of failing, and the
+    constraint keeps every key it carried. Requests never accept it.
+    """
+
+    _known_kinds: ClassVar[frozenset[str]] = _kinds(ParameterConstraint)
 
 
 class _ReadContinuousConstraint(ContinuousConstraint):
@@ -442,38 +454,14 @@ DesignSpaceConstraint = Annotated[
 """A design-space constraint: bounds that span ingredients, labels or properties."""
 
 
-_DESIGN_SPACE_CONSTRAINT_KINDS = frozenset(
-    model.model_fields["type"].default
-    for model in (
-        LabelConstraint,
-        RatioConstraint,
-        PropertyConstraint,
-        PropertyRatioConstraint,
-        PriceConstraint,
-        LinearCombinationConstraint,
-    )
-)
-
-
-class UnknownDesignSpaceConstraint(BaseAlbertModel):
+class UnknownDesignSpaceConstraint(_UnknownKind):
     """A design-space constraint of a kind this SDK version does not know yet.
 
     Only appears in design spaces read from the service, and keeps every key it carried.
-    Requests never accept it.
+    Operations never accept it.
     """
 
-    model_config = ConfigDict(extra="allow")
-
-    type: str
-    """The kind the service reported."""
-
-    @field_validator("type")
-    @classmethod
-    def _only_unknown_kinds(cls, kind: str) -> str:
-        """Refuse a kind this version models: a malformed constraint of it is an error."""
-        if kind in _DESIGN_SPACE_CONSTRAINT_KINDS:
-            raise ValueError(f"{kind!r} constraint does not match its schema")
-        return kind
+    _known_kinds: ClassVar[frozenset[str]] = _kinds(DesignSpaceConstraint)
 
 
 class _ReadRatioSide(RatioSide):
@@ -686,8 +674,26 @@ class DesignSpaceCreated(DesignSpace):
     ``message``. Always present; empty for an empty draft."""
 
 
-class DesignSpaceValidationResponse(BaseAlbertModel):
-    """Feasibility result for a design space."""
+class DesignSpaceDescriptions(BaseAlbertModel):
+    """Plain-language constraint descriptions and the display names of the ids they use.
+
+    Computed by the platform on every call and never stored. An agent matches a user's
+    phrase against ``descriptions`` (after substituting ``names``) to find the constraint
+    to edit, since constraint keys are generated and nobody says them.
+    """
+
+    descriptions: dict[str, str]
+    """One sentence per constraint, keyed by component path (``constraints/<key>``).
+    Sentences carry raw platform ids; ``names`` resolves them. Empty when the space has
+    no constraints; a constraint the engine cannot read has no entry."""
+
+    names: dict[str, str]
+    """The display name of every platform id the design space references, keyed by id.
+    An id the platform no longer returns is absent."""
+
+
+class DesignSpaceValidationResult(BaseAlbertModel):
+    """The feasibility check as folded into an apply result."""
 
     valid: bool
     """Whether the space can produce valid formulations."""
@@ -696,8 +702,13 @@ class DesignSpaceValidationResponse(BaseAlbertModel):
     """Blocking and non-blocking findings. Empty when the space is feasible."""
 
 
-class DesignSpaceSample(BaseAlbertModel):
-    """A preview sample of formulations drawn from a design space."""
+class DesignSpaceValidationResponse(DesignSpaceValidationResult, DesignSpaceDescriptions):
+    """Feasibility result for a design space, with the constraint descriptions and names."""
+
+
+class DesignSpaceSample(DesignSpaceDescriptions):
+    """A preview sample of formulations drawn from a design space, with the constraint
+    descriptions and names."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -712,20 +723,22 @@ class DesignSpaceReferences(BaseAlbertModel):
     sorted. Empty when nothing does, which is always the case for a constraint."""
 
 
-class DesignSpaceApplyResponse(BaseAlbertModel):
-    """The result of applying builder operations to a draft design space."""
+class DesignSpaceApplyResponse(DesignSpaceDescriptions):
+    """The result of applying builder operations to a draft design space, with the
+    constraint descriptions and names of the result."""
 
     design_space: DesignSpace = Field(alias="designSpace")
     """The resulting design space."""
 
-    validation: DesignSpaceValidationResponse | None = Field(default=None)
+    validation: DesignSpaceValidationResult | None = Field(default=None)
     """The feasibility check, present when one was asked for."""
 
     warnings: list[DesignSpaceViolation] = Field(default_factory=list)
     """Non-blocking findings. Always present; empty when there are none."""
 
     preview: dict[str, Any] | None = Field(default=None)
-    """A sample of formulations, present when a preview was asked for."""
+    """A sample of formulations, present when a preview was asked for. It carries no
+    ``descriptions`` or ``names``; this result carries them once."""
 
 
 class _DesignSpaceOperationBase(BaseAlbertModel):
@@ -825,13 +838,15 @@ class SetCountBoundsOperation(_DesignSpaceOperationBase):
 
 
 class RemoveComponentOperation(_DesignSpaceOperationBase):
-    """Remove an ingredient or parameter from a design space by its path."""
+    """Remove a component (an ingredient, parameter, label or constraint) from a design space
+    by its path."""
 
     op: Literal["removeComponent"] = "removeComponent"
     """Operation kind; fixed to ``removeComponent``."""
 
     path: str
-    """Component path, ``<collection>/<key>`` (e.g. ``"ingredients/INV004"``)."""
+    """Component path, ``<collection>/<key>``: ``ingredients``, ``parameters``, ``labels`` or
+    ``constraints`` (e.g. ``"ingredients/INV004"``, ``"constraints/CONLB001"``)."""
 
 
 class UpdateComponentOperation(_DesignSpaceOperationBase):

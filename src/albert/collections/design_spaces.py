@@ -11,6 +11,7 @@ from albert.resources.design_spaces import (
     DesignSpace,
     DesignSpaceApplyResponse,
     DesignSpaceCreated,
+    DesignSpaceDescriptions,
     DesignSpaceForkRequest,
     DesignSpaceOperation,
     DesignSpaceOperationsRequest,
@@ -87,6 +88,8 @@ class DesignSpaceCollection(BaseCollection):
         Fork a published design space into a new editable draft.
     get_references(id, component) -> DesignSpaceReferences
         Get what references a component of a design space.
+    get_descriptions(id) -> DesignSpaceDescriptions
+        Get the plain-language constraint descriptions and the display names of a design space.
     delete(id) -> None
         Delete a design space by its ID.
     """
@@ -291,7 +294,7 @@ class DesignSpaceCollection(BaseCollection):
         - [`SetCountBoundsOperation`][albert.resources.design_spaces.SetCountBoundsOperation]:
           set or clear the ingredient-count bounds.
         - [`RemoveComponentOperation`][albert.resources.design_spaces.RemoveComponentOperation]:
-          remove an ingredient or parameter by its path.
+          remove an ingredient, parameter, label or constraint by its path.
         - [`UpdateComponentOperation`][albert.resources.design_spaces.UpdateComponentOperation]:
           change one field of a component in place.
         - [`SetLabelOperation`][albert.resources.design_spaces.SetLabelOperation]:
@@ -571,6 +574,37 @@ class DesignSpaceCollection(BaseCollection):
             f"{self.base_path}/{id}/references", params={"component": component}
         )
         return DesignSpaceReferences(**response.json())
+
+    @validate_call
+    def get_descriptions(self, *, id: DesignSpaceId) -> DesignSpaceDescriptions:
+        """Get the plain-language constraint descriptions and display names of a design space.
+
+        Read this when opening a space to find the constraint a user means by matching
+        their words against ``descriptions`` (after substituting ``names``): constraint
+        keys are generated, so nobody says them.
+        [`apply`][albert.collections.design_spaces.DesignSpaceCollection.apply],
+        [`check_feasibility`][albert.collections.design_spaces.DesignSpaceCollection.check_feasibility]
+        and [`get_sample`][albert.collections.design_spaces.DesignSpaceCollection.get_sample]
+        return the same two fields.
+
+        !!! example
+            ```python
+            described = client.design_spaces.get_descriptions(id="DSP123")
+            ```
+
+        Parameters
+        ----------
+        id : DesignSpaceId
+            The design space ID (format ``DSP...``).
+
+        Returns
+        -------
+        DesignSpaceDescriptions
+            One sentence per constraint, keyed by component path, and the display name
+            of every platform id the space references.
+        """
+        response = self.session.get(f"{self.base_path}/{id}/descriptions")
+        return DesignSpaceDescriptions(**response.json())
 
     @validate_call
     def delete(self, *, id: DesignSpaceId) -> None:

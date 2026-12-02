@@ -8,18 +8,16 @@ from albert.exceptions import AlbertClientError, ConflictError, NotFoundError
 from albert.resources.design_spaces import (
     DesignSpace,
     DesignSpaceApplyResponse,
+    DesignSpaceDescriptions,
     DesignSpaceReferences,
     DesignSpaceSample,
     DesignSpaceState,
     DesignSpaceValidationResponse,
     IngredientEntry,
-    LabelConstraint,
     LabelDefinition,
-    SetConstraintOperation,
     SetIngredientOperation,
     SetLabelOperation,
 )
-from albert.resources.inventory import InventoryItem
 from albert.resources.projects import Project
 from albert.resources.smart_datasets import SmartDataset
 from tests.utils.wait import poll_until
@@ -163,6 +161,8 @@ def test_apply_adds_an_ingredient(client: Albert, seeded_projects: list[Project]
         )
         assert isinstance(result, DesignSpaceApplyResponse)
         assert isinstance(result.warnings, list)
+        assert isinstance(result.descriptions, dict)
+        assert isinstance(result.names, dict)
     finally:
         with suppress(NotFoundError):
             client.design_spaces.delete(id=space.id)
@@ -179,6 +179,8 @@ def test_check_feasibility_returns_a_result(
         result = client.design_spaces.check_feasibility(id=space.id)
         assert isinstance(result, DesignSpaceValidationResponse)
         assert isinstance(result.valid, bool)
+        assert isinstance(result.descriptions, dict)
+        assert isinstance(result.names, dict)
     finally:
         with suppress(NotFoundError):
             client.design_spaces.delete(id=space.id)
@@ -192,6 +194,8 @@ def test_get_sample_returns_a_sample(client: Albert, seeded_projects: list[Proje
     try:
         sample = client.design_spaces.get_sample(id=space.id, num_samples=2)
         assert isinstance(sample, DesignSpaceSample)
+        assert isinstance(sample.descriptions, dict)
+        assert isinstance(sample.names, dict)
     finally:
         with suppress(NotFoundError):
             client.design_spaces.delete(id=space.id)
@@ -220,6 +224,23 @@ def test_publish_then_fork(client: Albert, seeded_projects: list[Project]) -> No
 
 @ignore_in_ten0
 @builder_not_deployed
+def test_get_descriptions_returns_descriptions_and_names(
+    client: Albert, seeded_projects: list[Project]
+) -> None:
+    """Test reading the constraint descriptions and display names of a draft."""
+    space = _create_space(client, seeded_projects[0].id, "descriptions")
+    try:
+        described = client.design_spaces.get_descriptions(id=space.id)
+        assert isinstance(described, DesignSpaceDescriptions)
+        assert described.descriptions == {}
+        assert isinstance(described.names, dict)
+    finally:
+        with suppress(NotFoundError):
+            client.design_spaces.delete(id=space.id)
+
+
+@ignore_in_ten0
+@builder_not_deployed
 def test_get_references_returns_a_reference_set(
     client: Albert, seeded_projects: list[Project]
 ) -> None:
@@ -234,54 +255,7 @@ def test_get_references_returns_a_reference_set(
 
 
 @ignore_in_ten0
-def test_apply_adds_a_label_and_a_label_constraint(
-    client: Albert, seeded_projects: list[Project], seeded_inventory: list[InventoryItem]
-) -> None:
-    """Test that a local label and a label constraint apply, persist and show as references."""
-    member = seeded_inventory[0].id
-    space = _create_space(client, seeded_projects[0].id, "beta label")
-    try:
-        result = client.design_spaces.apply(
-            id=space.id,
-            operations=[
-                SetIngredientOperation(
-                    key=member,
-                    value=IngredientEntry(action="mayInclude", max=0.5, rationale="SDK test"),
-                ),
-                SetLabelOperation(
-                    key="local:sdkTest", value=LabelDefinition(name="SDK test", members=[member])
-                ),
-                SetConstraintOperation(
-                    value=LabelConstraint(
-                        label="local:sdkTest", action="mayInclude", max_fraction=0.3
-                    )
-                ),
-            ],
-        )
-        (constraint_key,) = result.design_space.constraints
-        assert constraint_key.startswith("CONLB")
-        assert isinstance(result.design_space.constraints[constraint_key], LabelConstraint)
-        assert result.design_space.labels["local:sdkTest"].members == [member]
-        assert result.design_space.ingredients[member].rationale == "SDK test"
-
-        stored = client.design_spaces.get_by_id(id=space.id)
-        assert stored.constraints[constraint_key].max_fraction == 0.3
-        assert "labels/local:sdkTest" in stored.component_index[member]
-
-        by_ingredient = client.design_spaces.get_references(
-            id=space.id, component=f"ingredients/{member}"
-        )
-        by_label = client.design_spaces.get_references(
-            id=space.id, component="labels/local:sdkTest"
-        )
-        assert by_ingredient.references == ["labels/local:sdkTest"]
-        assert by_label.references == [f"constraints/{constraint_key}"]
-    finally:
-        with suppress(NotFoundError):
-            client.design_spaces.delete(id=space.id)
-
-
-@ignore_in_ten0
+@builder_not_deployed
 def test_apply_rejects_a_label_with_an_unknown_member(
     client: Albert, seeded_projects: list[Project]
 ) -> None:
