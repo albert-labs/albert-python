@@ -219,7 +219,8 @@ class UnitV4Collection(BaseCollection):
                 json={"id": batch, "limit": _SEARCH_PAGE_SIZE},
                 retry_safe=True,
             )
-            units.extend(UnitV4(**item) for item in response.json().get("items") or [])
+            data = response.json()
+            units.extend(UnitV4(**item) for item in data.get("items") or data.get("Items") or [])
         return units
 
     @validate_call
