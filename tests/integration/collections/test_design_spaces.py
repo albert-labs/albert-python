@@ -20,31 +20,16 @@ from albert.resources.design_spaces import (
 )
 from albert.resources.projects import Project
 from albert.resources.smart_datasets import SmartDataset
+from tests.utils.design_spaces import builder_not_deployed, create_space, ignore_in_ten0
 from tests.utils.wait import poll_until
 
 pytestmark = pytest.mark.xdist_group("datatemplates")
-
-ignore_in_ten0 = pytest.mark.skip(
-    reason="Design functionality is not available in the TEN0 test environment.",
-)
-
-builder_not_deployed = pytest.mark.skip(
-    reason="Design-space builder is not available in the TEN0 test environment.",
-)
-
-
-def _create_space(client: Albert, parent_id: str, name_suffix: str) -> DesignSpace:
-    return client.design_spaces.create(
-        name=f"TEST - {name_suffix} {uuid.uuid4()}",
-        parent_id=parent_id,
-        description="SDK integration test space.",
-    )
 
 
 @ignore_in_ten0
 def test_create_empty_and_get_by_id(client: Albert, seeded_projects: list[Project]) -> None:
     """Test creating an empty draft and reading it back."""
-    space = _create_space(client, seeded_projects[0].id, "design space")
+    space = create_space(client, seeded_projects[0].id, "design space")
     try:
         assert isinstance(space, DesignSpace)
         assert space.id is not None
@@ -66,8 +51,8 @@ def test_get_all_lists_spaces_of_the_project(
     """Test that the project listing contains created spaces."""
     parent_id = seeded_projects[0].id
     spaces = [
-        _create_space(client, parent_id, "listable A"),
-        _create_space(client, parent_id, "listable B"),
+        create_space(client, parent_id, "listable A"),
+        create_space(client, parent_id, "listable B"),
     ]
     created_ids = {s.id for s in spaces}
     try:
@@ -89,7 +74,7 @@ def test_get_all_lists_spaces_of_the_project(
 @ignore_in_ten0
 def test_update_renames_a_draft(client: Albert, seeded_projects: list[Project]) -> None:
     """Test updating the name and description of a draft."""
-    space = _create_space(client, seeded_projects[0].id, "rename me")
+    space = create_space(client, seeded_projects[0].id, "rename me")
     try:
         space.description = "SDK integration test space, revised."
         updated = client.design_spaces.update(design_space=space)
@@ -106,7 +91,7 @@ def test_update_renames_a_draft(client: Albert, seeded_projects: list[Project]) 
 @ignore_in_ten0
 def test_delete_removes_the_space(client: Albert, seeded_projects: list[Project]) -> None:
     """Test that a deleted space is no longer readable."""
-    space = _create_space(client, seeded_projects[0].id, "delete me")
+    space = create_space(client, seeded_projects[0].id, "delete me")
     client.design_spaces.delete(id=space.id)
     with pytest.raises(NotFoundError):
         client.design_spaces.get_by_id(id=space.id)
@@ -115,7 +100,7 @@ def test_delete_removes_the_space(client: Albert, seeded_projects: list[Project]
 @ignore_in_ten0
 def test_fork_rejects_a_draft(client: Albert, seeded_projects: list[Project]) -> None:
     """Test that forking a draft conflicts; only published spaces can be forked."""
-    space = _create_space(client, seeded_projects[0].id, "fork source")
+    space = create_space(client, seeded_projects[0].id, "fork source")
     try:
         with pytest.raises(ConflictError):
             client.design_spaces.fork(id=space.id)
@@ -147,7 +132,7 @@ def test_create_from_smart_dataset(
 @builder_not_deployed
 def test_apply_adds_an_ingredient(client: Albert, seeded_projects: list[Project]) -> None:
     """Test applying a setIngredient operation to a draft."""
-    space = _create_space(client, seeded_projects[0].id, "apply ops")
+    space = create_space(client, seeded_projects[0].id, "apply ops")
     try:
         result = client.design_spaces.apply(
             id=space.id,
@@ -174,7 +159,7 @@ def test_check_feasibility_returns_a_result(
     client: Albert, seeded_projects: list[Project]
 ) -> None:
     """Test that feasibility checking returns a structured result."""
-    space = _create_space(client, seeded_projects[0].id, "feasibility")
+    space = create_space(client, seeded_projects[0].id, "feasibility")
     try:
         result = client.design_spaces.check_feasibility(id=space.id)
         assert isinstance(result, DesignSpaceValidationResponse)
@@ -190,7 +175,7 @@ def test_check_feasibility_returns_a_result(
 @builder_not_deployed
 def test_get_sample_returns_a_sample(client: Albert, seeded_projects: list[Project]) -> None:
     """Test drawing a small sample preview from a draft."""
-    space = _create_space(client, seeded_projects[0].id, "sample")
+    space = create_space(client, seeded_projects[0].id, "sample")
     try:
         sample = client.design_spaces.get_sample(id=space.id, num_samples=2)
         assert isinstance(sample, DesignSpaceSample)
@@ -205,7 +190,7 @@ def test_get_sample_returns_a_sample(client: Albert, seeded_projects: list[Proje
 @builder_not_deployed
 def test_publish_then_fork(client: Albert, seeded_projects: list[Project]) -> None:
     """Test publishing a draft and forking the published space into a new draft."""
-    space = _create_space(client, seeded_projects[0].id, "publish me")
+    space = create_space(client, seeded_projects[0].id, "publish me")
     forked = None
     try:
         published = client.design_spaces.publish(id=space.id)
@@ -228,7 +213,7 @@ def test_get_descriptions_returns_descriptions_and_names(
     client: Albert, seeded_projects: list[Project]
 ) -> None:
     """Test reading the constraint descriptions and display names of a draft."""
-    space = _create_space(client, seeded_projects[0].id, "descriptions")
+    space = create_space(client, seeded_projects[0].id, "descriptions")
     try:
         described = client.design_spaces.get_descriptions(id=space.id)
         assert isinstance(described, DesignSpaceDescriptions)
@@ -245,7 +230,7 @@ def test_get_references_returns_a_reference_set(
     client: Albert, seeded_projects: list[Project]
 ) -> None:
     """Test reading what references a component of a draft."""
-    space = _create_space(client, seeded_projects[0].id, "references")
+    space = create_space(client, seeded_projects[0].id, "references")
     try:
         references = client.design_spaces.get_references(id=space.id, component="ingredients/INV1")
         assert isinstance(references, DesignSpaceReferences)
@@ -260,7 +245,7 @@ def test_apply_rejects_a_label_with_an_unknown_member(
     client: Albert, seeded_projects: list[Project]
 ) -> None:
     """Test that a label naming an inventory item that does not exist is refused."""
-    space = _create_space(client, seeded_projects[0].id, "beta unknown member")
+    space = create_space(client, seeded_projects[0].id, "beta unknown member")
     try:
         with pytest.raises(AlbertClientError, match="unknown_reference|do not exist"):
             client.design_spaces.apply(

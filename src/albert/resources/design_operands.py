@@ -11,7 +11,7 @@ and kinds a newer service version adds.
 """
 
 import sys
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal, get_args
 
 from pydantic import ConfigDict, Field, field_validator, model_serializer
 
@@ -160,26 +160,24 @@ QuantityOperand = Annotated[
 property aggregation."""
 
 
-_DESCRIPTOR_KINDS = frozenset(
-    model.model_fields["type"].default
-    for model in (
-        IngredientAmountOperand,
-        LabelFractionOperand,
-        ParameterOperand,
-        PropertyAggregationOperand,
-    )
-)
+def _kinds(union: object) -> frozenset[str]:
+    """The ``type`` values of a discriminated union's member models."""
+    (members, *_) = get_args(union)
+    return frozenset(model.model_fields["type"].default for model in get_args(members))
 
 
-class UnknownDescriptor(BaseAlbertModel):
-    """A descriptor or mask entry of a kind this SDK version does not know yet.
+class _UnknownKind(BaseAlbertModel):
+    """Base for a read-only placeholder of a kind this SDK version does not know yet.
 
-    Only appears in records read from the service. An entry written by a newer service
-    version parses into this model instead of failing, and keeps every key it carried.
-    Requests never accept it.
+    A subclass sets ``_known_kinds`` (derived from its union with ``_kinds``) and the
+    ``_noun`` its error names. A known kind that fails its own schema is an error, not an
+    unknown kind.
     """
 
     model_config = ConfigDict(extra="allow")
+
+    _known_kinds: ClassVar[frozenset[str]] = frozenset()
+    _noun: ClassVar[str] = "entry"
 
     type: str
     """The kind the service reported."""
@@ -187,10 +185,21 @@ class UnknownDescriptor(BaseAlbertModel):
     @field_validator("type")
     @classmethod
     def _only_unknown_kinds(cls, kind: str) -> str:
-        """Refuse a kind this version models: a malformed entry of it is an error."""
-        if kind in _DESCRIPTOR_KINDS:
-            raise ValueError(f"{kind!r} entry does not match its schema")
+        """Refuse a kind this version models: a malformed one is an error."""
+        if kind in cls._known_kinds:
+            raise ValueError(f"{kind!r} {cls._noun} does not match its schema")
         return kind
+
+
+class UnknownDescriptor(_UnknownKind):
+    """A descriptor or mask entry of a kind this SDK version does not know yet.
+
+    Only appears in records read from the service. An entry written by a newer service
+    version parses into this model instead of failing, and keeps every key it carried.
+    Requests never accept it.
+    """
+
+    _known_kinds: ClassVar[frozenset[str]] = _kinds(QuantityOperand)
 
 
 class _ReadIngredientAmountOperand(IngredientAmountOperand):
@@ -274,34 +283,15 @@ applied, and a kind the service does not support yet is refused there
 (``unsupported_operand``)."""
 
 
-_CONSTRAINT_OPERAND_KINDS = frozenset(
-    model.model_fields["type"].default
-    for model in (
-        IngredientAmountOperand,
-        LabelFractionOperand,
-        LabelCountOperand,
-        ParameterOperand,
-        PropertyAggregationOperand,
-        PriceAggregationOperand,
-        ConstantOperand,
-    )
-)
-
-
 class UnknownConstraintOperand(UnknownDescriptor):
     """A constraint operand of a kind this SDK version does not know yet.
 
     Only appears in design spaces read from the service, and keeps every key it carried.
-    Requests never accept it.
+    Operations never accept it.
     """
 
-    @field_validator("type")
-    @classmethod
-    def _only_unknown_kinds(cls, kind: str) -> str:
-        """Refuse a kind this version models: a malformed operand of it is an error."""
-        if kind in _CONSTRAINT_OPERAND_KINDS:
-            raise ValueError(f"{kind!r} operand does not match its schema")
-        return kind
+    _known_kinds: ClassVar[frozenset[str]] = _kinds(ConstraintOperand)
+    _noun: ClassVar[str] = "operand"
 
 
 ConstraintOperandRead = Annotated[
