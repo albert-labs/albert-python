@@ -567,8 +567,8 @@ class WorksheetCollection(BaseCollection):
         if response.status_code != 206:
             return
         data = response.json()
-        # The spec documents a FailedItems array, but the handler currently sends
-        # the raw batch-write result keyed as UnprocessedItems.
+        # The spec documents a FailedItems array, but the service currently returns
+        # unprocessed items under UnprocessedItems.
         failed_items = []
         if isinstance(data, dict):
             failed_items = data.get("FailedItems") or list(data.get("UnprocessedItems") or [])
