@@ -60,7 +60,7 @@ class Cas(BaseResource):
     iupac_name: str | None = Field(None, alias="iUpacName", description="IUPAC name of the CAS.")
     id: str | None = Field(None, alias="albertId", description="The AlbertID of the CAS.")
     substance_id: str | None = Field(None, alias="substanceId")
-    """ID of the substance linked to this CAS entry, when the tenant's substance flow is enabled."""
+    """ID of the substance linked to this CAS entry, or None when no substance is linked."""
     hazards: list[Hazard] | None = Field(None, description="Hazards associated with the CAS.")
     wgk: str | None = Field(None, description="German Water Hazard Class (WGK) number.")
     ec_number: str | None = Field(
