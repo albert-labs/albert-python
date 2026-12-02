@@ -608,11 +608,16 @@ class DesignModelConfigCollection(BaseCollection):
         Powers safe removal: check whether anything still points at the component
         before removing it with
         [`apply`][albert.collections.design_model_configs.DesignModelConfigCollection.apply].
+        Pass a bare inventory or tag ID instead of a path to find what names it (for
+        example, which outputs' feature masks name an ingredient).
 
         !!! example
             ```python
             refs = client.design_model_configs.get_references(
                 id="DMC123", component="outputs/TAR046"
+            )
+            by_ingredient = client.design_model_configs.get_references(
+                id="DMC123", component="INV009"
             )
             ```
 
@@ -621,12 +626,15 @@ class DesignModelConfigCollection(BaseCollection):
         id : DesignModelConfigId
             The design model config ID (format ``DMC...``).
         component : str
-            Component path, ``<collection>/<key>`` (e.g. ``"outputs/TAR046"``).
+            A component path, ``<collection>/<key>`` where the collection is ``outputs``,
+            ``extraFeatures`` or ``labels`` (e.g. ``"outputs/TAR046"``), or a bare
+            inventory or tag ID (format ``INV...`` or ``TAG...``). Parameter keys are
+            not accepted.
 
         Returns
         -------
         DesignModelConfigReferences
-            The references to the component.
+            The references to the component or ID.
         """
         response = self.session.get(
             f"{self.base_path}/{id}/references", params={"component": component}
