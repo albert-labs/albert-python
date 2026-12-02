@@ -549,7 +549,9 @@ class DesignSpaceCollection(BaseCollection):
         before removing it with
         [`apply`][albert.collections.design_spaces.DesignSpaceCollection.apply]. Labels
         and constraints can point at ingredients and labels; nothing points at a
-        constraint, so a constraint's references are always empty.
+        constraint, so a constraint's references are always empty. If you already hold
+        the current design space, read its ``component_index`` instead; this method is
+        for when you have only the ID or your copy may be out of date.
 
         !!! example
             ```python
