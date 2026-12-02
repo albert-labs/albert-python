@@ -1,5 +1,8 @@
 """Unit tests for the Cas resource model wire format."""
 
+import pytest
+from pydantic import ValidationError
+
 from albert.resources.cas import Cas
 
 
@@ -17,11 +20,19 @@ def test_cas_substance_id_defaults_to_none_when_absent() -> None:
     assert cas.substance_id is None
 
 
-def test_cas_substance_id_wire_round_trip() -> None:
-    """Test that substance_id serializes to substanceId and round-trips."""
-    cas = Cas(number="7732-18-5", substance_id="SUB123")
+def test_cas_substance_id_is_never_serialized() -> None:
+    """Test that substance_id stays out of dumps so it is never sent back on writes."""
+    cas = Cas.model_validate({"number": "7732-18-5", "substanceId": "SUB123"})
 
     dumped = cas.model_dump(by_alias=True, mode="json", exclude_none=True)
 
-    assert dumped["substanceId"] == "SUB123"
-    assert Cas.model_validate(dumped).substance_id == "SUB123"
+    assert "substanceId" not in dumped
+    assert "substance_id" not in dumped
+
+
+def test_cas_substance_id_is_read_only() -> None:
+    """Test that assigning substance_id raises instead of mutating the entry."""
+    cas = Cas.model_validate({"number": "7732-18-5", "substanceId": "SUB123"})
+
+    with pytest.raises(ValidationError):
+        cas.substance_id = "SUB456"
