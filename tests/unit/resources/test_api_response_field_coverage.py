@@ -1004,8 +1004,9 @@ def test_unit_family_v4_keeps_full_record():
     assert non_convertible.si_unit is None
 
 
-def test_unit_family_v4_search_item_and_lookup_shapes():
-    """Search hits omit the computed fields; lookup maps ``similarMatches``."""
+@pytest.mark.parametrize("same_si_alias", ["sameSiBasisFamilies", "sameSIBasisFamilies"])
+def test_unit_family_v4_search_item_and_lookup_shapes(same_si_alias: str):
+    """Test that search items keep linked units and same-SI family names."""
     search_item = UnitFamilyV4SearchItem.model_validate(
         {
             "id": "UNF1",
@@ -1015,11 +1016,18 @@ def test_unit_family_v4_search_item_and_lookup_shapes():
             "dimension": "Mass",
             "status": "active",
             "origin": "Albert Managed",
+            "units": [{"symbol": "kg"}, {"symbol": "g", "id": "UNI2", "name": "gram"}],
+            same_si_alias: ["Weight"],
             "created": _AUDIT,
         }
     )
     assert search_item.si_unit == "kg"
-    assert not hasattr(search_item, "units")
+    assert [
+        unit.model_dump(by_alias=True, mode="json", exclude_none=True)
+        for unit in search_item.units
+    ] == [{"symbol": "kg"}, {"symbol": "g", "id": "UNI2", "name": "gram"}]
+    assert search_item.same_si_basis_families == ["Weight"]
+    assert search_item.model_dump(by_alias=True, mode="json")["sameSiBasisFamilies"] == ["Weight"]
 
     lookup = UnitFamilyV4Lookup.model_validate(
         {"exists": True, "similarMatches": [{"id": "UNF1", "name": "Mass"}]}

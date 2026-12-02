@@ -161,6 +161,11 @@ def test_setup_legacy_unit_and_chain_update(client: Albert, seed_prefix: str):
         set_up.description = "Updated after legacy setup"
         updated = client.units_v4.update(unit=set_up)
         assert updated.description == "Updated after legacy setup"
+        assert {f.id for f in updated.unit_families or []} == {family.id}
+
+        updated.unit_families = []
+        cleared = client.units_v4.update(unit=updated)
+        assert cleared.unit_families == []
     finally:
         if legacy_unit is not None:
             with suppress(NotFoundError):

@@ -27,13 +27,14 @@ def _existing_unit(**overrides) -> UnitV4:
 # --- UnitV4Collection._generate_create_payload ---
 
 
-def test_unit_create_payload_sends_family_ids():
-    """Test that a create payload contains writable fields and family IDs."""
+@pytest.mark.parametrize("raw_id", ["UNF3", "unf3", "3"], ids=["normalized", "lowercase", "bare"])
+def test_unit_create_payload_sends_family_ids(raw_id: str):
+    """Test that a create payload contains writable fields and normalized family IDs."""
     unit = UnitV4(
         name="Batch",
         symbol="batch",
         type=UnitV4Type.NON_CONVERTIBLE,
-        unit_families=[UnitFamilyV4Ref(id="UNF3")],
+        unit_families=[UnitFamilyV4Ref(id=raw_id)],
     )
 
     payload = UnitV4Collection._generate_create_payload(unit=unit)
@@ -181,6 +182,35 @@ def test_unit_setup_payload_requires_type():
         UnitV4Collection._generate_setup_payload(unit=unit, unit_family_id="UNF1")
 
 
+# --- UnitV4Collection._restore_untouched_unit_families ---
+
+
+def test_unit_update_restores_families_when_they_were_not_changed():
+    """Test that an unrelated update keeps the existing family links."""
+    existing = _existing_unit(type="Non-Convertible")
+    updated = existing.model_copy()
+    updated.unit_families = []
+
+    UnitV4Collection._restore_untouched_unit_families(
+        existing=existing, updated=updated, patch={"description": "New"}
+    )
+
+    assert updated.unit_families == existing.unit_families
+
+
+def test_unit_update_keeps_an_explicit_family_clear():
+    """Test that an explicit family clear is not mistaken for a missing value."""
+    existing = _existing_unit(type="Non-Convertible")
+    updated = existing.model_copy()
+    updated.unit_families = []
+
+    UnitV4Collection._restore_untouched_unit_families(
+        existing=existing, updated=updated, patch={"unitFamilies": []}
+    )
+
+    assert updated.unit_families == []
+
+
 # --- UnitV4Collection._generate_merge_patch ---
 
 
@@ -221,7 +251,7 @@ def test_unit_patch_families_on_non_convertible_sends_ids():
     """Test that non-convertible family changes contain a plain list of IDs."""
     existing = _existing_unit(type="Non-Convertible", siUnit=None, siValue=None)
     updated = existing.model_copy()
-    updated.unit_families = [UnitFamilyV4Ref(id="UNF1"), UnitFamilyV4Ref(id="UNF9")]
+    updated.unit_families = [UnitFamilyV4Ref(id="unf1"), UnitFamilyV4Ref(id="9")]
 
     patch = UnitV4Collection._generate_merge_patch(existing=existing, updated=updated)
 
@@ -285,6 +315,8 @@ def test_unit_patch_type_change_after_setup_raises(new_type: UnitV4Type | None):
 @pytest.mark.parametrize(
     ("attribute", "value"),
     [
+        ("si_unit", "g"),
+        ("si_value", "1000"),
         ("ref_unit", "kg"),
         ("ref_unit_exp", "1000*g"),
         ("ref_unit_value", "1000"),
@@ -297,6 +329,17 @@ def test_unit_patch_si_mapping_change_after_setup_raises(attribute: str, value: 
     setattr(updated, attribute, value)
 
     with pytest.raises(ValueError, match="SI mapping"):
+        UnitV4Collection._generate_merge_patch(existing=existing, updated=updated)
+
+
+@pytest.mark.parametrize("symbol", [None, "", "   "], ids=["none", "empty", "whitespace"])
+def test_unit_patch_rejects_blank_symbol(symbol: str | None):
+    """Test that an update cannot clear or blank a unit symbol."""
+    existing = _existing_unit()
+    updated = existing.model_copy()
+    updated.symbol = symbol
+
+    with pytest.raises(ValueError, match="non-empty symbol"):
         UnitV4Collection._generate_merge_patch(existing=existing, updated=updated)
 
 
@@ -318,3 +361,35 @@ def test_unit_family_patch_sends_only_name_and_description():
 
     untouched = UnitFamilyV4(id="UNF1", name="Mass", type=UnitFamilyV4Type.CONVERTIBLE)
     assert UnitFamilyV4Collection._generate_merge_patch(existing=existing, updated=untouched) == {}
+
+
+@pytest.mark.parametrize(
+    ("attribute", "value"),
+    [
+        ("type", UnitFamilyV4Type.NON_CONVERTIBLE),
+        ("ref_unit", "g"),
+        ("unit_expression", "1000*g"),
+        ("si_unit", "g"),
+        ("dimension", "Amount"),
+    ],
+)
+def test_unit_family_patch_rejects_type_and_si_basis_changes(
+    attribute: str, value: UnitFamilyV4Type | str
+):
+    """Test that a family's type and SI basis cannot be changed."""
+    existing = UnitFamilyV4.model_validate(
+        {
+            "id": "UNF1",
+            "name": "Mass",
+            "type": "Convertible",
+            "refUnit": "kg",
+            "unitExpression": "kg",
+            "siUnit": "kg",
+            "dimension": "Mass",
+        }
+    )
+    updated = existing.model_copy()
+    setattr(updated, attribute, value)
+
+    with pytest.raises(ValueError, match="type and SI basis"):
+        UnitFamilyV4Collection._generate_merge_patch(existing=existing, updated=updated)

@@ -398,11 +398,18 @@ def test_ensure_v4_id_accepts_uuid_or_prefixed_id(
     assert ensure_func(f"{prefix.lower()}{_UUID}") == f"{prefix}{_UUID}"
     assert ensure_func("123") == f"{prefix}123"
     assert ensure_func(f"{prefix.lower()}123") == f"{prefix}123"
+    assert ensure_func(f"{prefix.lower()}kGg") == f"{prefix}KGG"
 
     with pytest.raises(ValueError, match=error_msg):
         ensure_func("")
     with pytest.raises(ValueError, match="invalid prefix"):
         ensure_func("TAG123")
+
+
+def test_v4_family_prefix_preserves_existing_id_normalization():
+    """Test that v4 family support does not change existing ID normalization."""
+    assert ensure_unit_id("UNF123") == "UNF123"
+    assert ensure_tag_id("UNF123") == "TAGUNF123"
 
 
 def test_worker_job_metadata_preserves_child_workflow_fields():

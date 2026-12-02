@@ -45,7 +45,6 @@ _ALBERT_PREFIXES = {
     "TaskId": "TAS",
     "StorageLocationId": "STL",
     "UnitId": "UNI",
-    "UnitFamilyId": "UNF",
     "TeamId": "TEM",
     "UserId": "USR",
     "ViewId": "VEW",
@@ -81,7 +80,7 @@ def _is_uuid(id: str) -> bool:
     return True
 
 
-def _ensure_uuid_or_albert_id(id: str, id_type: str) -> str:
+def _ensure_uuid_or_albert_id(id: str, id_type: str, *, prefix: str | None = None) -> str:
     """Accept a UUID unchanged, otherwise apply the prefixed Albert ID rules.
 
     Albert-managed records use a bare UUID; tenant-created records carry the prefix
@@ -92,23 +91,24 @@ def _ensure_uuid_or_albert_id(id: str, id_type: str) -> str:
         raise ValueError(f"{id_type} cannot be empty")
     if _is_uuid(id):
         return id
-    prefix = _ALBERT_PREFIXES[id_type]
-    if id[: len(prefix)].upper() == prefix:
+    prefix = prefix or _ALBERT_PREFIXES[id_type]
+    if id[: len(prefix)].upper() == prefix and _is_uuid(id[len(prefix) :]):
         return prefix + id[len(prefix) :]
-    return _ensure_albert_id(id, id_type)
+    return _ensure_albert_id(id, id_type, prefix=prefix)
 
 
-def _ensure_albert_id(id: str, id_type: str) -> str:
+def _ensure_albert_id(id: str, id_type: str, *, prefix: str | None = None) -> str:
     """Generic function to ensure Albert IDs follow the correct pattern.
 
     Args:
         id: The ID to validate and format
         id_type: The type name for more helpful error messages
+        prefix: An optional prefix override for an ID type outside the shared registry
     """
     if not id:
         raise ValueError(f"{id_type} cannot be empty")
 
-    prefix = _ALBERT_PREFIXES[id_type]
+    prefix = prefix or _ALBERT_PREFIXES[id_type]
 
     # Check if already has correct prefix
     if id.upper().startswith(prefix):
@@ -510,14 +510,14 @@ UnitV4Id = Annotated[str, AfterValidator(ensure_unit_v4_id)]
 
 
 def ensure_unit_family_id(id: str) -> str:
-    return _ensure_albert_id(id, "UnitFamilyId")
+    return _ensure_albert_id(id, "UnitFamilyId", prefix="UNF")
 
 
 UnitFamilyId = Annotated[str, AfterValidator(ensure_unit_family_id)]
 
 
 def ensure_unit_family_v4_id(id: str) -> str:
-    return _ensure_uuid_or_albert_id(id, "UnitFamilyId")
+    return _ensure_uuid_or_albert_id(id, "UnitFamilyId", prefix="UNF")
 
 
 UnitFamilyV4Id = Annotated[str, AfterValidator(ensure_unit_family_v4_id)]

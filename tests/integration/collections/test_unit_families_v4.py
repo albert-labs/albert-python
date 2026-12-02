@@ -100,7 +100,7 @@ def test_search_and_get_by_ids(client: Albert, seed_prefix: str):
 
 
 def test_search_filters(client: Albert):
-    """Test type and origin filters on unit family search."""
+    """Test type and origin filters and search-specific fields on unit family search."""
     results = list(
         client.unit_families_v4.search(
             type=[UnitFamilyV4Type.CONVERTIBLE],
@@ -109,9 +109,12 @@ def test_search_filters(client: Albert):
         )
     )
     assert results
+    assert any(family.units for family in results)
     for family in results:
         assert family.type == UnitFamilyV4Type.CONVERTIBLE
         assert family.origin == UnitFamilyV4Origin.ALBERT_MANAGED
+        assert all(unit.symbol for unit in family.units)
+        assert all(isinstance(name, str) for name in family.same_si_basis_families)
 
 
 def test_lookup(client: Albert):

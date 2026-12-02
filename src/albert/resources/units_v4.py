@@ -3,6 +3,7 @@ from enum import Enum
 from pydantic import AliasChoices, Field, PrivateAttr, field_validator
 
 from albert.core.base import BaseAlbertModel
+from albert.core.shared.identifiers import UnitFamilyV4Id
 from albert.core.shared.models.base import BaseResource
 
 
@@ -57,7 +58,7 @@ class UnitFamilyV4Ref(BaseAlbertModel):
         family = UnitFamilyV4Ref(id="UNF1")
         ```"""
 
-    id: str = Field(validation_alias=AliasChoices("id", "familyId"))
+    id: UnitFamilyV4Id = Field(validation_alias=AliasChoices("id", "familyId"))
     """The unit family ID. Units endpoints return it as ``familyId``; both keys are accepted."""
 
     name: str | None = Field(default=None, validation_alias=AliasChoices("name", "familyName"))
@@ -90,7 +91,7 @@ class UnitV4(BaseResource):
 
     !!! example
         ```python
-        from albert.resources.units_v4 import UnitV4, UnitV4Type
+        from albert.resources.units_v4 import UnitFamilyV4Ref, UnitV4, UnitV4Type
 
         # Convertible: SI unit, SI value and families are resolved from ref_unit
         grams = UnitV4(name="Grams", symbol="g", type=UnitV4Type.CONVERTIBLE, ref_unit="g")

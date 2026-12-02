@@ -16,7 +16,7 @@ from albert.resources.unit_families_v4 import (
     UnitFamilyV4Type,
 )
 
-_SEARCH_PAGE_SIZE = 100  # page size used for the v4 unit family search endpoint
+_SEARCH_PAGE_SIZE = 100  # The platform accepts at most 100 unit families per search page.
 _CREATE_FIELDS = {"name", "description", "type", "ref_unit", "unit_expression"}
 _MERGE_PATCH_HEADERS = {"Content-Type": "application/merge-patch+json"}
 
@@ -155,11 +155,10 @@ class UnitFamilyV4Collection(BaseCollection):
     def get_by_ids(self, *, ids: list[UnitFamilyV4Id]) -> list[UnitFamilyV4SearchItem]:
         """Get many unit families by their IDs.
 
-        IDs are fetched in batches, so arbitrarily long lists are supported. The
-        returned records are search items, which do not map the computed ``units``
-        and ``same_si_basis_families`` fields; use
+        Any number of IDs can be supplied. The returned records use the lighter
+        family search shape; use
         [`get_by_id`][albert.collections.unit_families_v4.UnitFamilyV4Collection.get_by_id]
-        when you need them.
+        for the fully populated family.
 
         !!! example
             ```python
@@ -180,7 +179,9 @@ class UnitFamilyV4Collection(BaseCollection):
         for start in range(0, len(ids), _SEARCH_PAGE_SIZE):
             batch = ids[start : start + _SEARCH_PAGE_SIZE]
             response = self.session.post(
-                f"{self.base_path}/search", json={"id": batch, "limit": _SEARCH_PAGE_SIZE}
+                f"{self.base_path}/search",
+                json={"id": batch, "limit": _SEARCH_PAGE_SIZE},
+                retry_safe=True,
             )
             data = response.json()
             families.extend(
@@ -260,6 +261,7 @@ class UnitFamilyV4Collection(BaseCollection):
             mode=PaginationMode.OFFSET,
             path=f"{self.base_path}/search",
             method="POST",
+            retry_safe=True,
             json=payload,
             session=self.session,
             max_items=max_items,
@@ -298,8 +300,9 @@ class UnitFamilyV4Collection(BaseCollection):
         Raises
         ------
         ValueError
-            If the family has no ``id``, was not fetched from Albert first, or has a
-            different ``id`` from the fetched family.
+            If the family has no ``id``, was not fetched from Albert first, has a
+            different ``id`` from the fetched family, or attempts to change its type or
+            SI basis.
         albert.exceptions.PreconditionFailedError
             If the family was modified after it was fetched. Fetch it again and
             reapply the changes.
@@ -346,6 +349,12 @@ class UnitFamilyV4Collection(BaseCollection):
             new_value = getattr(updated, attr)
             if new_value != getattr(existing, attr):
                 patch[attr] = new_value
+
+        for attr in ("type", "ref_unit", "unit_expression", "si_unit", "dimension"):
+            if attr not in updated.model_fields_set:
+                continue
+            if getattr(updated, attr) != getattr(existing, attr):
+                raise ValueError("The type and SI basis of a unit family cannot be changed.")
         return patch
 
     @validate_call

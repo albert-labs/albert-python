@@ -21,7 +21,7 @@ from albert.resources.units_v4 import (
     UnitV4Type,
 )
 
-_SEARCH_PAGE_SIZE = 100  # maximum page size accepted by the v4 units search endpoint
+_SEARCH_PAGE_SIZE = 100  # The platform accepts at most 100 units per search page.
 _CREATE_FIELDS = {
     "name",
     "description",
@@ -194,7 +194,7 @@ class UnitV4Collection(BaseCollection):
     def get_by_ids(self, *, ids: list[UnitV4Id]) -> list[UnitV4]:
         """Get many units by their IDs.
 
-        IDs are fetched in batches, so arbitrarily long lists are supported.
+        Any number of IDs can be supplied.
 
         !!! example
             ```python
@@ -215,7 +215,9 @@ class UnitV4Collection(BaseCollection):
         for start in range(0, len(ids), _SEARCH_PAGE_SIZE):
             batch = ids[start : start + _SEARCH_PAGE_SIZE]
             response = self.session.post(
-                f"{self.base_path}/search", json={"id": batch, "limit": _SEARCH_PAGE_SIZE}
+                f"{self.base_path}/search",
+                json={"id": batch, "limit": _SEARCH_PAGE_SIZE},
+                retry_safe=True,
             )
             units.extend(UnitV4(**item) for item in response.json().get("items") or [])
         return units
@@ -290,6 +292,7 @@ class UnitV4Collection(BaseCollection):
             mode=PaginationMode.OFFSET,
             path=f"{self.base_path}/search",
             method="POST",
+            retry_safe=True,
             json=payload,
             session=self.session,
             max_items=max_items,
@@ -364,6 +367,9 @@ class UnitV4Collection(BaseCollection):
         headers = {**_MERGE_PATCH_HEADERS, "If-Match": unit._etag}
         response = self.session.patch(f"{self.base_path}/{unit_id}", json=patch, headers=headers)
         updated = UnitV4(**response.json())
+        self._restore_untouched_unit_families(
+            existing=unit._snapshot, updated=updated, patch=patch
+        )
         updated._etag = response.headers.get("ETag")
         updated._snapshot = updated.model_copy(deep=True)
         return updated
@@ -458,6 +464,13 @@ class UnitV4Collection(BaseCollection):
         return payload
 
     @staticmethod
+    def _restore_untouched_unit_families(
+        *, existing: UnitV4, updated: UnitV4, patch: dict[str, Any]
+    ) -> None:
+        if "unitFamilies" not in patch and not updated.unit_families:
+            updated.unit_families = existing.unit_families
+
+    @staticmethod
     def _generate_merge_patch(*, existing: UnitV4, updated: UnitV4) -> dict[str, Any]:
         """Build the set of changed, patchable fields between two units.
 
@@ -476,12 +489,14 @@ class UnitV4Collection(BaseCollection):
                 continue
             new_value = getattr(updated, attr)
             if new_value != getattr(existing, attr):
+                if attr == "symbol":
+                    _validate_unit_symbol(new_value, operation="updated")
                 patch[attr] = new_value
 
         if "type" in updated.model_fields_set and updated.type != existing.type:
             raise ValueError("type cannot be changed or cleared after a unit is set up.")
 
-        for attr in ("ref_unit", "ref_unit_exp", "ref_unit_value"):
+        for attr in ("si_unit", "si_value", "ref_unit", "ref_unit_exp", "ref_unit_value"):
             if attr not in updated.model_fields_set:
                 continue
             if getattr(updated, attr) != getattr(existing, attr):

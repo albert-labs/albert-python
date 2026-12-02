@@ -1,6 +1,6 @@
 from enum import Enum
 
-from pydantic import Field, PrivateAttr
+from pydantic import AliasChoices, Field, PrivateAttr
 
 from albert.core.base import BaseAlbertModel
 from albert.core.shared.models.base import BaseResource
@@ -98,11 +98,24 @@ class UnitFamilyV4(BaseResource):
     _snapshot: "UnitFamilyV4 | None" = PrivateAttr(default=None)
 
 
+class UnitFamilyV4SearchUnit(BaseAlbertModel):
+    """A unit linked to a family in a search result."""
+
+    symbol: str
+    """The unit symbol."""
+
+    id: str | None = None
+    """The unit ID, when the symbol belongs to a catalog unit."""
+
+    name: str | None = None
+    """The unit name, when available."""
+
+
 class UnitFamilyV4SearchItem(BaseResource):
     """A unit family record from a search result.
 
     Search results carry ``units`` and ``same_si_basis_families`` in a lighter shape
-    than the full record, so they are not mapped here. Use
+    than the full record. Use
     [`get_by_id`][albert.collections.unit_families_v4.UnitFamilyV4Collection.get_by_id]
     for the fully populated family.
     """
@@ -127,6 +140,16 @@ class UnitFamilyV4SearchItem(BaseResource):
 
     origin: UnitFamilyV4Origin | None = None
     """Who manages the family definition."""
+
+    units: list[UnitFamilyV4SearchUnit] = Field(default_factory=list)
+    """Units linked to this family in the search result."""
+
+    same_si_basis_families: list[str] = Field(
+        default_factory=list,
+        alias="sameSiBasisFamilies",
+        validation_alias=AliasChoices("sameSiBasisFamilies", "sameSIBasisFamilies"),
+    )
+    """Names of other unit families sharing this SI basis."""
 
 
 class UnitFamilyV4Lookup(BaseAlbertModel):
