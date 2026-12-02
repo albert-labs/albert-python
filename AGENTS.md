@@ -218,7 +218,7 @@ Exception: when a backend caps page size below `DEFAULT_LIMIT` (1000), set `limi
      the marker.
 - Test docstrings should be crisp, start with "Test ...", and avoid implementation details.
 - **Assert what the docstring guarantees.** If a method documents ordering (`in the order requested`) or a limit, tests assert order (not just `len(...) == N`) and cross the documented boundary (e.g. chunk size + 1 ids). A documented guarantee without a matching assertion is an assumption.
-- **Numeric constants tied to backend caps** (chunk sizes, page-size caps) carry a code comment citing the OpenAPI spec or handler that defines the cap, and are defined once (module-level or shared) rather than inlined per collection.
+- **Numeric constants tied to platform caps** (chunk sizes, page-size caps) carry a code comment stating the limit as platform behavior (for example, `# The platform accepts at most 100 items per search page.`), citing the API spec when it documents the cap, and are defined once (module-level or shared) rather than inlined per collection.
 - Verify changes work, don't assume: always run `uv run pytest tests/unit`, and run the
   related integration files with `-n 4`.
 - Rationale for the unit vs integration split: `OPINIONS.md`.
@@ -344,6 +344,7 @@ class CasCollection(BaseCollection):
   - The ban also covers **request-mechanics phrasing**, the most common evasion: `in batches`, `batched calls`, `round trip(s)`, `re-fetched`, `its own request`, `avoids N requests`, `required by the endpoint`. Describe the caller outcome, not the wire mechanics.
     - Wrong: `Workflows are created in batches and re-fetched automatically.`
     - Right: `Created workflows are fully populated.`
+- **Comments describe platform behavior, never where it is implemented.** Code comments, test comments and `xfail` reasons say what the platform does ("the platform rejects an empty list"). They never name backend repos, source files, handlers, data stores or internal tracker URLs. A bare ticket ID is fine.
 - **Docstrings are the Ask Albert tool-search surface.** Include common user synonyms in the summary line so prompts match (e.g. `Star (pin) a project.`). When a behavior change invalidates a comparative claim in a sibling docstring (`Unlike X, ...`), update that docstring in the same PR; stale comparatives actively misdirect the agent.
 - **Keep agent-facing guidance compact.** Keep the guidance between the summary line and the first Numpy section header short, and lead with the rules a caller must not miss; long-form reference can follow in the same docstring. Keep field docstrings compact too.
 - Every collection class docstring must include a `Methods` section listing all public methods:
@@ -416,7 +417,7 @@ After merging `main` into a PR branch, re-run `ruff check` and `ruff format` bef
 
 - Prefer multiple focused commits over one large commit.
 - Use Conventional Commits: `feat(scope): summary`, `fix(scope): summary`, `chore(scope): summary`.
-- A change that adds a caller-visible capability (method, parameter, model, option) is `feat`, even when motivated by a bug. See `OPINIONS.md`.
+- A change that adds a caller-visible capability (method, parameter, model, option) is `feat`, even when motivated by a bug. Adding a missing field to an existing resource model is `fix`. See `OPINIONS.md`.
 - Version bumps and commit-type gotchas: `OPINIONS.md`.
 
 Example commit:

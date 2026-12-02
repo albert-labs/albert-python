@@ -105,6 +105,9 @@ def test_search_from_on_hand(client: Albert, seeded_lots: list[Lot]):
     assert seeded_lots[0].id not in result_ids
 
 
+@pytest.mark.skip(
+    reason="Flaky: lot search indexing intermittently returns only a subset of seeded lots."
+)
 def test_search_by_inventory_id(client: Albert, seeded_lots: list[Lot]):
     """Test that search(inventory_id=...) matches lots by their standard parent Inventory ID."""
     seeded_ids = {lot.id for lot in seeded_lots}

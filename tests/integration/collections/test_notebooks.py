@@ -1,9 +1,11 @@
 from collections.abc import Iterator
+from contextlib import suppress
 
 import pytest
 
 from albert import Albert
-from albert.exceptions import AlbertException
+from albert.exceptions import AlbertException, NotFoundError
+from albert.resources.custom_templates import CustomTemplate, NotebookData, TemplateCategory
 from albert.resources.notebooks import (
     HeaderBlock,
     HeaderContent,
@@ -142,6 +144,52 @@ def test_copy(client: Albert, seeded_notebook: Notebook, seeded_projects: Iterat
     assert len(blocks) == len(block_copies)
     for block, block_copy in zip(blocks, block_copies, strict=True):
         assert type(block) == type(block_copy)
+
+
+def test_create_and_restore_notebook_template(
+    client: Albert,
+    seeded_notebook: Notebook,
+    seeded_projects: Iterator[list[Project]],
+    seed_prefix: str,
+):
+    """Test creating a Notebook template and restoring it into another notebook."""
+    template: CustomTemplate | None = None
+    restore_target: Notebook | None = None
+    try:
+        template = client.custom_templates.create(
+            custom_template=CustomTemplate(
+                name=f"{seed_prefix}-notebook-template",
+                category=TemplateCategory.NOTEBOOK,
+                data=NotebookData(id=seeded_notebook.id),
+            )
+        )[0]
+        restore_target = client.notebooks.create(
+            notebook=Notebook(
+                name=f"{seed_prefix}-restore-target",
+                parent_id=seeded_projects[0].id,
+            )
+        )
+
+        restored = client.notebooks.copy(
+            notebook_copy_info=NotebookCopyInfo(
+                id=restore_target.id,
+                parent_id=restore_target.parent_id,
+                template_id=template.id,
+            ),
+            type=NotebookCopyType.RESTORE_TEMPLATE,
+        )
+
+        assert restored.id == restore_target.id
+        assert [type(block) for block in restored.blocks] == [
+            type(block) for block in seeded_notebook.blocks
+        ]
+    finally:
+        if template is not None:
+            with suppress(NotFoundError):
+                client.custom_templates.delete(id=template.id)
+        if restore_target is not None:
+            with suppress(NotFoundError):
+                client.notebooks.delete(id=restore_target.id)
 
 
 def test_create_block(client: Albert, seeded_notebook: Notebook):
