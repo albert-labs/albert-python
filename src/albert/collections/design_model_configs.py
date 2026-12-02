@@ -90,7 +90,7 @@ class DesignModelConfigCollection(BaseCollection):
     fork(id, parent_id=None) -> DesignModelConfig
         Fork a published design model config into a new editable draft.
     get_references(id, component) -> DesignModelConfigReferences
-        Get what references a component of a design model config.
+        Get what references (uses, names) a component, ingredient or tag.
     delete(id) -> None
         Delete a design model config by its ID.
     """
@@ -586,16 +586,47 @@ class DesignModelConfigCollection(BaseCollection):
     def get_references(
         self, *, id: DesignModelConfigId, component: str
     ) -> DesignModelConfigReferences:
-        """Get what references a component of a design model config.
+        """Get what references (uses, names) a component, ingredient or tag.
 
-        Powers safe removal: check whether anything still points at the component
-        before removing it with
-        [`apply`][albert.collections.design_model_configs.DesignModelConfigCollection.apply].
+        Use it for safe removal: before removing a component with
+        [`apply`][albert.collections.design_model_configs.DesignModelConfigCollection.apply],
+        check whether anything still points at it. It also answers "which outputs,
+        extra features and labels use this ingredient or tag?".
+
+        ``component`` takes one of two forms:
+
+        - **A component address**, ``<collection>/<key>``, where the collection is
+          ``outputs`` (keyed by target ID), ``extraFeatures`` (keyed by ``MDF...``) or
+          ``labels`` (keyed by ``local:...``). The key must exist in that collection.
+        - **A bare inventory or tag ID** (``INV...`` or ``TAG...``), with no
+          collection prefix. Use this to find the outputs whose feature mask names an
+          ingredient or tag, and the extra features and labels that name it.
+
+        Parameter keys are not accepted in either form. To find which outputs exclude
+        a parameter, read the output feature masks from
+        [`get_by_id`][albert.collections.design_model_configs.DesignModelConfigCollection.get_by_id].
+        ``ingredients/...`` and ``parameters/...`` are design space addresses, not
+        model config addresses.
+
+        Nothing references an output, so an ``outputs/...`` address always answers
+        with an empty list.
 
         !!! example
             ```python
             refs = client.design_model_configs.get_references(
-                id="DMC123", component="outputs/TAR046"
+                id="DMC123", component="extraFeatures/MDF001"
+            )
+            refs.references
+            # ['outputs/TAR046']
+
+            refs = client.design_model_configs.get_references(
+                id="DMC123", component="INV009"
+            )
+            refs.references
+            # ['labels/local:thickeners', 'outputs/TAR046']
+
+            refs = client.design_model_configs.get_references(
+                id="DMC123", component="labels/local:thickeners"
             )
             ```
 
@@ -604,12 +635,26 @@ class DesignModelConfigCollection(BaseCollection):
         id : DesignModelConfigId
             The design model config ID (format ``DMC...``).
         component : str
-            Component path, ``<collection>/<key>`` (e.g. ``"outputs/TAR046"``).
+            A component address (``"outputs/TAR046"``, ``"extraFeatures/MDF001"``,
+            ``"labels/local:thickeners"``) or a bare inventory or tag ID
+            (``"INV009"``, ``"TAG012"``).
 
         Returns
         -------
         DesignModelConfigReferences
-            The references to the component.
+            The sorted component addresses that reference the component, never
+            including the component itself. Empty when nothing references it,
+            including for an ingredient or tag the config does not name.
+
+        Raises
+        ------
+        BadRequestError
+            ``component`` is neither form: for example a parameter key, a
+            ``parameters/...`` or ``ingredients/...`` address, or an unknown
+            collection.
+        NotFoundError
+            The config does not exist, or the address names a key that is not in its
+            collection (for example ``labels/INV009``).
         """
         response = self.session.get(
             f"{self.base_path}/{id}/references", params={"component": component}

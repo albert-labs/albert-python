@@ -454,9 +454,10 @@ class DesignModelConfigReferences(BaseAlbertModel):
     model_config = ConfigDict(extra="allow")
 
     references: list[str] = Field(default_factory=list)
-    """Component paths (``<collection>/<key>``, for example ``outputs/TAR046``) that point
-    at the requested component, such as the outputs whose feature mask names it. Empty
-    when nothing does."""
+    """Sorted component addresses (``<collection>/<key>``, for example ``outputs/TAR046``
+    or ``extraFeatures/MDF001``) that reference the given component, ingredient or
+    tag, such as the outputs whose feature mask names it. Never includes the given
+    component itself. Empty when nothing references it."""
 
 
 class DesignModelConfigApplyResponse(BaseAlbertModel):
