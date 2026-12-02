@@ -56,3 +56,58 @@ def test_metadata_patch_batches_multiple_full_batches_keep_order(offline_session
         operations[_MAX_PATCH_OPERATIONS : 2 * _MAX_PATCH_OPERATIONS],
         operations[2 * _MAX_PATCH_OPERATIONS :],
     ]
+
+
+def _dump_create(**kwargs):
+    from albert.resources.substance_v4 import (
+        SubstanceV4Attribute,
+        SubstanceV4Create,
+        SubstanceV4Identifier,
+    )
+
+    substance = SubstanceV4Create(
+        identifiers=[SubstanceV4Identifier(attributeName="ts", value="trade-secret")],
+        attributes=[
+            SubstanceV4Attribute(
+                attributeName="name",
+                region="global",
+                data=[{"name": "Example", "language_code": "EN"}],
+                **(
+                    {"classification_type": kwargs.pop("classification_type")}
+                    if "classification_type" in kwargs
+                    else {}
+                ),
+            ),
+        ],
+        **kwargs,
+    )
+    return substance.model_dump(by_alias=True, mode="json", exclude_none=True)
+
+
+def test_create_serializes_skip_identifiers() -> None:
+    """Test that skip_identifiers is serialized as skipIdentifiers for linking."""
+    payload = _dump_create(substance_id="SUB123", skip_identifiers=True)
+
+    assert payload["substanceId"] == "SUB123"
+    assert payload["skipIdentifiers"] is True
+
+
+def test_create_omits_unset_skip_identifiers() -> None:
+    """Test that an unset skip_identifiers is not sent."""
+    payload = _dump_create()
+
+    assert "skipIdentifiers" not in payload
+
+
+def test_attribute_serializes_classification_type() -> None:
+    """Test that classification_type is serialized as classificationType for hazard attributes."""
+    payload = _dump_create(classification_type="Self Classified")
+
+    assert payload["attributes"][0]["classificationType"] == "Self Classified"
+
+
+def test_attribute_omits_unset_classification_type() -> None:
+    """Test that an unset classification_type is not sent."""
+    payload = _dump_create()
+
+    assert "classificationType" not in payload["attributes"][0]
