@@ -87,14 +87,13 @@ from albert import Albert
 client = Albert(proxies={"https": "http://proxy.company.com:8080"})
 ```
 
-If your network uses a PAC (Proxy Auto-Configuration) file to decide routing per destination, install the optional `pac` extra (see [Installation](installation.md#optional-extras)) and pass `pac_url`:
+If routing depends on the destination (for example on networks that use a PAC file), pass a `proxy_resolver` callable that returns the proxy URL for each destination, or `None` for a direct connection:
 
 ```python
-client = Albert(pac_url="auto")  # discover from system settings or network auto-discovery
-client = Albert(pac_url="https://proxy.company.com/proxy.pac")  # or an explicit PAC file
+client = Albert(proxy_resolver=my_resolver)
 ```
 
-Proxy configuration applies to everything the SDK does, including file uploads. See [Session](core/session.md) for the full reference.
+Proxy configuration applies to everything the SDK does, including file uploads. See [Session](core/session.md#per-call-proxy-resolution) for the full reference, including a PAC example.
 
 ---
 

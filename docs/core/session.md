@@ -2,7 +2,7 @@
 
 Every `Albert` client communicates through an `AlbertSession`, which owns the transport behavior for everything the SDK does: authentication, retries, timeouts, and proxy routing. This includes file uploads to pre-signed storage URLs, so transport configuration applies uniformly.
 
-Most users never construct a session directly; the `Albert` client builds one and forwards `retries`, `timeout`, `headers`, `proxies`, and `pac_url` to it. The `Albert.from_token`, `Albert.from_sso`, and `Albert.from_client_credentials` helpers accept the same options, and apply them to the sign-in and token refresh calls as well. Construct an `AlbertSession` yourself only when you need full control, then pass it to `Albert(session=...)`.
+Most users never construct a session directly; the `Albert` client builds one and forwards `retries`, `timeout`, `headers`, `proxies`, and `proxy_resolver` to it. The `Albert.from_token`, `Albert.from_sso`, and `Albert.from_client_credentials` helpers accept the same options, and apply them to the sign-in and token refresh calls as well. Construct an `AlbertSession` yourself only when you need full control, then pass it to `Albert(session=...)`.
 
 ::: albert.core.session.AlbertSession
     options:
@@ -24,24 +24,47 @@ client = Albert(proxies={"https": "http://proxy.company.com:8080"})
 
 Environment variables such as `HTTPS_PROXY` are also honored by default, so explicit `proxies` are only needed when the environment is not already configured.
 
-### PAC (Proxy Auto-Configuration)
+### Per-call proxy resolution
 
-Some enterprise networks decide routing per destination with a PAC file instead of a single static proxy. PAC support requires the optional `pac` extra (see [Installation](../installation.md#optional-extras)):
+If routing depends on the destination, pass a `proxy_resolver`: a callable that receives the full destination URL for each call and returns the proxy URL to use for that call, or `None` for a direct connection. A direct connection bypasses any proxy inherited from the environment and any static `proxies`.
 
-```python
-from albert import Albert
+When both are provided, the resolver's per-call decision takes precedence over static `proxies`.
 
-# Discover the PAC configuration from the operating system proxy settings
-# or network auto-discovery (WPAD):
-client = Albert(pac_url="auto")
+### Example: PAC files with PyPAC
 
-# Or point at a specific PAC file:
-client = Albert(pac_url="https://proxy.company.com/proxy.pac")
+Some enterprise networks decide routing per destination with a PAC (Proxy Auto-Configuration) file. The SDK does not evaluate PAC files itself, but a short adapter bridges the [pypac](https://pypac.readthedocs.io/) library to `proxy_resolver`:
+
+```bash
+pip install pypac
 ```
 
-With `pac_url` set, the PAC file's `FindProxyForURL` rules decide the proxy for each call, including a `DIRECT` decision that bypasses any proxy inherited from the environment. A `pac_url` that cannot be found or parsed raises an error at client construction.
+```python
+from pypac import get_pac
+from pypac.resolver import ProxyResolver as PACProxyResolver
 
-When both are provided, the PAC file's per-call decision takes precedence over static `proxies`.
+from albert import Albert
+
+
+class PyPACResolver:
+    """Decide the proxy for each call from a PAC file."""
+
+    def __init__(self, url: str):
+        pac = get_pac(url=url)
+        if pac is None:
+            raise ValueError(f"No PAC configuration found at {url!r}.")
+        self._resolver = PACProxyResolver(pac)
+
+    def __call__(self, url: str) -> str | None:
+        proxies = self._resolver.get_proxy_for_requests(url)
+        return proxies.get("https") or proxies.get("http") or None
+
+
+client = Albert(proxy_resolver=PyPACResolver("https://proxy.company.com/proxy.pac"))
+```
+
+To discover the PAC configuration from the operating system proxy settings or network auto-discovery (WPAD) instead of an explicit URL, call `get_pac()` with no `url`.
+
+Treat this recipe as a starting point: adapt it to your network's needs (PAC authentication, refresh policy, failure handling) and keep it with your application code.
 
 !!! note
     Proxy configuration currently applies to the synchronous `Albert` client. The `AsyncAlbert` client does not support it yet.
