@@ -109,8 +109,8 @@ class _BlockCombinationsPaginator(AlbertPaginator):
     """KEY-mode paginator for GET /tasks/{id}/blocks/{blockId}/combinations.
 
     The envelope lists items under ``combinations``, not ``Items``. ``lastKey`` is
-    omitted when exhausted; a page may under-return because of DynamoDB's 1MB cap,
-    so completion is inferred from ``lastKey``, not page size.
+    omitted when exhausted; a page may under-return because the platform caps each
+    page by size, so completion is inferred from ``lastKey``, not page size.
     """
 
     def _response_items(self, data: dict[str, Any]) -> list:

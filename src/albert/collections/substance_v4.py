@@ -131,9 +131,9 @@ class SubstanceV4Collection(BaseCollection):
     # Substance v4 list-type metadata is a special case. The v4 metadata PATCH
     # endpoint expects {"id", "value"} objects and merges/removes list items by
     # `id`, unlike services that accept bare list IDs: a bare string is stored
-    # literally on add (corrupting the list field) and 400s on delete (the
-    # handler maps over oldValue). Values are therefore always sent as lists of
-    # {"id", "value"} objects, hydrating an omitted value via lists.get_by_id.
+    # literally on add (corrupting the list field) and is rejected with a 400 on
+    # delete. Values are therefore always sent as lists of {"id", "value"}
+    # objects, hydrating an omitted value via lists.get_by_id.
 
     def _list_metadata_value_payload(self, link: EntityLink) -> dict[str, str]:
         """Build a list metadata {"id", "value"} payload, hydrating value when omitted."""

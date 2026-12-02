@@ -10,7 +10,7 @@ from albert.core.session import AlbertSession
 from albert.core.shared.enums import PaginationMode
 from albert.resources.personalization import Personalization, PersonalizationCategory
 
-# The list handler parses `limit` with no fallback, so the SDK always sends a page size.
+# The platform requires an explicit page size on list calls, so the SDK always sends one.
 _PERSONALIZATION_PAGE_LIMIT = 200
 
 
