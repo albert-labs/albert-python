@@ -39,6 +39,16 @@ def _inventory_cells(column: Column) -> list[Cell]:
     ]
 
 
+def _apps_values(sheet: Sheet, column_id: str) -> dict[CellType, str]:
+    """Read a column's Apps cells fresh from the server, keyed by row type."""
+    sheet.grid = None
+    return {
+        cell.row_type: cell.value
+        for cell in sheet.get_column(column_id=column_id).cells
+        if isinstance(cell, Cell) and cell.design_id == sheet.app_design.id
+    }
+
+
 def test_get_test_sheet(seeded_sheet: Sheet):
     assert isinstance(seeded_sheet, Sheet)
     seeded_sheet.rename(new_name="test renamed")
@@ -361,6 +371,85 @@ def test_add_formulations_clear_rebuilds_existing_columns(
         if cell.value not in (None, "")
     }
     assert amounts == {kept.id: 25.0}
+
+
+def test_clear_rebuild_keeps_apps_values(
+    seed_prefix: str,
+    seeded_sheet: Sheet,
+    seeded_inventory: list[InventoryItem],
+):
+    """Test that rebuilding a column with clear=True leaves its Apps values untouched."""
+    name = f"{seed_prefix} - rebuild keeps apps"
+    kept = seeded_inventory[0]
+    dropped = seeded_inventory[1]
+
+    column = seeded_sheet.add_formulations(
+        formulations=[
+            FormulationSpec(
+                name=name,
+                components=[
+                    Component(inventory_item=kept, amount=10.0),
+                    Component(inventory_item=dropped, amount=30.0),
+                ],
+            )
+        ]
+    )[0]
+
+    apps_cells = {
+        cell.row_type: cell
+        for cell in seeded_sheet.get_column(column_id=column.column_id).cells
+        if isinstance(cell, Cell) and cell.design_id == seeded_sheet.app_design.id
+    }
+    _, failed = seeded_sheet.update_cells(
+        cells=[
+            apps_cells[CellType.PRICE].model_copy(update={"value": "12.5"}),
+            apps_cells[CellType.BAT].model_copy(update={"value": f"{seed_prefix} batch B-001"}),
+        ]
+    )
+    assert not failed
+
+    # Start from populated Apps cells, so the checks below cannot pass without a rebuild.
+    tracked = (CellType.PRICE, CellType.BAT, CellType.PDC)
+    start = _apps_values(seeded_sheet, column.column_id)
+    expected = {key: start[key] for key in tracked}
+    assert expected[CellType.PRICE] == "12.5"
+    assert expected[CellType.BAT] == f"{seed_prefix} batch B-001"
+    assert expected[CellType.PDC], "Expected a new formulation column to start with a Predecessor"
+
+    def _amounts() -> dict[str, float]:
+        seeded_sheet.grid = None
+        rebuilt = seeded_sheet.get_column(column_id=column.column_id)
+        row_id_to_inv_id = {
+            row.row_id: row.inventory_id for row in seeded_sheet.product_design.rows
+        }
+        return {
+            row_id_to_inv_id[cell.row_id]: float(cell.value)
+            for cell in _inventory_cells(rebuilt)
+            if cell.value not in (None, "")
+        }
+
+    # Bulk rebuild.
+    rebuilt = seeded_sheet.add_formulations(
+        formulations=[
+            FormulationSpec(name=name, components=[Component(inventory_item=kept, amount=25.0)])
+        ],
+        clear=True,
+    )[0]
+    assert rebuilt.column_id == column.column_id
+    assert _amounts() == {kept.id: 25.0}
+    after = _apps_values(seeded_sheet, column.column_id)
+    assert {key: after[key] for key in tracked} == expected
+
+    # Single rebuild.
+    rebuilt = seeded_sheet.add_formulation(
+        formulation_name=name,
+        components=[Component(inventory_item=kept, amount=20.0)],
+        clear=True,
+    )
+    assert rebuilt.column_id == column.column_id
+    assert _amounts() == {kept.id: 20.0}
+    after = _apps_values(seeded_sheet, column.column_id)
+    assert {key: after[key] for key in tracked} == expected
 
 
 # Because you cannot delete Formulation Columns, We will need to mock this test.
