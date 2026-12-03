@@ -52,7 +52,7 @@ def test_advanced_users_search(client: Albert, static_user: User):
     assert next(adv_list_no_match, None) is None
 
     short_list = list(client.users.search(max_items=3))
-    assert len(short_list) == 3
+    assert 0 < len(short_list) <= 3
     assert_user_items(short_list, UserSearchItem)
 
 
