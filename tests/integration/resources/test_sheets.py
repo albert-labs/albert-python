@@ -56,6 +56,7 @@ def _cleanup_process_group(client: Albert, sheet: Sheet, row_id: str):
         client.session.delete(
             f"/api/v3/designs/{sheet.process_design.id}/rows", json=[{"rowId": row_id}]
         )
+    sheet.grid = None
 
 
 @pytest.fixture
@@ -584,6 +585,22 @@ def test_delete_process_parameter_group(
         assert remaining == before
     finally:
         _cleanup_process_group(client, seeded_sheet, group.row_id)
+
+
+def test_cleanup_process_group_clears_cached_rows(
+    client: Albert, seeded_sheet: Sheet, private_parameter_group: ParameterGroup
+):
+    """Test that direct group cleanup refreshes cached Process Design rows."""
+    if seeded_sheet.process_design is None:
+        pytest.skip("Seeded sheet has no Process Design section")
+    design = seeded_sheet.process_design
+    group = seeded_sheet.add_parameter_group_row(parameter_group_id=private_parameter_group.id)
+    try:
+        assert group.row_id in {row.row_id for row in design.rows}
+    finally:
+        _cleanup_process_group(client, seeded_sheet, group.row_id)
+
+    assert group.row_id not in {row.row_id for row in design.rows}
 
 
 def test_replace_inventory_on_row(seeded_sheet: Sheet, seeded_inventory: list[InventoryItem]):
