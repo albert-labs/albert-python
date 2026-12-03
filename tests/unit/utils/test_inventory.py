@@ -774,7 +774,7 @@ def test_build_bulk_create_item_payload_drops_formula_and_server_fields():
 
 
 def test_build_bulk_create_item_payload_slims_cas_entries():
-    """Test that CAS entries carry only id, min, and max."""
+    """Test that CAS entries use the supported slim shape."""
     item = InventoryItem(
         name="Hydrochloric Acid",
         category=InventoryCategory.RAW_MATERIALS,
@@ -786,13 +786,24 @@ def test_build_bulk_create_item_payload_slims_cas_entries():
                 max=0.6,
                 target=0.45,
                 cas_category="trade_secret",
-                classification_type="Harmonised C&L",
+                type="component",
+                classification_type="REACH",
                 substance_id="SUB1",
-            )
+            ),
+            CasAmount(id="CAS2", min=0.1, max=0.2),
         ],
     )
 
-    assert _build_bulk_create_item_payload(item)["Cas"] == [{"id": "CAS1", "min": 0.3, "max": 0.6}]
+    assert _build_bulk_create_item_payload(item)["Cas"] == [
+        {
+            "id": "CAS1",
+            "min": 0.3,
+            "max": 0.6,
+            "type": "component",
+            "classificationType": "REACH",
+        },
+        {"id": "CAS2", "min": 0.1, "max": 0.2},
+    ]
 
 
 def test_build_bulk_create_item_payload_omits_empty_child_lists():

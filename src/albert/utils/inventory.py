@@ -220,14 +220,23 @@ def _build_bulk_create_item_payload(item: InventoryItem) -> dict[str, Any]:
 
     Company and tags must already be resolved (carry ids); the bulk route looks
     them up by id only. CAS entries are slimmed to the keys bulk create reads
-    (``id``, ``min``, ``max``), and minimums are sent under the ``Minimum`` key.
+    (``id``, ``min``, ``max``, ``type``, ``classificationType``), and minimums
+    are sent under the ``Minimum`` key.
     """
     dump = item.model_dump(by_alias=True, exclude_none=True, mode="json")
     payload: dict[str, Any] = {key: dump[key] for key in _BULK_CREATE_SCALAR_KEYS if key in dump}
     if dump.get("Tags"):
         payload["Tags"] = dump["Tags"]
     if item.cas:
-        payload["Cas"] = [{"id": cas.id, "min": cas.min, "max": cas.max} for cas in item.cas]
+        cas_payloads = []
+        for cas in item.cas:
+            cas_payload: dict[str, Any] = {"id": cas.id, "min": cas.min, "max": cas.max}
+            if cas.type is not None:
+                cas_payload["type"] = cas.type
+            if cas.classification_type is not None:
+                cas_payload["classificationType"] = cas.classification_type
+            cas_payloads.append(cas_payload)
+        payload["Cas"] = cas_payloads
     if item.minimum:
         payload["Minimum"] = [
             {"id": minimum.id, "minimum": minimum.minimum} for minimum in item.minimum
