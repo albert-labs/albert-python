@@ -96,7 +96,7 @@ def test_calculate_mixtures_averages_over_composition(client: Albert) -> None:
     )
     assert [r.id for r in results] == ["blend", None]
     blend, pure = results
-    assert blend.basis.value == "mole"
+    assert blend.basis.value == "mass"
     assert len(blend.fractions) == 2
     assert sum(blend.fractions) == pytest.approx(1.0)
     assert pure.fractions == [1.0]

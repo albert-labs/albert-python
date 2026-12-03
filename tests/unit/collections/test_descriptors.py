@@ -44,7 +44,7 @@ def test_calculate_payload_keeps_an_explicit_empty_selection() -> None:
 def test_mixtures_payload_serializes_composition_and_basis() -> None:
     """Each mixture sends its id and composition, and the basis is always sent."""
     payload = _mixtures_payload(
-        mixtures=[_mixture()], names=None, families=None, basis=MixtureBasis.MOLE
+        mixtures=[_mixture()], names=None, families=None, basis=MixtureBasis.MASS
     )
     assert payload == {
         "mixtures": [
@@ -56,7 +56,7 @@ def test_mixtures_payload_serializes_composition_and_basis() -> None:
                 ],
             }
         ],
-        "basis": "mole",
+        "basis": "mass",
     }
 
 

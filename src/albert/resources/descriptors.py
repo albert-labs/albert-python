@@ -157,13 +157,14 @@ class CalculateDescriptorsResponse(BaseAlbertModel):
 class MixtureBasis(str, Enum):
     """How a mixture's constituent weights are turned into averaging fractions.
 
-    ``MOLE`` (the default) averages by number fraction: what fraction of molecules is
-    each constituent. It needs each constituent's molecular weight, which the service
-    calculates from the SMILES. ``MASS`` averages by weight fraction.
+    ``MASS`` (the default) averages by weight fraction, matching how formulation
+    features are conventionally mixed. ``MOLE`` averages by number fraction: what
+    fraction of molecules is each constituent. It needs each constituent's molecular
+    weight, which the service calculates from the SMILES.
     """
 
-    MOLE = "mole"
     MASS = "mass"
+    MOLE = "mole"
 
 
 class MixtureComponent(BaseAlbertModel):

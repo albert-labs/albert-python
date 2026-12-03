@@ -120,7 +120,7 @@ class DescriptorCollection(BaseCollection):
         List catalog entries. ``all=False`` returns only the default descriptors.
     calculate(smiles, names=None, families=None) -> list[MoleculeDescriptors]
         Calculate descriptors for each SMILES.
-    calculate_mixtures(mixtures, names=None, families=None, basis=MixtureBasis.MOLE) -> list[MixtureDescriptors]
+    calculate_mixtures(mixtures, names=None, families=None, basis=MixtureBasis.MASS) -> list[MixtureDescriptors]
         Calculate composition-averaged descriptors for each mixture.
     """
 
@@ -235,7 +235,7 @@ class DescriptorCollection(BaseCollection):
         mixtures: list[MixtureInput],
         names: list[str] | None = None,
         families: list[DescriptorFamily] | None = None,
-        basis: MixtureBasis = MixtureBasis.MOLE,
+        basis: MixtureBasis = MixtureBasis.MASS,
     ) -> list[MixtureDescriptors]:
         """Calculate composition-averaged descriptors for each mixture.
 
@@ -243,9 +243,10 @@ class DescriptorCollection(BaseCollection):
         constituents, weighted by the constituent amounts, so a raw material with
         several CAS constituents gets one value per descriptor.
 
-        The default ``MOLE`` basis averages by number fraction (what fraction of
-        molecules is each constituent) and gives the number-average molecular weight.
-        The ``MASS`` basis averages by weight fraction. Each result echoes the
+        The default ``MASS`` basis averages by weight fraction, matching how
+        formulation features are conventionally mixed. The ``MOLE`` basis averages
+        by number fraction (what fraction of molecules is each constituent) and
+        gives the number-average molecular weight. Each result echoes the
         fractions used, in the order the constituents were submitted.
 
         Fingerprints and other descriptors with many values per molecule cannot be
@@ -287,7 +288,7 @@ class DescriptorCollection(BaseCollection):
             Feature families to include, combined with ``names``. When neither is
             given, the service calculates its default descriptors.
         basis : MixtureBasis, optional
-            ``MixtureBasis.MOLE`` (the default) or ``MixtureBasis.MASS``.
+            ``MixtureBasis.MASS`` (the default) or ``MixtureBasis.MOLE``.
 
         Returns
         -------
