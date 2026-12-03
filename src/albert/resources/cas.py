@@ -59,6 +59,8 @@ class Cas(BaseResource):
     inchi_key: str | None = Field(None, alias="inchiKey", description="InChIKey of the CAS.")
     iupac_name: str | None = Field(None, alias="iUpacName", description="IUPAC name of the CAS.")
     id: str | None = Field(None, alias="albertId", description="The AlbertID of the CAS.")
+    substance_id: str | None = Field(None, alias="substanceId", exclude=True, frozen=True)
+    """ID of the substance linked to this CAS entry. Set by the platform when the CAS is associated with a substance, otherwise None. Read-only."""
     hazards: list[Hazard] | None = Field(None, description="Hazards associated with the CAS.")
     wgk: str | None = Field(None, description="German Water Hazard Class (WGK) number.")
     ec_number: str | None = Field(

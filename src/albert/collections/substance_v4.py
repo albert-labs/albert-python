@@ -22,6 +22,9 @@ from albert.resources.substance_v4 import (
 
 _SEARCH_PAGE_SIZE = 20  # maximum page size accepted by the v4 search endpoint
 
+# The platform accepts at most 9 patch operations per substance metadata write.
+_MAX_PATCH_OPERATIONS = 9
+
 
 class SubstanceV4SearchPaginator(AlbertPaginator):
     """Paginator for substance v4 search using self-managed integer offset pagination."""
@@ -143,6 +146,14 @@ class SubstanceV4Collection(BaseCollection):
     def _metadata_list_patch_value(self, links: list[EntityLink], *, as_list: bool = False) -> Any:
         """Serialize list metadata for PATCH as a list of {"id", "value"} objects."""
         return [self._list_metadata_value_payload(link) for link in links]
+
+    @staticmethod
+    def _metadata_patch_batches(operations: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+        """Split patch operations into batches of at most ``_MAX_PATCH_OPERATIONS``."""
+        return [
+            operations[start : start + _MAX_PATCH_OPERATIONS]
+            for start in range(0, len(operations), _MAX_PATCH_OPERATIONS)
+        ]
 
     @validate_call
     def get_by_ids(
@@ -530,4 +541,6 @@ class SubstanceV4Collection(BaseCollection):
         if not operations:
             return
 
-        self.session.patch(f"{self.base_path}/metadata/{sub_id}", json={"data": operations})
+        url = f"{self.base_path}/metadata/{sub_id}"
+        for batch in self._metadata_patch_batches(operations):
+            self.session.patch(url, json={"data": batch})
