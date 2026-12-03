@@ -847,6 +847,14 @@ def test_unit_v4_accepts_non_convertible_and_search_shapes():
     assert unit.updated is None
 
 
+def test_unit_v4_accepts_non_convertible_case_variant():
+    """Test that the platform's non-convertible case variant parses and serializes."""
+    unit = UnitV4.model_validate({"name": "Batch", "type": "Non-convertible"})
+
+    assert unit.type is UnitV4Type.NON_CONVERTIBLE
+    assert unit.model_dump(by_alias=True, mode="json")["type"] == "Non-Convertible"
+
+
 def test_unit_v4_create_payload_sends_family_ids_only():
     """The create body carries family IDs and no read-only fields."""
     unit = UnitV4(

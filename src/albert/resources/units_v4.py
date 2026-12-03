@@ -29,6 +29,12 @@ class UnitV4Type(str, Enum):
     CONVERTIBLE = "Convertible"
     NON_CONVERTIBLE = "Non-Convertible"
 
+    @classmethod
+    def _missing_(cls, value: object) -> "UnitV4Type | None":
+        if value == "Non-convertible":
+            return cls.NON_CONVERTIBLE
+        return None
+
 
 class UnitV4Origin(str, Enum):
     """Who manages a unit definition.
