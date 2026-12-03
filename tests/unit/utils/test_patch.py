@@ -597,6 +597,15 @@ def test_data_column_curve_data_patches_reordered_only_is_no_op():
     assert data_column_curve_data_patches(initial, updated) is None
 
 
+def test_data_column_curve_data_patches_unset_is_no_op():
+    """Test that leaving curve links unset preserves the existing links."""
+    link = CurveDataEntityLink(id="A", axis="X")
+
+    patch = data_column_curve_data_patches(_dc(curve_data=[link]), _dc())
+
+    assert patch is None
+
+
 def test_data_column_curve_data_patches_add_and_delete():
     """Test that curve data set from/to None emits ADD/DELETE with the full link list."""
     link = CurveDataEntityLink(id="A", axis="X")
@@ -665,6 +674,15 @@ def test_parameter_required_patch_unchanged_is_no_op():
 def test_parameter_validation_patch_both_empty_is_no_op():
     """Test that two default (empty) validation lists emit no patch."""
     assert parameter_validation_patch(_pv(), _pv()) is None
+
+
+def test_parameter_validation_patch_unset_is_no_op():
+    """Test that leaving validation unset preserves the existing validation."""
+    validation = [ValueValidation(datatype=DataType.NUMBER, min="0")]
+
+    patch = parameter_validation_patch(_pv(validation=validation), _pv())
+
+    assert patch is None
 
 
 def test_parameter_validation_patch_same_datatype_unchanged_is_no_op():
@@ -1530,6 +1548,40 @@ def test_generate_parameter_group_patches_appends_parameter_and_tag_ops():
     assert "name" in attrs  # the seeded patch is preserved
     assert "value" in attrs  # from the parameter diff
     assert "tagId" in attrs  # tags use "tagId" for parameter groups, not "tag"
+
+
+def test_generate_parameter_group_patches_parameters_left_unset_is_not_touched():
+    """Test that leaving parameters unset does not delete or modify existing rows."""
+    existing = _parameter_group(parameters=[_pv(id="PRM1", sequence="1", value="a")])
+    updated = _parameter_group(name="Renamed")
+
+    general_patches, new_params, enum_patches = generate_parameter_group_patches(
+        initial_patches=PatchPayload(data=[]),
+        updated_parameter_group=updated,
+        existing_parameter_group=existing,
+    )
+
+    assert general_patches.data == []
+    assert new_params == []
+    assert enum_patches == {}
+
+
+def test_generate_parameter_group_patches_parameters_explicit_empty_clears_all():
+    """Test that explicitly clearing parameters deletes every existing row."""
+    existing = _parameter_group(parameters=[_pv(id="PRM1", sequence="1", value="a")])
+    updated = _parameter_group(parameters=[])
+
+    general_patches, new_params, enum_patches = generate_parameter_group_patches(
+        initial_patches=PatchPayload(data=[]),
+        updated_parameter_group=updated,
+        existing_parameter_group=existing,
+    )
+
+    assert general_patches.data == [
+        PGPatchDatum(operation="delete", attribute="parameters", oldValue=["1"])
+    ]
+    assert new_params == []
+    assert enum_patches == {}
 
 
 def test_generate_parameter_group_patches_tags_left_unset_is_not_touched():

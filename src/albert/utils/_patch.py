@@ -470,6 +470,8 @@ def data_column_curve_data_patches(
     initial_data_column: DataColumnValue, updated_data_column: DataColumnValue
 ) -> DTPatchDatum | None:
     """Generate curveData patches for a data column."""
+    if "curve_data" not in updated_data_column.model_fields_set:
+        return None
     initial_links = _normalize_curve_links(initial_data_column.curve_data)
     updated_links = _normalize_curve_links(updated_data_column.curve_data)
 
@@ -531,6 +533,8 @@ def parameter_validation_patch(
     initial_parameter: ParameterValue, updated_parameter: ParameterValue
 ) -> PGPatchDatum | None:
     """Generate validation patches for a parameter."""
+    if "validation" not in updated_parameter.model_fields_set:
+        return None
 
     # We need to clear enum values without modifying anything in memory
     # if initial_parameter.validation == updated_parameter.validation:
@@ -1178,9 +1182,14 @@ def generate_parameter_group_patches(
 ):
     # convert to PGPatchPayload to be able to add PGPatchDatum
     general_patches = PGPatchPayload(data=initial_patches.data)
+    updated_parameters = (
+        updated_parameter_group.parameters
+        if "parameters" in updated_parameter_group.model_fields_set
+        else existing_parameter_group.parameters
+    )
     parameter_patches, new_parameters, parameter_enum_patches = generate_parameter_patches(
         initial_parameters=existing_parameter_group.parameters,
-        updated_parameters=updated_parameter_group.parameters,
+        updated_parameters=updated_parameters,
         parameter_attribute_name="parameters",
     )
     tag_patches = (
