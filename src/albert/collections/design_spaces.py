@@ -23,6 +23,7 @@ from albert.resources.design_spaces import (
     DesignSpaceValidationRequest,
     DesignSpaceValidationResponse,
 )
+from albert.utils.design_references import references_params
 
 
 class DesignSpaceCollection(BaseCollection):
@@ -86,7 +87,7 @@ class DesignSpaceCollection(BaseCollection):
         Publish a draft design space, freezing it for use by design runs.
     fork(id, parent_id=None) -> DesignSpace
         Fork a published design space into a new editable draft.
-    get_references(id, component) -> DesignSpaceReferences
+    get_references(id, key, component) -> DesignSpaceReferences
         Get what references a component of a design space.
     get_descriptions(id) -> DesignSpaceDescriptions
         Get the plain-language constraint descriptions and the display names of a design space.
@@ -542,39 +543,59 @@ class DesignSpaceCollection(BaseCollection):
         return DesignSpace(**response.json())
 
     @validate_call
-    def get_references(self, *, id: DesignSpaceId, component: str) -> DesignSpaceReferences:
-        """Get what references a component of a design space.
+    def get_references(
+        self,
+        *,
+        id: DesignSpaceId,
+        key: str | None = None,
+        component: str | None = None,
+    ) -> DesignSpaceReferences:
+        """Get what references an ID in a design space (what uses it).
 
-        Powers safe removal: check whether anything still points at the component
-        before removing it with
-        [`apply`][albert.collections.design_spaces.DesignSpaceCollection.apply]. Labels
-        and constraints can point at ingredients and labels; nothing points at a
-        constraint, so a constraint's references are always empty. If you already hold
-        the current design space, read its ``component_index`` instead; this method is
-        for when you have only the ID or your copy may be out of date.
+        Powers safe removal: check whether anything still uses the ID before removing it
+        with [`apply`][albert.collections.design_spaces.DesignSpaceCollection.apply].
+        Check ``present`` before treating an empty ``references`` as unused: it is False
+        for a typo or an ID that is not in the design space. ``defined_at`` says where the
+        ID itself lives. If you already hold the current design space, read its
+        ``component_index`` instead; this method is for when you have only the ID or your
+        copy may be out of date.
 
         !!! example
             ```python
-            refs = client.design_spaces.get_references(
-                id="DSP123", component="ingredients/INV004"
-            )
+            refs = client.design_spaces.get_references(id="DSP123", key="INV004")
+            refs.present, refs.defined_at, refs.references
+            ```
+
+        !!! example
+            ```python
+            refs = client.design_spaces.get_references(id="DSP123", key="TAG001")
+            ```
+
+        !!! example
+            ```python
+            refs = client.design_spaces.get_references(id="DSP123", key="DAT01#PRM07#UNI12")
             ```
 
         Parameters
         ----------
         id : DesignSpaceId
             The design space ID (format ``DSP...``).
-        component : str
-            Component path, ``<collection>/<key>`` (e.g. ``"ingredients/INV004"``).
+        key : str, optional
+            Any ID in the design space: an ingredient (``INV...``), a tag (``TAG...``),
+            a parameter key (``DAT01#PRM07#UNI12``), a local label (``local:...``) or a
+            constraint key (``CON...``). Non-empty, without ``/``. Pass exactly one of
+            ``key`` and ``component``.
+        component : str, optional
+            Deprecated, use ``key``. Component path, ``<collection>/<key>``. A key that
+            is not in that collection is reported as not found.
 
         Returns
         -------
         DesignSpaceReferences
-            The references to the component.
+            The key, whether it is present, where it is defined and what references it.
         """
-        response = self.session.get(
-            f"{self.base_path}/{id}/references", params={"component": component}
-        )
+        params = references_params(key=key, component=component)
+        response = self.session.get(f"{self.base_path}/{id}/references", params=params)
         return DesignSpaceReferences(**response.json())
 
     @validate_call
