@@ -16,7 +16,7 @@ from albert.resources.unit_families_v4 import (
     UnitFamilyV4Type,
 )
 
-_SEARCH_PAGE_SIZE = 100  # The platform accepts at most 100 unit families per search page.
+_SEARCH_PAGE_SIZE = 100  # Page size for family search and ID fetches; the platform sets no cap.
 _CREATE_FIELDS = {"name", "description", "type", "ref_unit", "unit_expression"}
 _MERGE_PATCH_HEADERS = {"Content-Type": "application/merge-patch+json"}
 
