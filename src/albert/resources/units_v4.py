@@ -41,7 +41,7 @@ class UnitV4Origin(str, Enum):
         A unit created by the tenant.
     CUSTOM_LEGACY : str
         A tenant unit carried over from the previous units API that has not yet been
-        set up with a type and SI mapping.
+        set up with a type and, for convertible units, an SI mapping.
     """
 
     ALBERT_MANAGED = "Albert Managed"
@@ -59,7 +59,7 @@ class UnitFamilyV4Ref(BaseAlbertModel):
         ```"""
 
     id: UnitFamilyV4Id = Field(validation_alias=AliasChoices("id", "familyId"))
-    """The unit family ID. Units endpoints return it as ``familyId``; both keys are accepted."""
+    """The unit family ID. Both ``id`` and ``familyId`` keys are accepted."""
 
     name: str | None = Field(default=None, validation_alias=AliasChoices("name", "familyName"))
     """The unit family name. Populated on records returned from Albert (as ``familyName``);
@@ -163,7 +163,8 @@ class UnitV4Lookup(BaseAlbertModel):
     """The result of checking whether a unit name or symbol is already in use."""
 
     exists: bool
-    """Whether a unit with the exact value exists."""
+    """Whether a matching unit exists. Symbol matching is case-sensitive; name matching
+    ignores case."""
 
     similar_matches: list[UnitV4Ref] = Field(default_factory=list, alias="similarMatches")
     """Units whose symbol or name matches the value, ignoring case."""

@@ -406,6 +406,12 @@ def test_ensure_v4_id_accepts_uuid_or_prefixed_id(
         ensure_func("TAG123")
 
 
+def test_unit_v4_id_rejects_unit_family_prefix():
+    """Test that a unit family ID is not normalized into a different unit ID."""
+    with pytest.raises(ValueError, match="invalid prefix"):
+        ensure_unit_v4_id("UNF123")
+
+
 def test_v4_family_prefix_preserves_existing_id_normalization():
     """Test that v4 family support does not change existing ID normalization."""
     assert ensure_unit_id("UNF123") == "UNF123"

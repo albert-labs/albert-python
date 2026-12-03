@@ -138,7 +138,7 @@ class UnitFamilyV4Collection(BaseCollection):
         Parameters
         ----------
         id : UnitFamilyV4Id
-            The unit family ID: a UUID (Albert-managed) or a ``UNF...`` ID (tenant-created).
+            The unit family ID: a UUID or a ``UNF...`` ID.
 
         Returns
         -------
@@ -233,7 +233,7 @@ class UnitFamilyV4Collection(BaseCollection):
         dimension : list[str], optional
             Restrict results to the given physical dimensions (for example ``"Mass"``).
         created_by : list[str], optional
-            Restrict results to families created by the given user IDs.
+            Restrict results to families created by the given user display names.
         sort_by : str, optional
             The field to sort by (for example ``"name"``).
         order_by : OrderBy, optional
@@ -289,8 +289,10 @@ class UnitFamilyV4Collection(BaseCollection):
         Parameters
         ----------
         unit_family : UnitFamilyV4
-            The unit family carrying the desired changes. Must have its ``id`` set and must
-            have been fetched from Albert first.
+            The unit family carrying the desired changes. Must have its ``id`` set and have
+            been returned by ``get_by_id()`` or a previous ``update()``. Results from
+            ``create()``, ``get_by_ids()``, and ``search()`` must be read with ``get_by_id()``
+            first.
 
         Returns
         -------
@@ -382,10 +384,7 @@ class UnitFamilyV4Collection(BaseCollection):
 
     @validate_call
     def lookup(self, *, name: str) -> UnitFamilyV4Lookup:
-        """Check whether a unit family name is already in use.
-
-        Also returns families whose name matches ignoring case, so you can warn
-        before creating a confusingly similar family.
+        """Check whether a unit family name is already in use, ignoring case.
 
         !!! example
             ```python
@@ -397,12 +396,12 @@ class UnitFamilyV4Collection(BaseCollection):
         Parameters
         ----------
         name : str
-            The unit family name to check (exact, case-sensitive match).
+            The unit family name to check, ignoring case.
 
         Returns
         -------
         UnitFamilyV4Lookup
-            Whether an exact match exists, plus any similarly named families.
+            Whether a matching family exists. ``similar_matches`` is currently empty.
         """
         response = self.session.get(
             f"{self.base_path}/lookup", params={"attr": "name", "value": name}

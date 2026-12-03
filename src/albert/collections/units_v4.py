@@ -158,6 +158,11 @@ class UnitV4Collection(BaseCollection):
         -------
         UnitV4
             The newly created unit, including its assigned ID and resolved SI fields.
+
+        Raises
+        ------
+        ValueError
+            If the unit has no ``symbol`` or its ``symbol`` is blank.
         """
         payload = self._generate_create_payload(unit=unit)
         response = self.session.post(self.base_path, json=payload)
@@ -177,7 +182,7 @@ class UnitV4Collection(BaseCollection):
         Parameters
         ----------
         id : UnitV4Id
-            The unit ID: a UUID (Albert-managed) or a ``UNI...`` ID (tenant-created).
+            The unit ID: a UUID or a ``UNI...`` ID.
 
         Returns
         -------
@@ -265,7 +270,7 @@ class UnitV4Collection(BaseCollection):
         family_name : list[str], optional
             Restrict results to units in the named unit families.
         created_by : list[str], optional
-            Restrict results to units created by the given user IDs.
+            Restrict results to units created by the given user display names.
         sort_by : str, optional
             The field to sort by (for example ``"name"``).
         order_by : OrderBy, optional
@@ -322,8 +327,10 @@ class UnitV4Collection(BaseCollection):
         Parameters
         ----------
         unit : UnitV4
-            The unit carrying the desired changes. Must have its ``id`` set and must have
-            been fetched from Albert first.
+            The unit carrying the desired changes. Must have its ``id`` set and have been
+            returned by ``get_by_id()``, ``setup()``, or a previous ``update()``. Results from
+            ``create()``, ``get_by_ids()``, and ``search()`` must be read with ``get_by_id()``
+            first.
 
         Returns
         -------
@@ -344,9 +351,9 @@ class UnitV4Collection(BaseCollection):
         Notes
         -----
         The following fields can be updated: ``name``, ``description``, ``symbol``,
-        ``synonyms``. Non-convertible units can also update ``unit_families``. The ``type``
-        and SI mapping (``si_unit``, ``si_value``, ``ref_unit``, ``ref_unit_exp``,
-        ``ref_unit_value``) are fixed once a unit is set up.
+        ``synonyms``. Non-convertible units can also update ``unit_families``; use an empty
+        list to clear all family links. The ``type`` and SI mapping (``si_unit``, ``si_value``,
+        ``ref_unit``, ``ref_unit_exp``, ``ref_unit_value``) are fixed once a unit is set up.
 
         A Custom (Legacy) unit with no ``type`` must be set up with
         [`setup`][albert.collections.units_v4.UnitV4Collection.setup] before it can be updated.
@@ -389,6 +396,8 @@ class UnitV4Collection(BaseCollection):
             from albert.resources.units_v4 import UnitV4Type
 
             legacy = client.units_v4.get_by_id(id="UNI1")
+            if not legacy.symbol or not legacy.symbol.strip():
+                legacy.symbol = "g"
             legacy.type = UnitV4Type.CONVERTIBLE
             legacy.ref_unit = "g"
             set_up = client.units_v4.setup(unit=legacy, unit_family_id="UNF1")
@@ -412,7 +421,8 @@ class UnitV4Collection(BaseCollection):
         ------
         ValueError
             If the unit has no ``id``, ``symbol``, or ``type``, has a blank ``symbol``,
-            was not fetched first, or has a different ``id`` from the fetched unit.
+            was not fetched first, has a different ``id`` from the fetched unit, is already
+            set up, or attempts to clear ``description`` or ``synonyms`` during setup.
         albert.exceptions.PreconditionFailedError
             If the unit was modified after it was fetched. Fetch it again and reapply the
             setup changes.
@@ -422,12 +432,13 @@ class UnitV4Collection(BaseCollection):
         For a convertible unit, provide ``ref_unit`` or ``ref_unit_exp``, with an optional
         ``ref_unit_value``. Albert resolves its families, and ``unit_family_id`` must identify
         one of them. For a non-convertible unit, provide ``unit_families`` including
-        ``unit_family_id``. Reference fields do not apply to non-convertible units.
+        ``unit_family_id``. Reference fields do not apply to non-convertible units. To clear
+        an existing ``description`` or ``synonyms``, complete setup and then use ``update()``.
 
         A unit can be set up only once. Use
         [`update`][albert.collections.units_v4.UnitV4Collection.update] for later changes.
+        Updates to existing references continue in the background after setup returns.
         """
-        payload = self._generate_setup_payload(unit=unit, unit_family_id=unit_family_id)
         if unit._etag is None or unit._snapshot is None:
             raise ValueError(
                 "Fetch the unit with get_by_id() before setting it up, so concurrent "
@@ -436,6 +447,8 @@ class UnitV4Collection(BaseCollection):
         self._validate_snapshot_id(
             current_id=unit.id, snapshot_id=unit._snapshot.id, resource_name="unit"
         )
+        self._validate_setup(existing=unit._snapshot, updated=unit)
+        payload = self._generate_setup_payload(unit=unit, unit_family_id=unit_family_id)
         response = self.session.post(
             f"{self.base_path}/setup", json=payload, headers={"If-Match": unit._etag}
         )
@@ -443,6 +456,21 @@ class UnitV4Collection(BaseCollection):
         set_up._etag = response.headers.get("ETag")
         set_up._snapshot = set_up.model_copy(deep=True)
         return set_up
+
+    @staticmethod
+    def _validate_setup(*, existing: UnitV4, updated: UnitV4) -> None:
+        if existing.type is not None or existing.origin is not UnitV4Origin.CUSTOM_LEGACY:
+            raise ValueError("A unit can be set up only once. Use update() for later changes.")
+        for attr in ("description", "synonyms"):
+            if (
+                attr in updated.model_fields_set
+                and getattr(updated, attr) is None
+                and getattr(existing, attr) is not None
+            ):
+                raise ValueError(
+                    f"{attr} cannot be cleared during setup. Set up the unit first, "
+                    "then use update()."
+                )
 
     @staticmethod
     def _generate_setup_payload(*, unit: UnitV4, unit_family_id: UnitFamilyV4Id) -> dict[str, Any]:
@@ -507,15 +535,21 @@ class UnitV4Collection(BaseCollection):
                 )
 
         if "unit_families" in updated.model_fields_set:
-            new_ids = [family.id for family in updated.unit_families or []]
-            old_ids = [family.id for family in existing.unit_families or []]
-            if sorted(new_ids) != sorted(old_ids):
-                if existing.type is not UnitV4Type.NON_CONVERTIBLE:
+            if updated.unit_families is None:
+                if existing.unit_families is not None:
                     raise ValueError(
-                        "unit_families can only be changed on non-convertible units; "
-                        "families of a convertible unit are derived from its SI mapping."
+                        "unit_families cannot be None; use [] to clear all unit families."
                     )
-                patch["unitFamilies"] = new_ids
+            else:
+                new_ids = [family.id for family in updated.unit_families]
+                old_ids = [family.id for family in existing.unit_families or []]
+                if sorted(new_ids) != sorted(old_ids):
+                    if existing.type is not UnitV4Type.NON_CONVERTIBLE:
+                        raise ValueError(
+                            "unit_families can only be changed on non-convertible units; "
+                            "families of a convertible unit are derived from its SI mapping."
+                        )
+                    patch["unitFamilies"] = new_ids
         return patch
 
     @validate_call
@@ -545,9 +579,9 @@ class UnitV4Collection(BaseCollection):
     def lookup(self, *, symbol: str | None = None, name: str | None = None) -> UnitV4Lookup:
         """Check whether a unit symbol or name is already in use.
 
-        Provide exactly one of ``symbol`` or ``name``. A symbol lookup also returns
-        units whose symbol matches ignoring case (for example ``MPa`` and ``mPa``), so
-        you can warn before creating a confusingly similar unit.
+        Provide exactly one of ``symbol`` or ``name``. Symbol existence checks are
+        case-sensitive, while name checks ignore case. Similar matches ignore case, so you
+        can warn before creating a confusingly similar unit.
 
         !!! example
             ```python
@@ -563,12 +597,17 @@ class UnitV4Collection(BaseCollection):
         symbol : str, optional
             The unit symbol to check (exact, case-sensitive match).
         name : str, optional
-            The unit name to check (exact match).
+            The unit name to check, ignoring case.
 
         Returns
         -------
         UnitV4Lookup
-            Whether an exact match exists, plus any similar units.
+            Whether a matching unit exists, plus any similar units.
+
+        Raises
+        ------
+        ValueError
+            If neither or both of ``symbol`` and ``name`` are provided.
         """
         if (symbol is None) == (name is None):
             raise ValueError("Exactly one of symbol or name must be provided.")
@@ -608,6 +647,11 @@ class UnitV4Collection(BaseCollection):
         -------
         UnitV4Compatible
             The resolved reference unit, SI mapping, dimension and compatible families.
+
+        Raises
+        ------
+        ValueError
+            If neither or both of ``symbol`` and ``expression`` are provided.
         """
         if (symbol is None) == (expression is None):
             raise ValueError("Exactly one of symbol or expression must be provided.")

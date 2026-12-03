@@ -4,7 +4,7 @@ from contextlib import suppress
 import pytest
 
 from albert.client import Albert
-from albert.exceptions import NotFoundError
+from albert.exceptions import NotFoundError, PreconditionFailedError
 from albert.resources.unit_families_v4 import UnitFamilyV4, UnitFamilyV4Type
 from albert.resources.units import Unit, UnitCategory
 from albert.resources.units_v4 import (
@@ -65,6 +65,37 @@ def test_create_get_update_delete_convertible(client: Albert, seed_prefix: str):
             client.units_v4.delete(id=unit.id)
 
 
+def test_update_rejects_stale_unit_version(client: Albert, seed_prefix: str):
+    """Test that a stale unit update preserves the first writer's changes."""
+    suffix = _suffix()
+    unit = client.units_v4.create(
+        unit=UnitV4(
+            name=f"{seed_prefix} - Stale Unit {suffix}",
+            symbol=f"stale{suffix}",
+            type=UnitV4Type.CONVERTIBLE,
+            ref_unit="kg",
+        )
+    )
+    try:
+        fetched = poll_until(lambda: _get_unit_or_empty(client, unit.id))[0]
+        stale = fetched.model_copy(deep=True)
+
+        fetched.description = "First writer"
+        client.units_v4.update(unit=fetched)
+        stale.description = "Stale writer"
+        with pytest.raises(PreconditionFailedError):
+            client.units_v4.update(unit=stale)
+
+        latest = poll_until(
+            lambda: _get_unit_or_empty(client, unit.id),
+            predicate=lambda records: records and records[0].description == "First writer",
+        )
+        assert latest[0].description == "First writer"
+    finally:
+        with suppress(NotFoundError):
+            client.units_v4.delete(id=unit.id)
+
+
 def test_create_non_convertible_with_family(client: Albert, seed_prefix: str):
     """Test creating a non-convertible unit linked to a private unit family."""
     suffix = _suffix()
@@ -86,6 +117,13 @@ def test_create_non_convertible_with_family(client: Albert, seed_prefix: str):
         assert unit.type == UnitV4Type.NON_CONVERTIBLE
         assert unit.si_unit is None
         assert {f.id for f in unit.unit_families or []} == {family.id}
+
+        fetched = poll_until(lambda: _get_unit_or_empty(client, unit.id))[0]
+        fetched.description = "Updated without changing families"
+        updated = client.units_v4.update(unit=fetched)
+        assert updated.description == "Updated without changing families"
+        assert {f.id for f in updated.unit_families or []} == {family.id}
+        assert {f.name for f in updated.unit_families or []} == {family.name}
     finally:
         with suppress(NotFoundError):
             if unit is not None:
@@ -158,6 +196,9 @@ def test_setup_legacy_unit_and_chain_update(client: Albert, seed_prefix: str):
         assert set_up.symbol == symbol
         assert {f.id for f in set_up.unit_families or []} == {family.id}
 
+        with pytest.raises(ValueError, match="only once"):
+            client.units_v4.setup(unit=set_up, unit_family_id=family.id)
+
         set_up.description = "Updated after legacy setup"
         updated = client.units_v4.update(unit=set_up)
         assert updated.description == "Updated after legacy setup"
@@ -169,13 +210,13 @@ def test_setup_legacy_unit_and_chain_update(client: Albert, seed_prefix: str):
     finally:
         if legacy_unit is not None:
             with suppress(NotFoundError):
-                client.units_v4.delete(id=legacy_unit.id)
+                client.units.delete(id=legacy_unit.id)
         with suppress(NotFoundError):
             client.unit_families_v4.delete(id=family.id)
 
 
 def test_search_and_get_by_ids(client: Albert, seed_prefix: str):
-    """Test search scoped to a private unit and bulk retrieval by ID."""
+    """Test creator filters and bulk retrieval for a private unit."""
     suffix = _suffix()
     unit = client.units_v4.create(
         unit=UnitV4(
@@ -194,12 +235,46 @@ def test_search_and_get_by_ids(client: Albert, seed_prefix: str):
             ]
         )
         assert found, "Expected the created unit in search results"
+        fetched = poll_until(lambda: _get_unit_or_empty(client, unit.id))[0]
+        created = fetched.created
+        assert created and created.by and created.by_name
 
+        by_creator_name = poll_until(
+            lambda: [
+                u
+                for u in client.units_v4.search(
+                    text=seed_prefix, created_by=[created.by_name], max_items=100
+                )
+                if u.id == unit.id
+            ]
+        )
+        assert [u.id for u in by_creator_name] == [unit.id]
+        assert [
+            u
+            for u in client.units_v4.search(
+                text=seed_prefix, created_by=[created.by], max_items=100
+            )
+            if u.id == unit.id
+        ] == []
+
+        assert client.units_v4.get_by_ids(ids=[]) == []
         by_ids = poll_until(lambda: client.units_v4.get_by_ids(ids=[unit.id]))
         assert [u.id for u in by_ids] == [unit.id]
     finally:
         with suppress(NotFoundError):
             client.units_v4.delete(id=unit.id)
+
+
+def test_get_by_ids_crosses_chunk_boundary(client: Albert):
+    """Test that bulk retrieval crosses the 100-ID boundary and omits unknown IDs."""
+    known = list(client.units_v4.search(origin=[UnitV4Origin.ALBERT_MANAGED], max_items=2))
+    assert len(known) == 2
+    expected = {known[0].id, known[1].id}
+    ids = [known[0].id] + [str(uuid.uuid4()) for _ in range(99)] + [known[1].id]
+
+    results = client.units_v4.get_by_ids(ids=ids)
+
+    assert {unit.id for unit in results} == expected
 
 
 def test_search_pagination(client: Albert):
@@ -209,7 +284,8 @@ def test_search_pagination(client: Albert):
     assert len(results) <= 5
     assert all(isinstance(u, UnitV4) for u in results)
     if len(results) == 5:
-        assert paginator.total is None or paginator.total >= 5
+        assert paginator.total is None or paginator.total > 5
+        assert paginator.has_more is True
 
 
 def test_lookup(client: Albert):
@@ -220,6 +296,46 @@ def test_lookup(client: Albert):
 
     result = client.units_v4.lookup(name=f"does-not-exist-{_suffix()}")
     assert result.exists is False
+
+
+def test_lookup_case_semantics(client: Albert, seed_prefix: str):
+    """Test case handling for unit name and symbol lookups."""
+    suffix = _suffix()
+    unit = client.units_v4.create(
+        unit=UnitV4(
+            name=f"{seed_prefix} - Case Unit {suffix}",
+            symbol=f"case{suffix}",
+            type=UnitV4Type.CONVERTIBLE,
+            ref_unit="kg",
+        )
+    )
+    try:
+        exact_name = poll_until(
+            lambda: client.units_v4.lookup(name=unit.name),
+            predicate=lambda result: result.exists,
+        )
+        assert any(match.id == unit.id for match in exact_name.similar_matches)
+
+        folded_name = poll_until(
+            lambda: client.units_v4.lookup(name=unit.name.upper()),
+            predicate=lambda result: result.exists,
+        )
+        assert any(match.id == unit.id for match in folded_name.similar_matches)
+
+        exact_symbol = poll_until(
+            lambda: client.units_v4.lookup(symbol=unit.symbol),
+            predicate=lambda result: result.exists,
+        )
+        assert any(match.id == unit.id for match in exact_symbol.similar_matches)
+
+        folded_symbol = poll_until(
+            lambda: client.units_v4.lookup(symbol=unit.symbol.upper()),
+            predicate=lambda result: any(match.id == unit.id for match in result.similar_matches),
+        )
+        assert folded_symbol.exists is False
+    finally:
+        with suppress(NotFoundError):
+            client.units_v4.delete(id=unit.id)
 
 
 def test_lookup_requires_exactly_one_filter(client: Albert):
@@ -238,7 +354,9 @@ def test_get_compatible(client: Albert):
 
     by_expression = client.units_v4.get_compatible(expression="1000*g")
     assert by_expression.si_unit == "kg"
-    assert by_expression.ref_unit_value is not None
+    assert by_expression.ref_unit_value == "1000"
+    assert by_expression.dimension == "Mass"
+    assert any(family.name == "Mass" for family in by_expression.unit_families)
 
 
 def test_get_compatible_requires_exactly_one_filter(client: Albert):

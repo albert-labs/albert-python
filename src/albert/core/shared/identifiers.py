@@ -502,11 +502,13 @@ UnitId = Annotated[str, AfterValidator(ensure_unit_id)]
 
 
 def ensure_unit_v4_id(id: str) -> str:
+    if id[:3].upper() == "UNF":
+        raise ValueError(f"UnitId {id} has invalid prefix. Expected: UNI")
     return _ensure_uuid_or_albert_id(id, "UnitId")
 
 
 UnitV4Id = Annotated[str, AfterValidator(ensure_unit_v4_id)]
-"""A v4 unit ID: a UUID (Albert-managed) or a ``UNI...`` ID (tenant-created). Bare IDs are prefixed."""
+"""A v4 unit ID: a UUID or a ``UNI...`` ID. Bare non-UUID IDs are prefixed."""
 
 
 def ensure_unit_family_id(id: str) -> str:
@@ -521,7 +523,7 @@ def ensure_unit_family_v4_id(id: str) -> str:
 
 
 UnitFamilyV4Id = Annotated[str, AfterValidator(ensure_unit_family_v4_id)]
-"""A v4 unit family ID: a UUID (Albert-managed) or a ``UNF...`` ID (tenant-created). Bare IDs are prefixed."""
+"""A v4 unit family ID: a UUID or a ``UNF...`` ID. Bare non-UUID IDs are prefixed."""
 
 
 def ensure_workflow_id(id: str) -> str:

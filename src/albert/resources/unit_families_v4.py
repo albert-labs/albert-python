@@ -156,7 +156,7 @@ class UnitFamilyV4Lookup(BaseAlbertModel):
     """The result of checking whether a unit family name is already in use."""
 
     exists: bool
-    """Whether a unit family with the exact name exists."""
+    """Whether a matching unit family name exists, ignoring case."""
 
     similar_matches: list[UnitFamilyV4Ref] = Field(default_factory=list, alias="similarMatches")
-    """Unit families whose name matches the value, ignoring case."""
+    """Currently empty. Reserved for similar unit family matches."""

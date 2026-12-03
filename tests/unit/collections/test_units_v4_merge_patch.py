@@ -182,6 +182,27 @@ def test_unit_setup_payload_requires_type():
         UnitV4Collection._generate_setup_payload(unit=unit, unit_family_id="UNF1")
 
 
+def test_unit_setup_rejects_an_already_set_up_unit():
+    """Test that setup rejects a unit that has already been set up."""
+    existing = _existing_unit()
+    updated = existing.model_copy(deep=True)
+
+    with pytest.raises(ValueError, match="only once"):
+        UnitV4Collection._validate_setup(existing=existing, updated=updated)
+
+
+@pytest.mark.parametrize("attribute", ["description", "synonyms"])
+def test_unit_setup_rejects_clearing_existing_optional_fields(attribute: str):
+    """Test that setup rejects optional-field clears that must use a later update."""
+    existing = _existing_unit(type=None, origin="Custom (Legacy)")
+    updated = existing.model_copy(deep=True)
+    updated.type = UnitV4Type.NON_CONVERTIBLE
+    setattr(updated, attribute, None)
+
+    with pytest.raises(ValueError, match="cannot be cleared during setup"):
+        UnitV4Collection._validate_setup(existing=existing, updated=updated)
+
+
 # --- UnitV4Collection._restore_untouched_unit_families ---
 
 
@@ -247,6 +268,28 @@ def test_unit_patch_explicit_none_clears_description():
     assert patch == {"description": None}
 
 
+def test_unit_patch_explicit_none_clears_synonyms():
+    """Test that an explicit ``None`` clears synonyms."""
+    existing = _existing_unit()
+    updated = existing.model_copy()
+    updated.synonyms = None
+
+    patch = UnitV4Collection._generate_merge_patch(existing=existing, updated=updated)
+
+    assert patch == {"synonyms": None}
+
+
+def test_unit_patch_empty_synonyms_clears_the_list():
+    """Test that an explicit empty list clears synonyms."""
+    existing = _existing_unit()
+    updated = existing.model_copy()
+    updated.synonyms = []
+
+    patch = UnitV4Collection._generate_merge_patch(existing=existing, updated=updated)
+
+    assert patch == {"synonyms": []}
+
+
 def test_unit_patch_families_on_non_convertible_sends_ids():
     """Test that non-convertible family changes contain a plain list of IDs."""
     existing = _existing_unit(type="Non-Convertible", siUnit=None, siValue=None)
@@ -256,6 +299,17 @@ def test_unit_patch_families_on_non_convertible_sends_ids():
     patch = UnitV4Collection._generate_merge_patch(existing=existing, updated=updated)
 
     assert patch == {"unitFamilies": ["UNF1", "UNF9"]}
+
+
+def test_unit_patch_empty_families_clears_the_list():
+    """Test that an explicit empty list clears non-convertible family links."""
+    existing = _existing_unit(type="Non-Convertible")
+    updated = existing.model_copy()
+    updated.unit_families = []
+
+    patch = UnitV4Collection._generate_merge_patch(existing=existing, updated=updated)
+
+    assert patch == {"unitFamilies": []}
 
 
 def test_unit_patch_families_same_set_is_noop():
@@ -273,6 +327,16 @@ def test_unit_patch_families_same_set_is_noop():
     patch = UnitV4Collection._generate_merge_patch(existing=existing, updated=updated)
 
     assert patch == {}
+
+
+def test_unit_patch_families_none_is_not_an_empty_list():
+    """Test that clearing families requires an explicit empty list."""
+    existing = _existing_unit(type="Non-Convertible")
+    updated = existing.model_copy()
+    updated.unit_families = None
+
+    with pytest.raises(ValueError, match=r"use \[\] to clear"):
+        UnitV4Collection._generate_merge_patch(existing=existing, updated=updated)
 
 
 def test_unit_patch_families_on_convertible_raises():
@@ -361,6 +425,27 @@ def test_unit_family_patch_sends_only_name_and_description():
 
     untouched = UnitFamilyV4(id="UNF1", name="Mass", type=UnitFamilyV4Type.CONVERTIBLE)
     assert UnitFamilyV4Collection._generate_merge_patch(existing=existing, updated=untouched) == {}
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, {"description": None}),
+        ("Updated description", {"description": "Updated description"}),
+    ],
+    ids=["clear", "change"],
+)
+def test_unit_family_patch_description(value: str | None, expected: dict[str, str | None]):
+    """Test that family description changes and clears are preserved."""
+    existing = UnitFamilyV4(
+        id="UNF1", name="Mass", description="Old", type=UnitFamilyV4Type.CONVERTIBLE
+    )
+    updated = existing.model_copy()
+    updated.description = value
+
+    patch = UnitFamilyV4Collection._generate_merge_patch(existing=existing, updated=updated)
+
+    assert patch == expected
 
 
 @pytest.mark.parametrize(

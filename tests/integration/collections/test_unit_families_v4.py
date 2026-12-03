@@ -4,7 +4,7 @@ from contextlib import suppress
 import pytest
 
 from albert.client import Albert
-from albert.exceptions import NotFoundError
+from albert.exceptions import NotFoundError, PreconditionFailedError
 from albert.resources.unit_families_v4 import (
     UnitFamilyV4,
     UnitFamilyV4Lookup,
@@ -57,6 +57,34 @@ def test_create_get_update_delete_convertible(client: Albert, seed_prefix: str):
             client.unit_families_v4.delete(id=family.id)
 
 
+def test_update_rejects_stale_family_version(client: Albert, seed_prefix: str):
+    """Test that a stale family update preserves the first writer's changes."""
+    family = client.unit_families_v4.create(
+        unit_family=UnitFamilyV4(
+            name=f"{seed_prefix} - Stale Family {_suffix()}",
+            type=UnitFamilyV4Type.NON_CONVERTIBLE,
+        )
+    )
+    try:
+        fetched = poll_until(lambda: _get_family_or_empty(client, family.id))[0]
+        stale = fetched.model_copy(deep=True)
+
+        fetched.description = "First writer"
+        client.unit_families_v4.update(unit_family=fetched)
+        stale.description = "Stale writer"
+        with pytest.raises(PreconditionFailedError):
+            client.unit_families_v4.update(unit_family=stale)
+
+        latest = poll_until(
+            lambda: _get_family_or_empty(client, family.id),
+            predicate=lambda records: records and records[0].description == "First writer",
+        )
+        assert latest[0].description == "First writer"
+    finally:
+        with suppress(NotFoundError):
+            client.unit_families_v4.delete(id=family.id)
+
+
 def test_create_convertible_by_expression(client: Albert, seed_prefix: str):
     """Test creating a convertible family from a unit expression."""
     family = client.unit_families_v4.create(
@@ -75,7 +103,7 @@ def test_create_convertible_by_expression(client: Albert, seed_prefix: str):
 
 
 def test_search_and_get_by_ids(client: Albert, seed_prefix: str):
-    """Test search scoped to a private family and bulk retrieval by ID."""
+    """Test creator filters and bulk retrieval for a private family."""
     family = client.unit_families_v4.create(
         unit_family=UnitFamilyV4(
             name=f"{seed_prefix} - Count {_suffix()}", type=UnitFamilyV4Type.NON_CONVERTIBLE
@@ -91,12 +119,48 @@ def test_search_and_get_by_ids(client: Albert, seed_prefix: str):
         )
         assert found, "Expected the created family in search results"
         assert isinstance(found[0], UnitFamilyV4SearchItem)
+        fetched = poll_until(lambda: _get_family_or_empty(client, family.id))[0]
+        created = fetched.created
+        assert created and created.by and created.by_name
 
+        by_creator_name = poll_until(
+            lambda: [
+                f
+                for f in client.unit_families_v4.search(
+                    text=seed_prefix, created_by=[created.by_name], max_items=100
+                )
+                if f.id == family.id
+            ]
+        )
+        assert [f.id for f in by_creator_name] == [family.id]
+        assert [
+            f
+            for f in client.unit_families_v4.search(
+                text=seed_prefix, created_by=[created.by], max_items=100
+            )
+            if f.id == family.id
+        ] == []
+
+        assert client.unit_families_v4.get_by_ids(ids=[]) == []
         by_ids = poll_until(lambda: client.unit_families_v4.get_by_ids(ids=[family.id]))
         assert [f.id for f in by_ids] == [family.id]
     finally:
         with suppress(NotFoundError):
             client.unit_families_v4.delete(id=family.id)
+
+
+def test_get_by_ids_crosses_chunk_boundary(client: Albert):
+    """Test that bulk retrieval crosses the 100-ID boundary and omits unknown IDs."""
+    known = list(
+        client.unit_families_v4.search(origin=[UnitFamilyV4Origin.ALBERT_MANAGED], max_items=2)
+    )
+    assert len(known) == 2
+    expected = {known[0].id, known[1].id}
+    ids = [known[0].id] + [str(uuid.uuid4()) for _ in range(99)] + [known[1].id]
+
+    results = client.unit_families_v4.get_by_ids(ids=ids)
+
+    assert {family.id for family in results} == expected
 
 
 def test_search_filters(client: Albert):
@@ -117,6 +181,16 @@ def test_search_filters(client: Albert):
         assert all(isinstance(name, str) for name in family.same_si_basis_families)
 
 
+def test_search_pagination(client: Albert):
+    """Test max_items cap and has_more on the unit family search paginator."""
+    paginator = client.unit_families_v4.search(max_items=1)
+    results = list(paginator)
+
+    assert len(results) == 1
+    assert paginator.total is None or paginator.total > 1
+    assert paginator.has_more is True
+
+
 def test_lookup(client: Albert):
     """Test name lookup returns a UnitFamilyV4Lookup."""
     result = client.unit_families_v4.lookup(name="Mass")
@@ -125,3 +199,28 @@ def test_lookup(client: Albert):
 
     result = client.unit_families_v4.lookup(name=f"does-not-exist-{_suffix()}")
     assert result.exists is False
+
+
+def test_lookup_name_ignores_case(client: Albert, seed_prefix: str):
+    """Test that unit family name lookup ignores case."""
+    family = client.unit_families_v4.create(
+        unit_family=UnitFamilyV4(
+            name=f"{seed_prefix} - Case Family {_suffix()}",
+            type=UnitFamilyV4Type.NON_CONVERTIBLE,
+        )
+    )
+    try:
+        exact = poll_until(
+            lambda: client.unit_families_v4.lookup(name=family.name),
+            predicate=lambda result: result.exists,
+        )
+        assert exact.similar_matches == []
+
+        folded = poll_until(
+            lambda: client.unit_families_v4.lookup(name=family.name.upper()),
+            predicate=lambda result: result.exists,
+        )
+        assert folded.similar_matches == []
+    finally:
+        with suppress(NotFoundError):
+            client.unit_families_v4.delete(id=family.id)
