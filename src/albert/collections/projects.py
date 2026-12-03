@@ -306,7 +306,10 @@ class ProjectCollection(BaseCollection):
 
         for entry_id in to_update:
             existing_fgc = next(entry.fgc for entry in existing_entries if entry.id == entry_id)
-            updated_fgc = next(entry.fgc for entry in updated_entries if entry.id == entry_id)
+            updated_entry = next(entry for entry in updated_entries if entry.id == entry_id)
+            if "fgc" not in updated_entry.model_fields_set:
+                continue
+            updated_fgc = updated_entry.fgc
             if existing_fgc != updated_fgc:
                 operations.append(
                     {

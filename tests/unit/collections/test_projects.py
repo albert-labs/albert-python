@@ -99,6 +99,38 @@ def test_changed_fgc_on_existing_entry_emits_fgc_update(offline_session) -> None
     ]
 
 
+def test_unset_fgc_on_existing_entry_emits_no_op(offline_session) -> None:
+    """Test that an existing entry with no role supplied keeps its stored role."""
+    existing = [ACL(id="USR1", fgc=AccessControlLevel.PROJECT_VIEWER)]
+    updated = [ACL(id="USR1")]
+
+    ops = ProjectCollection(session=offline_session)._generate_acl_patch_operations(
+        existing=existing, updated=updated
+    )
+
+    assert ops == []
+
+
+def test_explicit_none_fgc_on_existing_entry_emits_update(offline_session) -> None:
+    """Test that explicitly clearing an existing role emits a null update."""
+    existing = [ACL(id="USR1", fgc=AccessControlLevel.PROJECT_VIEWER)]
+    updated = [ACL(id="USR1", fgc=None)]
+
+    ops = ProjectCollection(session=offline_session)._generate_acl_patch_operations(
+        existing=existing, updated=updated
+    )
+
+    assert ops == [
+        {
+            "attribute": "fgc",
+            "id": "USR1",
+            "operation": "update",
+            "oldValue": "ProjectViewer",
+            "newValue": None,
+        }
+    ]
+
+
 def test_unchanged_fgc_on_existing_entry_emits_no_op(offline_session) -> None:
     """Test that an entry present in both lists with the same fgc emits no operation."""
     existing = [
