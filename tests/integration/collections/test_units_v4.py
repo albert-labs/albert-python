@@ -172,7 +172,8 @@ def test_setup_legacy_unit_and_chain_update(client: Albert, seed_prefix: str):
                 category=UnitCategory.OTHER,
             )
         )
-        fetched = poll_until(lambda: _get_unit_or_empty(client, legacy_unit.id))[0]
+        # A legacy unit can take longer to become visible than the default poll window.
+        fetched = poll_until(lambda: _get_unit_or_empty(client, legacy_unit.id), timeout=120)[0]
         assert fetched.origin == UnitV4Origin.CUSTOM_LEGACY
         assert fetched.type is None
 
