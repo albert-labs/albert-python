@@ -281,7 +281,15 @@
          <lastmod>2026-12-03</lastmod>
     </url>
     <url>
+         <loc>https://docs.developer.albertinvent.com/albert-python/latest/collections/unit_families_v4/</loc>
+         <lastmod>2026-12-03</lastmod>
+    </url>
+    <url>
          <loc>https://docs.developer.albertinvent.com/albert-python/latest/collections/units/</loc>
+         <lastmod>2026-12-03</lastmod>
+    </url>
+    <url>
+         <loc>https://docs.developer.albertinvent.com/albert-python/latest/collections/units_v4/</loc>
          <lastmod>2026-12-03</lastmod>
     </url>
     <url>
@@ -370,6 +378,10 @@
     </url>
     <url>
          <loc>https://docs.developer.albertinvent.com/albert-python/latest/migration/substances-v4/</loc>
+         <lastmod>2026-12-03</lastmod>
+    </url>
+    <url>
+         <loc>https://docs.developer.albertinvent.com/albert-python/latest/migration/units-v4/</loc>
          <lastmod>2026-12-03</lastmod>
     </url>
     <url>
@@ -633,7 +645,15 @@
          <lastmod>2026-12-03</lastmod>
     </url>
     <url>
+         <loc>https://docs.developer.albertinvent.com/albert-python/latest/resources/unit_families_v4/</loc>
+         <lastmod>2026-12-03</lastmod>
+    </url>
+    <url>
          <loc>https://docs.developer.albertinvent.com/albert-python/latest/resources/units/</loc>
+         <lastmod>2026-12-03</lastmod>
+    </url>
+    <url>
+         <loc>https://docs.developer.albertinvent.com/albert-python/latest/resources/units_v4/</loc>
          <lastmod>2026-12-03</lastmod>
     </url>
     <url>
