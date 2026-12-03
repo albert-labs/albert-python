@@ -2092,7 +2092,9 @@ class Sheet(BaseSessionResource):  # noqa:F811
             if numeric_value is not None:
                 updates["value"] = self._format_total_value(numeric_value)
         for attribute, bound in (("min_value", cell.min_value), ("max_value", cell.max_value)):
-            if bound is not None:
+            if bound == "":
+                updates[attribute] = None
+            elif bound is not None:
                 numeric_bound = self._numeric_cell_value(bound)
                 if numeric_bound is not None:
                     updates[attribute] = f"{numeric_bound:.9f}"
@@ -2207,6 +2209,9 @@ class Sheet(BaseSessionResource):  # noqa:F811
             row_types = {row.row_id: row.type for row in design._rows or []}
             column_types = {column.column_id: column.type for column in design._columns or []}
             for cell in design_cells:
+                if "value" in cell.model_fields_set and cell.value in (None, ""):
+                    design._grid = None
+                    continue
                 column_label = column_labels.get(cell.column_id)
                 if column_label is None:
                     fallback_label = cell.inventory_id or cell.name
@@ -2232,12 +2237,12 @@ class Sheet(BaseSessionResource):  # noqa:F811
                         previous = existing
                 if previous is not None:
                     update = {
-                        "value": cell.value,
-                        "calculation": cell.calculation,
-                        "min_value": cell.min_value,
-                        "max_value": cell.max_value,
+                        attribute: getattr(cell, attribute)
+                        for attribute in ("value", "calculation", "min_value", "max_value")
+                        if attribute in cell.model_fields_set
                     }
                     if "format" in cell.model_fields_set and cell.format:
+                        update["format"] = cell.format
                         update["format"] = cell.format
                     cell_to_cache = previous.model_copy(update=update)
                 else:
@@ -2258,6 +2263,7 @@ class Sheet(BaseSessionResource):  # noqa:F811
                 grid.at[row_label, column_label] = cell_to_cache
                 if (
                     total_row_label is not None
+                    and "value" in cell.model_fields_set
                     and cell.row_id != total_row.row_id
                     and (cell.row_type == CellType.INVENTORY or cell.type == CellType.INVENTORY)
                     and total_row_label in grid.index
@@ -3694,7 +3700,7 @@ class Sheet(BaseSessionResource):  # noqa:F811
             )
 
         # Handle calculation change
-        if cell.calculation != current_cell.calculation:
+        if "calculation" in cell.model_fields_set and cell.calculation != current_cell.calculation:
             change = self._generate_attribute_change(
                 new_value=cell.calculation,
                 old_value=current_cell.calculation,
@@ -3711,6 +3717,8 @@ class Sheet(BaseSessionResource):  # noqa:F811
         ]
         if cell.calculation is None or cell.calculation == "" or cell.row_type == CellType.TOTAL:
             for attr, api_attr in value_attributes:
+                if attr not in cell.model_fields_set:
+                    continue
                 if not self._compare_cell_attributes(
                     cell=cell, existing_cell=current_cell, attribute=attr
                 ):
