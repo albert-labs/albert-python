@@ -6,9 +6,13 @@ from albert.collections.base import BaseCollection
 from albert.core.session import AlbertSession
 from albert.resources.descriptors import (
     CalculateDescriptorsResponse,
+    CalculateMixturesResponse,
     DescriptorFamily,
     DescriptorInfo,
     DescriptorInfoList,
+    MixtureBasis,
+    MixtureDescriptors,
+    MixtureInput,
     MoleculeDescriptors,
 )
 
@@ -25,11 +29,42 @@ def _calculate_payload(
     service falls back to its default descriptors. An empty list is sent as given.
     """
     payload: dict[str, Any] = {"smiles": smiles}
+    config = _selection_config(names=names, families=families)
+    if config:
+        payload["config"] = config
+    return payload
+
+
+def _selection_config(
+    *, names: list[str] | None, families: list[DescriptorFamily] | None
+) -> dict[str, Any]:
+    """Build the descriptor selection config, omitting unset names and families."""
     config: dict[str, Any] = {}
     if names is not None:
         config["names"] = names
     if families is not None:
         config["families"] = [family.value for family in families]
+    return config
+
+
+def _mixtures_payload(
+    *,
+    mixtures: list[MixtureInput],
+    names: list[str] | None,
+    families: list[DescriptorFamily] | None,
+    basis: MixtureBasis,
+) -> dict[str, Any]:
+    """Build the mixture calculate request body.
+
+    ``names`` and ``families`` follow the same omission rules as
+    ``_calculate_payload``. ``basis`` is always sent so the caller's choice is explicit
+    on the wire.
+    """
+    payload: dict[str, Any] = {
+        "mixtures": [mixture.model_dump(mode="json", exclude_none=True) for mixture in mixtures],
+        "basis": basis.value,
+    }
+    config = _selection_config(names=names, families=families)
     if config:
         payload["config"] = config
     return payload
@@ -85,6 +120,8 @@ class DescriptorCollection(BaseCollection):
         List catalog entries. ``all=False`` returns only the default descriptors.
     calculate(smiles, names=None, families=None) -> list[MoleculeDescriptors]
         Calculate descriptors for each SMILES.
+    calculate_mixtures(mixtures, names=None, families=None, basis=MixtureBasis.MOLE) -> list[MixtureDescriptors]
+        Calculate composition-averaged descriptors for each mixture.
     """
 
     _api_version = "v3"
@@ -190,3 +227,74 @@ class DescriptorCollection(BaseCollection):
         payload = _calculate_payload(smiles=smiles, names=names, families=families)
         response = self.session.post(self.base_path, json=payload, retry_safe=True)
         return CalculateDescriptorsResponse.model_validate(response.json()).results
+
+    @validate_call
+    def calculate_mixtures(
+        self,
+        *,
+        mixtures: list[MixtureInput],
+        names: list[str] | None = None,
+        families: list[DescriptorFamily] | None = None,
+        basis: MixtureBasis = MixtureBasis.MOLE,
+    ) -> list[MixtureDescriptors]:
+        """Calculate composition-averaged descriptors for each mixture.
+
+        Descriptors are per-molecule. This method averages them over a mixture's
+        constituents, weighted by the constituent amounts, so a raw material with
+        several CAS constituents gets one value per descriptor.
+
+        The default ``MOLE`` basis averages by number fraction (what fraction of
+        molecules is each constituent) and gives the number-average molecular weight.
+        The ``MASS`` basis averages by weight fraction. Each result echoes the
+        fractions used, in the order the constituents were submitted.
+
+        Fingerprints and other descriptors with many values per molecule cannot be
+        averaged and are rejected. A scalar descriptor whose value could not be
+        calculated for a constituent is left out of that mixture's results and listed
+        in ``omitted``; for a small vector descriptor, only the affected components
+        are null.
+
+        !!! example
+            ```python
+            from albert import Albert
+            from albert.resources.descriptors import MixtureComponent, MixtureInput
+
+            client = Albert()
+            results = client.descriptors.calculate_mixtures(
+                mixtures=[
+                    MixtureInput(
+                        id="INV1",
+                        composition=[
+                            MixtureComponent(smiles="CCO", weight=70),
+                            MixtureComponent(smiles="O", weight=30),
+                        ],
+                    )
+                ],
+                names=["MolecularWeight", "HBondAcceptorCount"],
+            )
+            print(results[0].fractions, results[0].descriptors[0].value.value)
+            ```
+
+        Parameters
+        ----------
+        mixtures : list[MixtureInput]
+            One entry per mixture, each with its constituent SMILES and weights. The
+            weights of a mixture are normalized, so any consistent scale works (for
+            example percent composition).
+        names : list[str], optional
+            Descriptor names from the catalog. Unknown names are rejected.
+        families : list[DescriptorFamily], optional
+            Feature families to include, combined with ``names``. When neither is
+            given, the service calculates its default descriptors.
+        basis : MixtureBasis, optional
+            ``MixtureBasis.MOLE`` (the default) or ``MixtureBasis.MASS``.
+
+        Returns
+        -------
+        list[MixtureDescriptors]
+            One result per input mixture, in input order. Each result carries its
+            submitted ``id``, the fractions used, and the averaged descriptors.
+        """
+        payload = _mixtures_payload(mixtures=mixtures, names=names, families=families, basis=basis)
+        response = self.session.post(f"{self.base_path}/mixtures", json=payload, retry_safe=True)
+        return CalculateMixturesResponse.model_validate(response.json()).results
