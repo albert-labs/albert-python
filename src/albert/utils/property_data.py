@@ -346,6 +346,12 @@ def resolve_patch_payload(
     """Build PATCH payloads."""
     resolved_payload = []
     for patch in patch_payload:
+        if (
+            patch.attribute == "value"
+            and patch.operation in (PatchOperation.ADD, PatchOperation.UPDATE)
+            and patch.new_value is None
+        ):
+            raise ValueError("A value is required when adding or updating property data.")
         if isinstance(patch.new_value, ImagePropertyValue | CurvePropertyValue):
             raise ValueError(
                 "Update ImagePropertyValue and CurvePropertyValue via "
@@ -470,12 +476,15 @@ def form_existing_row_value_patches(
     new_properties = []
 
     for prop in properties:
+        if "value" not in prop.model_fields_set:
+            continue
         resolved_trial_number = resolve_trial_number(
             prop=prop,
             existing_data_rows=existing_data_rows,
         )
         if resolved_trial_number is None:
-            new_properties.append(prop)
+            if prop.value is not None:
+                new_properties.append(prop)
             continue
 
         prop_patches = process_property(
@@ -490,13 +499,14 @@ def form_existing_row_value_patches(
             if prop_patches:
                 patches.extend(prop_patches)
             continue
-        new_properties.append(
-            prepare_new_task_property(
-                prop=prop,
-                existing_data_rows=existing_data_rows,
-                trial_number=resolved_trial_number,
+        if prop.value is not None:
+            new_properties.append(
+                prepare_new_task_property(
+                    prop=prop,
+                    existing_data_rows=existing_data_rows,
+                    trial_number=resolved_trial_number,
+                )
             )
-        )
 
     return patches, new_properties
 
@@ -657,6 +667,8 @@ def process_trial(
     prop: TaskPropertyCreate,
 ) -> list | None:
     """Generate patch operations for a trial's matching data column."""
+    if "value" not in prop.model_fields_set:
+        return []
     for data_column in trial.data_columns:
         if (
             _targets_column(data_column=data_column, prop=prop)
@@ -691,6 +703,17 @@ def process_trial(
                         operation=PatchOperation.UPDATE,
                         attribute="value",
                         new_value=resolved_value,
+                        old_value=data_column.property_data.value,
+                    )
+                ]
+            if prop.value is None:
+                if data_column.property_data.value is None:
+                    return []
+                return [
+                    PropertyDataPatchDatum(
+                        id=data_column.property_data.id,
+                        operation=PatchOperation.DELETE,
+                        attribute="value",
                         old_value=data_column.property_data.value,
                     )
                 ]

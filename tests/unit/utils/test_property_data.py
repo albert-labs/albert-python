@@ -16,6 +16,7 @@ from albert.resources.property_data import (
     ImagePropertyValue,
     PropertyData,
     PropertyDataInventoryInformation,
+    PropertyDataPatchDatum,
     PropertyValue,
     TaskDataColumn,
     TaskPropertyCreate,
@@ -49,7 +50,9 @@ from albert.utils.property_data import (
     map_block_final_workflows,
     needs_stored_interval_ids,
     prepare_new_task_property,
+    process_trial,
     resolve_data_template_id,
+    resolve_patch_payload,
     resolve_return_scope,
     resolve_trial_number,
     trial_has_recorded_data,
@@ -683,6 +686,140 @@ def test_unchanged_scalar_on_existing_cell_is_left_alone():
 
     assert patches == []
     assert new == []
+
+
+def test_process_trial_unset_value_is_no_op():
+    """Test that an omitted task-property value leaves the stored value untouched."""
+    existing = _property_data(
+        [
+            PropertyValue(
+                id="DAC1",
+                sequence="COL1",
+                data_column_unique_id="DAC1#COL1",
+                property_data=PropertyData(id="PTD1", value="1"),
+            )
+        ]
+    )
+    prop = TaskPropertyCreate(
+        data_column=TaskDataColumn(data_column_id="DAC1", column_sequence="COL1"),
+        trial_number=1,
+    )
+
+    patches = process_trial(
+        session=SimpleNamespace(),
+        task_id="TAS1",
+        block_id="BLK1",
+        trial=existing.data[0].trials[0],
+        prop=prop,
+    )
+
+    assert patches == []
+
+
+def test_process_trial_explicit_none_deletes_existing_value():
+    """Test that an explicit null task-property value deletes the stored value."""
+    existing = _property_data(
+        [
+            PropertyValue(
+                id="DAC1",
+                sequence="COL1",
+                data_column_unique_id="DAC1#COL1",
+                property_data=PropertyData(id="PTD1", value="1"),
+            )
+        ]
+    )
+    prop = TaskPropertyCreate(
+        data_column=TaskDataColumn(data_column_id="DAC1", column_sequence="COL1"),
+        value=None,
+        trial_number=1,
+    )
+
+    patches = process_trial(
+        session=SimpleNamespace(),
+        task_id="TAS1",
+        block_id="BLK1",
+        trial=existing.data[0].trials[0],
+        prop=prop,
+    )
+
+    assert patches == [
+        PropertyDataPatchDatum(
+            operation=PatchOperation.DELETE,
+            id="PTD1",
+            attribute="value",
+            old_value="1",
+        )
+    ]
+
+
+def test_form_existing_row_value_patches_skips_unset_value_for_new_row():
+    """Test that an omitted value does not create an empty property row."""
+    prop = TaskPropertyCreate(
+        data_column=TaskDataColumn(data_column_id="DAC1", column_sequence="COL1"),
+        trial_number=1,
+    )
+
+    patches, new = form_existing_row_value_patches(
+        session=SimpleNamespace(),
+        task_id="TAS1",
+        block_id="BLK1",
+        existing_data_rows=TaskPropertyData(parent_id="TAS1", data=[]),
+        properties=[prop],
+    )
+
+    assert patches == []
+    assert new == []
+
+
+def test_form_existing_row_value_patches_skips_explicit_none_for_new_row():
+    """Test that an explicit null value does not create an empty property row."""
+    prop = TaskPropertyCreate(
+        data_column=TaskDataColumn(data_column_id="DAC1", column_sequence="COL1"),
+        value=None,
+        trial_number=1,
+    )
+
+    patches, new = form_existing_row_value_patches(
+        session=SimpleNamespace(),
+        task_id="TAS1",
+        block_id="BLK1",
+        existing_data_rows=TaskPropertyData(parent_id="TAS1", data=[]),
+        properties=[prop],
+    )
+
+    assert patches == []
+    assert new == []
+
+
+def test_resolve_patch_payload_rejects_update_without_value():
+    """Test that a low-level value update requires a new value."""
+    patch = PropertyDataPatchDatum(
+        operation=PatchOperation.UPDATE,
+        id="PTD1",
+        attribute="value",
+        old_value="1",
+    )
+
+    with pytest.raises(ValueError, match="A value is required when adding or updating"):
+        resolve_patch_payload(session=SimpleNamespace(), task_id="TAS1", patch_payload=[patch])
+
+
+def test_resolve_patch_payload_serializes_explicit_delete():
+    """Test that an explicit delete keeps its old value without a new value."""
+    patch = PropertyDataPatchDatum(
+        operation=PatchOperation.DELETE,
+        id="PTD1",
+        attribute="value",
+        old_value="1",
+    )
+
+    payload = resolve_patch_payload(
+        session=SimpleNamespace(), task_id="TAS1", patch_payload=[patch]
+    )
+
+    assert payload == [
+        {"operation": "delete", "attribute": "value", "oldValue": "1", "id": "PTD1"}
+    ]
 
 
 # ---------------------------------------------------------------------------
