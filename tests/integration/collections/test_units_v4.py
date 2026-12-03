@@ -278,14 +278,15 @@ def test_get_by_ids_crosses_chunk_boundary(client: Albert):
 
 
 def test_search_pagination(client: Albert):
-    """Test max_items cap and has_more on the units search paginator."""
-    paginator = client.units_v4.search(max_items=5)
+    """Test that unit search crosses a page boundary and retains result metadata."""
+    paginator = client.units_v4.search(max_items=101)
     results = list(paginator)
-    assert len(results) <= 5
-    assert all(isinstance(u, UnitV4) for u in results)
-    if len(results) == 5:
-        assert paginator.total is None or paginator.total > 5
-        assert paginator.has_more is True
+
+    assert len(results) == 101
+    assert len({unit.id for unit in results}) == 101
+    assert all(isinstance(unit, UnitV4) for unit in results)
+    assert paginator.total is not None and paginator.total > 100
+    assert paginator.has_more is True
 
 
 def test_lookup(client: Albert):

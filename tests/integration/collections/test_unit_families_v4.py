@@ -182,12 +182,14 @@ def test_search_filters(client: Albert):
 
 
 def test_search_pagination(client: Albert):
-    """Test max_items cap and has_more on the unit family search paginator."""
-    paginator = client.unit_families_v4.search(max_items=1)
+    """Test that family search crosses a page boundary and retains result metadata."""
+    paginator = client.unit_families_v4.search(max_items=101)
     results = list(paginator)
 
-    assert len(results) == 1
-    assert paginator.total is None or paginator.total > 1
+    assert len(results) == 101
+    assert len({family.id for family in results}) == 101
+    assert all(isinstance(family, UnitFamilyV4SearchItem) for family in results)
+    assert paginator.total is not None and paginator.total > 100
     assert paginator.has_more is True
 
 
