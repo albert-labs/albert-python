@@ -152,3 +152,61 @@ class CalculateDescriptorsResponse(BaseAlbertModel):
 
     results: list[MoleculeDescriptors]
     """One entry per input SMILES."""
+
+
+class MixtureBasis(str, Enum):
+    """How a mixture's constituent weights are turned into averaging fractions.
+
+    ``MOLE`` (the default) averages by number fraction: what fraction of molecules is
+    each constituent. It needs each constituent's molecular weight, which the service
+    calculates from the SMILES. ``MASS`` averages by weight fraction.
+    """
+
+    MOLE = "mole"
+    MASS = "mass"
+
+
+class MixtureComponent(BaseAlbertModel):
+    """One constituent of a mixture."""
+
+    smiles: str
+    """SMILES of the constituent."""
+
+    weight: float = Field(gt=0)
+    """Relative amount on any consistent scale, such as the percent composition of a raw material."""
+
+
+class MixtureInput(BaseAlbertModel):
+    """One mixture to average descriptors for."""
+
+    id: str | None = Field(default=None)
+    """Caller-chosen label for the mixture, such as an InventoryItem ID. Passed back on the result."""
+
+    composition: list[MixtureComponent] = Field(min_length=1)
+    """The constituents and their weights."""
+
+
+class MixtureDescriptors(BaseAlbertModel):
+    """Averaged descriptor values for one mixture."""
+
+    id: str | None
+    """The label submitted with the mixture."""
+
+    basis: MixtureBasis
+    """The averaging basis that was used."""
+
+    fractions: list[float]
+    """The fractions used for averaging, in the order the constituents were submitted. They sum to 1."""
+
+    descriptors: list[DescriptorValue]
+    """One entry per averaged descriptor."""
+
+    omitted: list[str] = Field(default_factory=list)
+    """Descriptors left out of ``descriptors`` because a constituent value could not be calculated."""
+
+
+class CalculateMixturesResponse(BaseAlbertModel):
+    """Mixture calculate response."""
+
+    results: list[MixtureDescriptors]
+    """One entry per input mixture."""
