@@ -27,7 +27,7 @@ from albert.resources.interval_combinations import (
     RuleCondition,
     RuleOperator,
 )
-from albert.resources.parameter_groups import ParameterGroup
+from albert.resources.parameter_groups import ParameterGroup, ValueValidation
 from albert.resources.parameters import Parameter, ParameterCategory
 from albert.resources.units import Unit
 
@@ -196,6 +196,11 @@ class ParameterSetpoint(BaseAlbertModel):
 
     intervals: list[Interval] | None = Field(default=None, alias="Intervals")
     """The interval values when the parameter is intervalized. Provide either ``intervals`` or ``value`` (plus ``unit``), not both."""
+
+    validation: list[ValueValidation] | None = Field(
+        default=None, alias="Validation", exclude=True
+    )
+    """Read-only. Validation rules and enum options used to resolve values during combination generation."""
 
     category: ParameterCategory | None = Field(default=None)
     """The category of the parameter: ``SPECIAL`` for an inventory item (Equipment, Consumable, Template), ``NORMAL`` for everything else."""
