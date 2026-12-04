@@ -688,14 +688,29 @@ class DesignSpaceSample(DesignSpaceDescriptions):
     model_config = ConfigDict(extra="allow")
 
 
-class DesignSpaceReferences(BaseAlbertModel):
-    """What references a component of a design space. Powers safe removal."""
+class DesignReferences(BaseAlbertModel):
+    """What uses an ID in a design document, shared by design spaces and model configs."""
 
     model_config = ConfigDict(extra="allow")
 
+    key: str | None = Field(default=None)
+    """The ID that was looked up."""
+
+    present: bool | None = Field(default=None)
+    """Whether the document contains the key at all. False for a typo or an ID that is
+    not in the document, so check it before reading an empty ``references`` as unused."""
+
+    defined_at: list[str] = Field(default_factory=list, alias="definedAt")
+    """Entries (``<collection>/<key>``) where the document itself holds the key, usually
+    zero or one."""
+
     references: list[str] = Field(default_factory=list)
-    """Component paths (``<collection>/<key>``) that point at the requested component,
-    sorted. Empty when nothing does, which is always the case for a constraint."""
+    """Entries (``<collection>/<key>``) that name the key, sorted. Empty when nothing
+    does."""
+
+
+class DesignSpaceReferences(DesignReferences):
+    """What references an ID in a design space. Powers safe removal."""
 
 
 class DesignSpaceApplyResponse(DesignSpaceDescriptions):

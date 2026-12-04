@@ -53,6 +53,7 @@ from albert.resources.targets import Target
 from albert.resources.tasks import BaseTask
 from albert.resources.teams import Team, TeamMember
 from albert.resources.units import Unit
+from albert.resources.units_v4 import UnitV4, UnitV4Origin, UnitV4Type
 from albert.resources.users import User
 from albert.resources.workflows import Workflow
 from albert.resources.worksheets import Worksheet
@@ -176,12 +177,15 @@ def _get_unit_by_name_or_empty(client: Albert, name: str) -> list[Unit]:
     return [unit] if unit is not None else []
 
 
-# The public SDK currently exposes only v3 unit operations, so these fixtures use
-# the authenticated session for v4 unit-family setup and lookups.
-def _get_unit_v4_or_empty(client: Albert, id: str) -> list:
+def _get_unit_v4_or_empty(client: Albert, id: str) -> list[UnitV4]:
     with suppress(NotFoundError):
-        return [client.session.get(f"/api/v4/master-data/units/{id}")]
+        return [client.units_v4.get_by_id(id=id)]
     return []
+
+
+def _get_indexed_unit_families(client: Albert, unit: Unit) -> list[str]:
+    hits = client.units_v4.search(text=unit.name, max_items=20)
+    return [family.id for hit in hits if hit.id == unit.id for family in hit.unit_families or []]
 
 
 def _link_unit_families(values, family_by_unit: dict[str, str]) -> None:
@@ -590,52 +594,34 @@ def seeded_unit_families(client: Albert, seeded_units: list[Unit]) -> dict[str, 
     families = {}
     for unit, reference_symbol in zip(seeded_units, reference_symbols, strict=True):
         current = poll_until(lambda unit=unit: _get_unit_v4_or_empty(client, unit.id))[0]
-        compatible = client.session.get(
-            "/api/v4/master-data/units/compatible",
-            params={"type": "symbol", "value": reference_symbol},
-        ).json()
-        family = compatible["unitFamilies"][0]
-        family_id = family.get("familyId") or family.get("id")
-        try:
-            client.session.post(
-                "/api/v4/master-data/units/setup",
-                json={
-                    "id": unit.id,
-                    "name": current.json()["name"],
-                    "symbol": current.json().get("symbol"),
-                    "type": "Convertible",
-                    "refUnit": reference_symbol,
-                    "unitFamilyId": family_id,
-                },
-                headers={"If-Match": current.headers["ETag"]},
-            )
-        except NotFoundError:
-            client.session.patch(
-                f"/api/v4/master-data/units/{unit.id}",
-                json={"type": "Convertible", "refUnit": reference_symbol},
-                headers={
-                    "Content-Type": "application/merge-patch+json",
-                    "If-Match": current.headers["ETag"],
-                },
-            )
+        compatible = client.units_v4.get_compatible(symbol=reference_symbol)
+        family_id = compatible.unit_families[0].id
+        current.type = UnitV4Type.CONVERTIBLE
+        current.ref_unit = reference_symbol
+        client.units_v4.setup(unit=current, unit_family_id=family_id)
         families[unit.id] = family_id
+
+    # The platform validates a unit/family pairing against the search index, which lags
+    # behind setup. Creating a parameter group before the pairing is indexed is rejected.
+    for unit in seeded_units:
+        poll_until(
+            lambda unit=unit: _get_indexed_unit_families(client, unit),
+            predicate=lambda hits, unit=unit: families[unit.id] in hits,
+            timeout=180.0,
+            interval=3.0,
+        )
     return families
 
 
 @pytest.fixture(scope="session")
-def static_length_units(client: Albert) -> dict[str, dict]:
-    response = client.session.post(
-        "/api/v4/master-data/units/search",
-        json={
-            "text": "m",
-            "origin": ["Albert Managed"],
-            "familyName": ["Length"],
-            "limit": 100,
-        },
-        retry_safe=True,
+def static_length_units(client: Albert) -> dict[str, UnitV4]:
+    units = client.units_v4.search(
+        text="m",
+        origin=[UnitV4Origin.ALBERT_MANAGED],
+        family_name=["Length"],
+        max_items=100,
     )
-    items = response.json().get("items") or response.json().get("Items") or []
-    return {unit["symbol"]: unit for unit in items if unit["symbol"] in {"m", "mm"}}
+    return {unit.symbol: unit for unit in units if unit.symbol in {"m", "mm"}}
 
 
 @pytest.fixture(scope="session")
@@ -828,21 +814,27 @@ def seeded_parameter_groups(
     )
     for group in seeds:
         _link_unit_families(group.parameters or [], seeded_unit_families)
-    seeded = _pmap(
-        lambda parameter_group: client.parameter_groups.create(parameter_group=parameter_group),
-        seeds,
-    )
+    created: list[ParameterGroup] = []
 
-    # Avoid race condition while it populates through DBs
-    time.sleep(1.5)
+    def _create(parameter_group: ParameterGroup) -> ParameterGroup:
+        group = client.parameter_groups.create(parameter_group=parameter_group)
+        created.append(group)
+        return group
 
-    yield seeded
+    try:
+        seeded = _pmap(_create, seeds)
 
-    _delete_all(
-        lambda parameter_group: client.parameter_groups.delete(id=parameter_group.id),
-        seeded,
-        NotFoundError,
-    )
+        # Avoid race condition while it populates through DBs
+        time.sleep(1.5)
+
+        yield seeded
+    finally:
+        # Also covers a partial failure, so created groups do not block parameter deletion.
+        _delete_all(
+            lambda parameter_group: client.parameter_groups.delete(id=parameter_group.id),
+            created,
+            NotFoundError,
+        )
 
 
 # PUT on lots is currently bugged. Teams discussion ongoing
