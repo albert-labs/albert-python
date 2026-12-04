@@ -183,6 +183,11 @@ def _get_unit_v4_or_empty(client: Albert, id: str) -> list[UnitV4]:
     return []
 
 
+def _get_indexed_unit_families(client: Albert, unit: Unit) -> list[str]:
+    hits = client.units_v4.search(text=unit.name, max_items=20)
+    return [family.id for hit in hits if hit.id == unit.id for family in hit.unit_families or []]
+
+
 def _link_unit_families(values, family_by_unit: dict[str, str]) -> None:
     for value in values:
         if value.unit is not None:
@@ -595,6 +600,16 @@ def seeded_unit_families(client: Albert, seeded_units: list[Unit]) -> dict[str, 
         current.ref_unit = reference_symbol
         client.units_v4.setup(unit=current, unit_family_id=family_id)
         families[unit.id] = family_id
+
+    # The platform validates a unit/family pairing against the search index, which lags
+    # behind setup. Creating a parameter group before the pairing is indexed is rejected.
+    for unit in seeded_units:
+        poll_until(
+            lambda unit=unit: _get_indexed_unit_families(client, unit),
+            predicate=lambda hits, unit=unit: families[unit.id] in hits,
+            timeout=180.0,
+            interval=3.0,
+        )
     return families
 
 
@@ -799,21 +814,27 @@ def seeded_parameter_groups(
     )
     for group in seeds:
         _link_unit_families(group.parameters or [], seeded_unit_families)
-    seeded = _pmap(
-        lambda parameter_group: client.parameter_groups.create(parameter_group=parameter_group),
-        seeds,
-    )
+    created: list[ParameterGroup] = []
 
-    # Avoid race condition while it populates through DBs
-    time.sleep(1.5)
+    def _create(parameter_group: ParameterGroup) -> ParameterGroup:
+        group = client.parameter_groups.create(parameter_group=parameter_group)
+        created.append(group)
+        return group
 
-    yield seeded
+    try:
+        seeded = _pmap(_create, seeds)
 
-    _delete_all(
-        lambda parameter_group: client.parameter_groups.delete(id=parameter_group.id),
-        seeded,
-        NotFoundError,
-    )
+        # Avoid race condition while it populates through DBs
+        time.sleep(1.5)
+
+        yield seeded
+    finally:
+        # Also covers a partial failure, so created groups do not block parameter deletion.
+        _delete_all(
+            lambda parameter_group: client.parameter_groups.delete(id=parameter_group.id),
+            created,
+            NotFoundError,
+        )
 
 
 # PUT on lots is currently bugged. Teams discussion ongoing
