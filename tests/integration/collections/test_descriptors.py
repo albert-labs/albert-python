@@ -102,3 +102,14 @@ def test_calculate_mixtures_averages_over_composition(client: Albert) -> None:
     assert pure.fractions == [1.0]
     ethanol = client.descriptors.calculate(smiles=["CCO"], names=["MolecularWeight"])
     assert pure.descriptors[0].value.value == pytest.approx(ethanol[0].descriptors[0].value.value)
+
+
+@pytest.mark.xfail(
+    reason="Preset membership on the descriptor catalog rolls out with the next descriptor-service release (ML-2298)",
+    strict=False,
+)
+def test_list_descriptor_info_includes_presets(client: Albert) -> None:
+    """Test that catalog entries carry their application preset tags."""
+    items = {item.name: item for item in client.descriptors.list_info(all=True)}
+    assert set(items["PrimaryAmineCount"].presets) == {"nitrogen_aminosilane", "surface_asd"}
+    assert items["MolecularWeight"].presets == []
