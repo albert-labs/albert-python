@@ -685,6 +685,18 @@ def test_parameter_validation_patch_unset_is_no_op():
     assert patch is None
 
 
+def test_parameter_validation_patch_appended_default_list_emits_update():
+    """Test that appending to the default validation list emits the change."""
+    updated = _pv()
+    validation = ValueValidation(datatype=DataType.NUMBER, min="0")
+    updated.validation.append(validation)
+
+    patch = parameter_validation_patch(_pv(validation=[]), updated)
+
+    assert patch.operation == "update"
+    assert patch.new_value == [validation]
+
+
 def test_parameter_validation_patch_same_datatype_unchanged_is_no_op():
     """Test that an unchanged, non-enum validation list emits no patch."""
     validation = [ValueValidation(datatype=DataType.NUMBER, min="0")]
@@ -1563,6 +1575,23 @@ def test_generate_parameter_group_patches_parameters_left_unset_is_not_touched()
 
     assert general_patches.data == []
     assert new_params == []
+    assert enum_patches == {}
+
+
+def test_generate_parameter_group_patches_appended_default_list_adds_parameter():
+    """Test that appending to the default parameter list adds the new row."""
+    existing = _parameter_group(parameters=[_pv(id="PRM1", sequence="1", value="a")])
+    updated = _parameter_group(name="Renamed")
+    updated.parameters.append(_pv(id="PRM2", sequence=None, value="b"))
+
+    general_patches, new_params, enum_patches = generate_parameter_group_patches(
+        initial_patches=PatchPayload(data=[]),
+        updated_parameter_group=updated,
+        existing_parameter_group=existing,
+    )
+
+    assert general_patches.data == []
+    assert [parameter.id for parameter in new_params] == ["PRM2"]
     assert enum_patches == {}
 
 
