@@ -94,7 +94,18 @@ from tests.integration.seeding import (
 )
 from tests.utils.wait import poll_until
 
-_HEAVY_XDIST_GROUPS = ("tasks", "sheets", "sheetcolumns", "inventory", "projects", "datatemplates")
+# Ordered by serial run time, longest first. A group runs on one worker, so one that
+# starts late leaves the other workers idle while it finishes alone.
+_HEAVY_XDIST_GROUPS = (
+    "sheets",
+    "tasks",
+    "sheetcalculationedits",
+    "sheetcalculations",
+    "sheetcolumns",
+    "datatemplates",
+    "inventory",
+    "projects",
+)
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
