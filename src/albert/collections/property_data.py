@@ -179,6 +179,43 @@ class PropertyDataCollection(BaseCollection):
         super().__init__(session=session)
         self.base_path = f"/api/{PropertyDataCollection._api_version}/propertydata"
 
+    @staticmethod
+    def _generate_inventory_property_patch(
+        *,
+        property_data: InventoryDataColumn,
+        existing_id: str,
+        existing_value: str | None,
+    ) -> PropertyDataPatchDatum | None:
+        """Build the change for an existing inventory property value."""
+        if "value" not in property_data.model_fields_set:
+            return None
+        new_value = property_data.value
+        if new_value is None:
+            if existing_value is None:
+                return None
+            return PropertyDataPatchDatum(
+                operation=PatchOperation.DELETE,
+                id=existing_id,
+                attribute="value",
+                old_value=existing_value,
+            )
+        if existing_value is None:
+            return PropertyDataPatchDatum(
+                operation=PatchOperation.ADD,
+                id=existing_id,
+                attribute="value",
+                new_value=new_value,
+            )
+        if existing_value == new_value:
+            return None
+        return PropertyDataPatchDatum(
+            operation=PatchOperation.UPDATE,
+            id=existing_id,
+            attribute="value",
+            new_value=new_value,
+            old_value=existing_value,
+        )
+
     @validate_call
     def get_properties_on_inventory(self, *, inventory_id: InventoryId) -> InventoryPropertyData:
         """Get all property data attached to an inventory item.
@@ -300,6 +337,8 @@ class PropertyDataCollection(BaseCollection):
         InventoryPropertyData
             The item's properties after the update.
         """
+        if "value" not in property_data.model_fields_set:
+            return self.get_properties_on_inventory(inventory_id=inventory_id)
         existing_properties = self.get_properties_on_inventory(inventory_id=inventory_id)
         existing_value = None
         existing_id = None
@@ -319,31 +358,21 @@ class PropertyDataCollection(BaseCollection):
         if existing_id is None:
             # No property-data record exists for this column, so there is nothing
             # to patch; add the value instead.
+            if property_data.value is None:
+                return existing_properties
             self.add_properties_to_inventory(inventory_id=inventory_id, properties=[property_data])
             return self.get_properties_on_inventory(inventory_id=inventory_id)
-        if existing_value is not None:
-            payload = [
-                PropertyDataPatchDatum(
-                    operation=PatchOperation.UPDATE,
-                    id=existing_id,
-                    attribute="value",
-                    new_value=property_data.value,
-                    old_value=existing_value,
-                )
-            ]
-        else:
-            payload = [
-                PropertyDataPatchDatum(
-                    operation=PatchOperation.ADD,
-                    id=existing_id,
-                    attribute="value",
-                    new_value=property_data.value,
-                )
-            ]
+        patch = self._generate_inventory_property_patch(
+            property_data=property_data,
+            existing_id=existing_id,
+            existing_value=existing_value,
+        )
+        if patch is None:
+            return existing_properties
 
         self.session.patch(
             url=f"{self.base_path}/{inventory_id}",
-            json=[x.model_dump(exclude_none=True, by_alias=True, mode="json") for x in payload],
+            json=[patch.model_dump(exclude_none=True, by_alias=True, mode="json")],
         )
         return self.get_properties_on_inventory(inventory_id=inventory_id)
 

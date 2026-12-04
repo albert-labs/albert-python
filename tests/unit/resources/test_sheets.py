@@ -183,6 +183,56 @@ def test_cell_changes_leave_existing_format_alone_when_unset():
     assert all(datum.operation != "delete" for datum in payload["data"])
 
 
+def test_cell_changes_value_only_update_preserves_unset_calculation_and_bounds():
+    """Test that a value-only edit leaves calculation and bounds unchanged."""
+    sheet = _sheet_with_formatted_cell()
+    current = Cell(
+        colId="COL1",
+        rowId="ROW1",
+        value="1",
+        calculation="=COL1ROW2",
+        minValue="0",
+        maxValue="10",
+        type=CellType.INVENTORY,
+        design_id="DES1",
+    )
+    cell = Cell(colId="COL1", rowId="ROW1", value="2", type=CellType.INVENTORY, design_id="DES1")
+
+    payload = sheet._get_cell_changes(cell=cell, current_cell=current)
+
+    assert payload is not None
+    assert [
+        (datum.attribute, datum.operation, datum.old_value, datum.new_value)
+        for datum in payload["data"]
+    ] == [("cell", "update", "1", "2")]
+
+
+def test_cell_changes_bounds_only_update_preserves_unset_value_calculation_and_other_bound():
+    """Test that a bounds-only edit leaves the other cell attributes unchanged."""
+    sheet = _sheet_with_formatted_cell()
+    current = Cell(
+        colId="COL1",
+        rowId="ROW1",
+        value="1",
+        calculation="=COL1ROW2",
+        minValue="0",
+        maxValue="10",
+        type=CellType.INVENTORY,
+        design_id="DES1",
+    )
+    cell = Cell(
+        colId="COL1", rowId="ROW1", minValue="2", type=CellType.INVENTORY, design_id="DES1"
+    )
+
+    payload = sheet._get_cell_changes(cell=cell, current_cell=current)
+
+    assert payload is not None
+    assert [
+        (datum.attribute, datum.operation, datum.old_value, datum.new_value)
+        for datum in payload["data"]
+    ] == [("minValue", "update", "0", "2")]
+
+
 def test_cell_changes_send_explicit_format_as_update():
     sheet = _sheet_with_formatted_cell()
     cell = Cell(
@@ -2228,6 +2278,182 @@ def test_update_cells_applies_writes_to_the_cached_grid(offline_session):
     assert cached_grid.at["DES1#ROW2", "COL1#INVF0"].value == "25"
     assert cached_grid.at["DES1#ROW1", "COL1#INVF0"].value == "25"
     assert len([c for c in responses.calls if c.request.method == "GET"]) == 1
+
+
+@responses.activate
+def test_update_cells_partial_bounds_preserve_other_cached_attributes(offline_session):
+    """Test that a partial bounds write preserves cached values, formulas, and totals."""
+    sheet = _products_sheet(session=offline_session)
+    _register_products_grid()
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
+
+    grid = sheet.product_design.grid
+    coordinates = ("DES1#ROW2", "COL1#INVF0")
+    current = grid.at[coordinates[0], coordinates[1]].model_copy(
+        update={"calculation": "=COL1ROW1", "max_value": "20.000000000"}
+    )
+    grid.at[coordinates[0], coordinates[1]] = current
+    total_before = grid.at["DES1#ROW1", "COL1#INVF0"].value
+    partial = Cell(
+        colId="COL1",
+        rowId="ROW2",
+        minValue="5",
+        type=current.type,
+        row_type=current.row_type,
+        design_id="DES1",
+    )
+
+    updated, failed = sheet.update_cells(refresh=False, cells=[partial])
+
+    assert len(updated) == 1
+    assert failed == []
+    cached = sheet.product_design.grid.at[coordinates[0], coordinates[1]]
+    assert cached.value == current.value
+    assert cached.calculation == "=COL1ROW1"
+    assert cached.min_value == "5.000000000"
+    assert cached.max_value == "20.000000000"
+    assert sheet.product_design.grid.at["DES1#ROW1", "COL1#INVF0"].value == total_before
+
+
+@responses.activate
+def test_update_cells_explicit_value_clear_invalidates_cache(offline_session):
+    """Test that clearing a value invalidates the cached grid."""
+    sheet = _products_sheet(session=offline_session)
+    _register_products_grid()
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
+
+    grid = sheet.product_design.grid
+    coordinates = ("DES1#ROW2", "COL1#INVF0")
+    current = grid.at[coordinates[0], coordinates[1]].model_copy(
+        update={"min_value": "1.000000000", "max_value": "20.000000000"}
+    )
+    grid.at[coordinates[0], coordinates[1]] = current
+    partial = current.model_copy(update={"value": ""})
+
+    updated, failed = sheet.update_cells(refresh=False, cells=[partial])
+
+    assert len(updated) == 1
+    assert failed == []
+    assert sheet.product_design._grid is None
+
+
+@responses.activate
+def test_update_cells_value_clear_with_changed_bound_invalidates_cache(offline_session):
+    """Test that a value deletion with a bound rewrite also invalidates the cache."""
+    sheet = _products_sheet(session=offline_session)
+    _register_products_grid()
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
+
+    grid = sheet.product_design.grid
+    coordinates = ("DES1#ROW2", "COL1#INVF0")
+    current = grid.at[coordinates[0], coordinates[1]].model_copy(
+        update={"min_value": "1.000000000", "max_value": "20.000000000"}
+    )
+    grid.at[coordinates[0], coordinates[1]] = current
+    partial = current.model_copy(update={"value": "", "min_value": "2.000000000"})
+
+    updated, failed = sheet.update_cells(refresh=False, cells=[partial])
+
+    assert len(updated) == 1
+    assert failed == []
+    assert sheet.product_design._grid is None
+
+
+@responses.activate
+def test_update_cells_failed_value_clear_is_not_cached_by_later_write(offline_session):
+    """Test that a later bounds write does not cache a rejected value clear."""
+    sheet = _products_sheet(session=offline_session)
+    _register_products_grid()
+    responses.patch(
+        f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values",
+        status=206,
+        json={
+            "error": "Some values are not updated properly. Try again!",
+            "FailedItems": [{"id": {"rowId": "ROW2", "colId": "COL1"}, "msg": "locked"}],
+        },
+    )
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
+
+    cell = sheet.product_design.grid.at["DES1#ROW2", "COL1#INVF0"]
+    _, failed = sheet.update_cells(
+        refresh=False, cells=[cell.model_copy(update={"value": "", "min_value": "2"})]
+    )
+
+    assert len(failed) == 1
+    cached = sheet.product_design.grid.at["DES1#ROW2", "COL1#INVF0"]
+    assert cached.value == "10"
+    assert cached.min_value == "2.000000000"
+
+
+@responses.activate
+def test_update_cells_empty_object_value_invalidates_cache(offline_session):
+    """Test that an empty-object value deletion invalidates the cached grid."""
+    sheet = _products_sheet(session=offline_session)
+    _register_products_grid()
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
+
+    cell = sheet.product_design.grid.at["DES1#ROW2", "COL1#INVF0"]
+    updated, failed = sheet.update_cells(
+        refresh=False, cells=[cell.model_copy(update={"value": {}})]
+    )
+
+    assert len(updated) == 1
+    assert failed == []
+    assert sheet.product_design._grid is None
+
+
+@responses.activate
+def test_update_cells_format_only_write_to_empty_cell_preserves_cache(offline_session):
+    """Test that formatting an already-empty cell does not invalidate the cache."""
+    sheet = _products_sheet(session=offline_session)
+    _register_products_grid()
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
+
+    grid = sheet.product_design.grid
+    coordinates = ("DES1#ROW2", "COL1#INVF0")
+    current = grid.at[coordinates[0], coordinates[1]].model_copy(update={"value": ""})
+    grid.at[coordinates[0], coordinates[1]] = current
+    partial = current.model_copy(update={"format": {"precision": 2}})
+
+    updated, failed = sheet.update_cells(refresh=False, cells=[partial])
+
+    assert len(updated) == 1
+    assert failed == []
+    cached = sheet.product_design.grid.at[coordinates[0], coordinates[1]]
+    assert cached.value == ""
+    assert cached.format == {"precision": 2}
+
+
+@pytest.mark.parametrize("attribute", ["min_value", "max_value"])
+@responses.activate
+def test_update_cells_explicit_bound_clear_removes_cached_bound(offline_session, attribute):
+    """Test that clearing a bound removes it instead of caching zero."""
+    sheet = _products_sheet(session=offline_session)
+    _register_products_grid()
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
+
+    grid = sheet.product_design.grid
+    coordinates = ("DES1#ROW2", "COL1#INVF0")
+    current = grid.at[coordinates[0], coordinates[1]].model_copy(
+        update={"min_value": "1.000000000", "max_value": "20.000000000"}
+    )
+    grid.at[coordinates[0], coordinates[1]] = current
+    partial = Cell(
+        colId="COL1",
+        rowId="ROW2",
+        type=current.type,
+        row_type=current.row_type,
+        design_id="DES1",
+        **{Cell.model_fields[attribute].alias: ""},
+    )
+
+    updated, failed = sheet.update_cells(refresh=False, cells=[partial])
+
+    assert len(updated) == 1
+    assert failed == []
+    cached = sheet.product_design.grid.at[coordinates[0], coordinates[1]]
+    assert getattr(cached, attribute) is None
+    assert cached.value == current.value
 
 
 @responses.activate
