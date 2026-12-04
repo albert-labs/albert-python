@@ -16,6 +16,7 @@ from albert.resources.workflows import (
     Workflow,
 )
 from albert.utils.interval_combinations import (
+    _resolve_enum_interval_value,
     _to_number,
     condition_matches_param,
     generate_interval_combinations,
@@ -200,6 +201,77 @@ def test_condition_matches_param_empty_values():
     assert condition_matches_param(empty_param, cond_ne_val)
 
 
+@pytest.mark.parametrize(
+    "value",
+    ["NW", "Northwest", "ENM1403"],
+    ids=["text", "original-text", "id"],
+)
+def test_resolve_enum_interval_value_matches_option_text_or_id(value):
+    """Test that enum options resolve by display text, original text, or ID."""
+    parameter = {
+        "Validation": [
+            {
+                "datatype": "enum",
+                "value": [{"id": "ENM1403", "text": "NW", "originalText": "Northwest"}],
+            }
+        ]
+    }
+
+    resolved = _resolve_enum_interval_value(value, parameter)
+
+    assert resolved == {"id": "ENM1403", "value": "Northwest"}
+
+
+def test_resolve_enum_interval_value_uses_first_duplicate_match():
+    """Test that duplicate enum display text resolves to the first option."""
+    parameter = {
+        "Validation": [
+            {
+                "datatype": "enum",
+                "value": [
+                    {"id": "ENM1", "text": "Same"},
+                    {"id": "ENM2", "text": "Same"},
+                ],
+            }
+        ]
+    }
+
+    resolved = _resolve_enum_interval_value("Same", parameter)
+
+    assert resolved == {"id": "ENM1", "value": "Same"}
+
+
+@pytest.mark.parametrize("value", ["", None, 25, {"id": "ENM1", "value": "Option A"}])
+def test_resolve_enum_interval_value_leaves_empty_and_non_string_values_unchanged(value):
+    """Test that empty, non-string, and resolved values pass through unchanged."""
+    parameter = {
+        "Validation": [{"datatype": "enum", "value": [{"id": "ENM1", "text": "Option A"}]}]
+    }
+
+    resolved = _resolve_enum_interval_value(value, parameter)
+
+    assert resolved == value
+
+
+@pytest.mark.parametrize(
+    "parameter",
+    [
+        {},
+        {"Validation": []},
+        {"Validation": [{"datatype": "string", "value": "NW"}]},
+        {"Validation": [{"datatype": "enum", "value": [{"id": "ENM1", "text": "Other"}]}]},
+        {"Validation": [{"datatype": "enum", "value": "invalid"}]},
+    ],
+    ids=["no-validation", "empty-validation", "non-enum", "unmatched", "invalid-options"],
+)
+def test_resolve_enum_interval_value_leaves_unresolved_values_unchanged(parameter):
+    """Test that values remain unchanged when no enum option can be resolved."""
+
+    resolved = _resolve_enum_interval_value("NW", parameter)
+
+    assert resolved == "NW"
+
+
 def test_generate_combinations_no_intervals():
     """Test that a workflow with no intervals yields an empty combinations payload."""
     wf = Workflow(
@@ -217,6 +289,94 @@ def test_generate_combinations_no_intervals():
     payload = generate_interval_combinations(wf)
     assert isinstance(payload, IntervalCombinationPayload)
     assert payload.combinations == []
+
+
+def test_generate_combinations_resolves_enum_interval_values():
+    """Test that enum intervals use their option IDs and original display values."""
+    workflow = Workflow(
+        name="Enum screen",
+        parameter_group_setpoints=[
+            ParameterGroupSetpoints(
+                id="PRG1",
+                row_id="ROW_G1",
+                parameter_setpoints=[
+                    ParameterSetpoint.model_validate(
+                        {
+                            "id": "PRM1",
+                            "rowId": "ROW_P1",
+                            "Validation": [
+                                {
+                                    "datatype": "enum",
+                                    "value": [
+                                        {
+                                            "id": "ENM1403",
+                                            "text": "NW",
+                                            "originalText": "Northwest",
+                                        }
+                                    ],
+                                }
+                            ],
+                            "Intervals": [{"value": "NW", "rowId": "ROW1"}],
+                        }
+                    )
+                ],
+            )
+        ],
+    )
+
+    payload = generate_interval_combinations(workflow)
+
+    parameter = payload.combinations[0].parameter_groups[0].parameters[0]
+    assert parameter.value == {"id": "ENM1403", "value": "Northwest"}
+
+
+def test_generate_combinations_evaluates_rules_on_resolved_enum_values():
+    """Test that enum rules match the original display value after resolution."""
+    workflow = Workflow(
+        name="Enum rule screen",
+        parameter_group_setpoints=[
+            ParameterGroupSetpoints(
+                id="PRG1",
+                row_id="ROW_G1",
+                parameter_setpoints=[
+                    ParameterSetpoint.model_validate(
+                        {
+                            "id": "PRM1",
+                            "rowId": "ROW_P1",
+                            "Validation": [
+                                {
+                                    "datatype": "enum",
+                                    "value": [
+                                        {
+                                            "id": "ENM1403",
+                                            "text": "NW",
+                                            "originalText": "Northwest",
+                                        }
+                                    ],
+                                }
+                            ],
+                            "Intervals": [{"value": "NW", "rowId": "ROW1"}],
+                        }
+                    )
+                ],
+            )
+        ],
+    )
+    rule = ExclusionRule(
+        name="Northwest only",
+        conditions=[
+            RuleCondition(
+                parameter_group_id="PRG1",
+                parameter_id="PRM1",
+                operator=RuleOperator.EQ,
+                value="Northwest",
+            )
+        ],
+    )
+
+    payload = generate_interval_combinations(workflow, rules=[rule], intervals_start_from="none")
+
+    assert len(payload.combinations) == 1
 
 
 def test_generate_combinations_dual_mode_exclude_and_include():

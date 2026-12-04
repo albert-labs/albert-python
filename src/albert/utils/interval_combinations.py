@@ -272,6 +272,36 @@ def _get_field(obj: Any, attr: str, alias: str | None = None, default: Any = Non
     return default
 
 
+def _resolve_enum_interval_value(value: Any, parameter: Any) -> Any:
+    """Resolve the first enum option matching a display value, original value, or ID."""
+    if not isinstance(value, str) or not value:
+        return value
+
+    validations = _get_field(parameter, "validation", alias="Validation", default=[]) or []
+    if not validations:
+        return value
+
+    validation = validations[0]
+    datatype = _get_field(validation, "datatype")
+    if isinstance(datatype, Enum):
+        datatype = datatype.value
+    if datatype != "enum":
+        return value
+
+    options = _get_field(validation, "value", default=[]) or []
+    if not isinstance(options, list):
+        return value
+
+    for option in options:
+        text = _get_field(option, "text")
+        original_text = _get_field(option, "original_text", alias="originalText")
+        option_id = _get_field(option, "id")
+        if value in (text, original_text, option_id):
+            return {"id": option_id, "value": original_text or text}
+
+    return value
+
+
 def generate_interval_combinations(
     workflow: Workflow | Sequence[ParameterGroupSetpoints] | list[dict[str, Any]],
     rules: list[ExclusionRule] | None = None,
@@ -443,7 +473,7 @@ def generate_interval_combinations(
             next_combos: list[dict[str, Any]] = []
             for base in combos:
                 for iv in sp_ivs:
-                    iv_val = _get_field(iv, "value")
+                    iv_val = _resolve_enum_interval_value(_get_field(iv, "value"), sp)
                     iv_row_id = _get_field(iv, "row_id", alias="rowId")
                     if not iv_row_id:
                         raise AlbertException(
