@@ -2359,6 +2359,71 @@ def test_update_cells_value_clear_with_changed_bound_invalidates_cache(offline_s
     assert sheet.product_design._grid is None
 
 
+@responses.activate
+def test_update_cells_failed_value_clear_is_not_cached_by_later_write(offline_session):
+    """Test that a later bounds write does not cache a rejected value clear."""
+    sheet = _products_sheet(session=offline_session)
+    _register_products_grid()
+    responses.patch(
+        f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values",
+        status=206,
+        json={
+            "error": "Some values are not updated properly. Try again!",
+            "FailedItems": [{"id": {"rowId": "ROW2", "colId": "COL1"}, "msg": "locked"}],
+        },
+    )
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
+
+    cell = sheet.product_design.grid.at["DES1#ROW2", "COL1#INVF0"]
+    _, failed = sheet.update_cells(
+        refresh=False, cells=[cell.model_copy(update={"value": "", "min_value": "2"})]
+    )
+
+    assert len(failed) == 1
+    cached = sheet.product_design.grid.at["DES1#ROW2", "COL1#INVF0"]
+    assert cached.value == "10"
+    assert cached.min_value == "2.000000000"
+
+
+@responses.activate
+def test_update_cells_empty_object_value_invalidates_cache(offline_session):
+    """Test that an empty-object value deletion invalidates the cached grid."""
+    sheet = _products_sheet(session=offline_session)
+    _register_products_grid()
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
+
+    cell = sheet.product_design.grid.at["DES1#ROW2", "COL1#INVF0"]
+    updated, failed = sheet.update_cells(
+        refresh=False, cells=[cell.model_copy(update={"value": {}})]
+    )
+
+    assert len(updated) == 1
+    assert failed == []
+    assert sheet.product_design._grid is None
+
+
+@responses.activate
+def test_update_cells_format_only_write_to_empty_cell_preserves_cache(offline_session):
+    """Test that formatting an already-empty cell does not invalidate the cache."""
+    sheet = _products_sheet(session=offline_session)
+    _register_products_grid()
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
+
+    grid = sheet.product_design.grid
+    coordinates = ("DES1#ROW2", "COL1#INVF0")
+    current = grid.at[coordinates[0], coordinates[1]].model_copy(update={"value": ""})
+    grid.at[coordinates[0], coordinates[1]] = current
+    partial = current.model_copy(update={"format": {"precision": 2}})
+
+    updated, failed = sheet.update_cells(refresh=False, cells=[partial])
+
+    assert len(updated) == 1
+    assert failed == []
+    cached = sheet.product_design.grid.at[coordinates[0], coordinates[1]]
+    assert cached.value == ""
+    assert cached.format == {"precision": 2}
+
+
 @pytest.mark.parametrize("attribute", ["min_value", "max_value"])
 @responses.activate
 def test_update_cells_explicit_bound_clear_removes_cached_bound(offline_session, attribute):

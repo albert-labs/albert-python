@@ -2183,7 +2183,9 @@ class Sheet(BaseSessionResource):  # noqa:F811
         design._groups_cache = None
         self._grid = None
 
-    def _apply_cells_to_cached_grids(self, *, cells: list[Cell]) -> None:
+    def _apply_cells_to_cached_grids(
+        self, *, cells: list[Cell], deleted_cell_keys: set[tuple[str, str, str]]
+    ) -> None:
         """Apply written cells to the cached grids so they stay current.
 
         The column's cached Total cell moves by the same amount, matching the
@@ -2209,7 +2211,7 @@ class Sheet(BaseSessionResource):  # noqa:F811
             row_types = {row.row_id: row.type for row in design._rows or []}
             column_types = {column.column_id: column.type for column in design._columns or []}
             for cell in design_cells:
-                if "value" in cell.model_fields_set and cell.value in (None, ""):
+                if (cell.design_id, cell.row_id, cell.column_id) in deleted_cell_keys:
                     design._grid = None
                     continue
                 column_label = column_labels.get(cell.column_id)
@@ -2242,7 +2244,6 @@ class Sheet(BaseSessionResource):  # noqa:F811
                         if attribute in cell.model_fields_set
                     }
                     if "format" in cell.model_fields_set and cell.format:
-                        update["format"] = cell.format
                         update["format"] = cell.format
                     cell_to_cache = previous.model_copy(update=update)
                 else:
@@ -4040,7 +4041,41 @@ class Sheet(BaseSessionResource):  # noqa:F811
                             updated_keys.add(key)
                             updated.append(c)
                     if not refresh:
-                        self._apply_cells_to_cached_grids(cells=cell_results[0])
+                        payload_by_key = {
+                            (payload["Id"]["rowId"], payload["Id"]["colId"]): payload
+                            for payload in chunk_payloads
+                        }
+                        attribute_by_api_name = {
+                            "cell": "value",
+                            "calculation": "calculation",
+                            "minValue": "min_value",
+                            "maxValue": "max_value",
+                            "cellFormat": "format",
+                        }
+                        cache_cells = []
+                        deleted_cell_keys = set()
+                        for c in cell_results[0]:
+                            key = (c.design_id, c.row_id, c.column_id)
+                            payload = payload_by_key[(c.row_id, c.column_id)]
+                            cache_values = {
+                                "column_id": c.column_id,
+                                "row_id": c.row_id,
+                                "row_label_name": c.row_label_name,
+                                "type": c.type,
+                                "row_type": c.row_type,
+                                "name": c.name,
+                                "design_id": c.design_id,
+                                "inventory_id": c.inventory_id,
+                            }
+                            for datum in payload["data"]:
+                                attribute = attribute_by_api_name[datum.attribute]
+                                cache_values[attribute] = getattr(c, attribute)
+                                if datum.attribute == "cell" and datum.operation == "delete":
+                                    deleted_cell_keys.add(key)
+                            cache_cells.append(Cell.model_construct(**cache_values))
+                        self._apply_cells_to_cached_grids(
+                            cells=cache_cells, deleted_cell_keys=deleted_cell_keys
+                        )
                     for c in cell_results[1]:
                         key = (c.design_id, c.row_id, c.column_id)
                         if key not in failed_keys:
