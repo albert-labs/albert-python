@@ -12,6 +12,8 @@ from urllib3.util.retry import Retry
 import albert
 from albert.core.auth.credentials import AlbertClientCredentials
 from albert.core.auth.sso import AlbertSSOClient
+from albert.core.logging import logger
+from albert.core.proxy import ProxyResolver, resolve_proxies
 from albert.exceptions import handle_http_errors
 
 DEFAULT_TIMEOUT = (10, 300)
@@ -81,6 +83,18 @@ class AlbertSession(requests.Session):
         rather than being sent alongside it. ``Authorization`` is set per
         request from the session's own credentials and cannot be overridden
         here.
+    proxies : Mapping[str, str], optional
+        Static proxy URLs keyed by scheme, for example
+        ``{"https": "http://proxy.company.com:8080"}``. Applied to every call
+        made through this session, including file uploads. When
+        `proxy_resolver` is set, the resolver's per-call decision takes
+        precedence.
+    proxy_resolver : ProxyResolver, optional
+        A callable that decides, for each call, which proxy to use. Called
+        with the full destination URL and returns the proxy URL for that
+        call, or ``None`` for a direct connection that bypasses proxies
+        inherited from the environment and any static `proxies`. Applied to
+        every call made through this session, including file uploads.
     """
 
     def __init__(
@@ -92,10 +106,20 @@ class AlbertSession(requests.Session):
         retries: int | None = None,
         timeout: float | tuple[float, float] | None = DEFAULT_TIMEOUT,
         headers: Mapping[str, str] | None = None,
+        proxies: Mapping[str, str] | None = None,
+        proxy_resolver: ProxyResolver | None = None,
     ):
         super().__init__()
         self.base_url = base_url
         self._timeout = timeout
+        if proxies:
+            self.proxies.update(proxies)
+        self._proxy_resolver = proxy_resolver
+        if proxies and proxy_resolver is not None:
+            logger.warning(
+                "Both `proxies` and `proxy_resolver` were provided. The resolver decides "
+                "the proxy for each call, so the static proxies are ignored."
+            )
         self.headers.update(
             {
                 "Content-Type": "application/json",
@@ -150,6 +174,8 @@ class AlbertSession(requests.Session):
         if params:
             qs = urlencode(params, doseq=True, quote_via=quote)
             full_url = f"{full_url}?{qs}"
+        if self._proxy_resolver is not None:
+            kwargs["proxies"] = resolve_proxies(self._proxy_resolver, full_url)
 
         marker = _retry_safe_request.set(retry_safe)
         try:
@@ -164,8 +190,9 @@ class AlbertSession(requests.Session):
         """Upload file contents to a pre-signed storage URL.
 
         The URL is self-authenticating, so no Albert credentials are sent with
-        the upload. The session's retry and timeout configuration applies, and
-        an error is raised if the storage service rejects the upload.
+        the upload. The session's retry, timeout, and proxy configuration
+        applies, and an error is raised if the storage service rejects the
+        upload.
 
         Parameters
         ----------
@@ -188,6 +215,9 @@ class AlbertSession(requests.Session):
             If the upload cannot be delivered after the configured retries. The
             message omits the signed URL's query.
         """
+        proxies = None
+        if self._proxy_resolver is not None:
+            proxies = resolve_proxies(self._proxy_resolver, url)
         try:
             with handle_http_errors():
                 response = super().request(
@@ -196,6 +226,7 @@ class AlbertSession(requests.Session):
                     data=data,
                     headers={"Content-Type": content_type, "Authorization": None},
                     timeout=self._timeout,
+                    proxies=proxies,
                 )
                 if response.status_code >= 400:
                     # A signed URL carries temporary access material in its query, and the

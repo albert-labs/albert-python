@@ -75,6 +75,28 @@ export ALBERT_CLIENT_SECRET=my-client-secret
 
 ---
 
+## Proxy configuration
+
+Proxy routing is configured in code when constructing the client, not through an environment variable.
+
+If your network requires a fixed proxy, pass its URLs keyed by scheme:
+
+```python
+from albert import Albert
+
+client = Albert(proxies={"https": "http://proxy.company.com:8080"})
+```
+
+If routing depends on the destination (for example on networks that use a PAC file), pass a `proxy_resolver` callable that returns the proxy URL for each destination, or `None` for a direct connection:
+
+```python
+client = Albert(proxy_resolver=my_resolver)
+```
+
+Proxy configuration applies to everything the SDK does, including file uploads. See [Session](core/session.md#per-call-proxy-resolution) for the full reference, including a PAC example.
+
+---
+
 ## Summary
 
 | Variable               | Purpose                                 | Used By                   |

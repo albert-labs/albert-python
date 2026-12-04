@@ -556,6 +556,206 @@ def test_upload_to_signed_url_connection_failure_omits_signed_query(
     assert "https://storage.example/signed-upload" in str(excinfo.value)
 
 
+# --- proxy configuration -------------------------------------------------------
+
+
+def test_proxies_param_configures_static_proxies():
+    """Test that static proxy URLs are applied to the session."""
+    session = AlbertSession(
+        base_url=UNIT_BASE_URL, token="t", proxies={"https": "http://proxy.corp:8080"}
+    )
+
+    assert session.proxies["https"] == "http://proxy.corp:8080"
+
+
+def _host_routing_resolver(url: str) -> str | None:
+    """Test resolver: one host goes through a proxy, everything else is direct."""
+    return "http://proxy.corp:8080" if "proxied.example" in url else None
+
+
+def _capture_send(monkeypatch: pytest.MonkeyPatch) -> dict:
+    captured = {}
+
+    def fake_send(self, request, **kwargs):
+        captured.update(kwargs)
+        resp = requests.Response()
+        resp.status_code = 200
+        resp.request = request
+        resp._content = b"{}"
+        return resp
+
+    monkeypatch.setattr(requests.Session, "send", fake_send)
+    return captured
+
+
+def test_proxy_resolver_routes_matching_host_through_proxy(monkeypatch: pytest.MonkeyPatch):
+    """Test that a call goes through the proxy the resolver returns for its URL."""
+    captured = _capture_send(monkeypatch)
+    session = AlbertSession(
+        base_url=UNIT_BASE_URL, token="t", proxy_resolver=_host_routing_resolver
+    )
+
+    session.get("https://proxied.example/api/v3/x")
+
+    assert captured["proxies"] == {
+        "http": "http://proxy.corp:8080",
+        "https": "http://proxy.corp:8080",
+    }
+
+
+def test_proxy_resolver_receives_full_url_with_query(monkeypatch: pytest.MonkeyPatch):
+    """Test that the resolver is called with the complete destination URL."""
+    seen = []
+    captured = _capture_send(monkeypatch)
+    session = AlbertSession(base_url=UNIT_BASE_URL, token="t", proxy_resolver=seen.append)
+
+    session.get("/api/v3/x", params={"text": "hello world"})
+
+    assert seen == [f"{UNIT_BASE_URL}/api/v3/x?text=hello%20world"]
+    assert not captured["proxies"]
+
+
+def test_proxy_resolver_direct_decision_uses_no_proxy(monkeypatch: pytest.MonkeyPatch):
+    """Test that a resolver returning None results in a call with no proxy configured."""
+    captured = _capture_send(monkeypatch)
+    session = AlbertSession(
+        base_url=UNIT_BASE_URL, token="t", proxy_resolver=_host_routing_resolver
+    )
+
+    session.get("/api/v3/x")
+
+    assert not captured["proxies"]
+
+
+def test_proxy_resolver_applies_to_signed_url_uploads(monkeypatch: pytest.MonkeyPatch):
+    """Test that storage uploads honor the resolver's decision for the upload URL."""
+    captured = _capture_send(monkeypatch)
+    session = AlbertSession(
+        base_url=UNIT_BASE_URL, token="t", proxy_resolver=_host_routing_resolver
+    )
+
+    session.upload_to_signed_url(
+        url="https://proxied.example/signed-upload", data=b"x", content_type="text/csv"
+    )
+
+    assert captured["proxies"] == {
+        "http": "http://proxy.corp:8080",
+        "https": "http://proxy.corp:8080",
+    }
+
+
+def test_proxy_resolver_direct_decision_bypasses_environment_proxies(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Test that a direct decision ignores proxy settings inherited from the environment."""
+    monkeypatch.setenv("HTTP_PROXY", "http://env-proxy:3128")
+    monkeypatch.setenv("HTTPS_PROXY", "http://env-proxy:3128")
+    monkeypatch.setenv("ALL_PROXY", "http://env-all:3128")
+    captured = _capture_send(monkeypatch)
+    session = AlbertSession(
+        base_url=UNIT_BASE_URL, token="t", proxy_resolver=_host_routing_resolver
+    )
+
+    session.get("/api/v3/x")
+
+    assert not captured["proxies"]
+
+
+def test_proxy_resolver_direct_decision_bypasses_static_proxies(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Test that a direct decision ignores the session's static proxies."""
+    captured = _capture_send(monkeypatch)
+    session = AlbertSession(
+        base_url=UNIT_BASE_URL,
+        token="t",
+        proxy_resolver=_host_routing_resolver,
+        proxies={"https": "http://static:9999", "all": "http://static-all:9999"},
+    )
+
+    session.get("/api/v3/x")
+
+    assert not captured["proxies"]
+
+
+def test_proxy_resolver_proxy_decision_overrides_environment_and_static_proxies(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Test that a resolved proxy wins over environment and static session proxies."""
+    from requests.utils import select_proxy
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://env-proxy:3128")
+    monkeypatch.setenv("ALL_PROXY", "http://env-all:3128")
+    captured = _capture_send(monkeypatch)
+    session = AlbertSession(
+        base_url=UNIT_BASE_URL,
+        token="t",
+        proxy_resolver=_host_routing_resolver,
+        proxies={"https": "http://static:9999", "all": "http://static-all:9999"},
+    )
+
+    session.get("https://proxied.example/api/v3/x")
+
+    assert (
+        select_proxy("https://proxied.example/api/v3/x", captured["proxies"])
+        == "http://proxy.corp:8080"
+    )
+
+
+def test_proxies_with_proxy_resolver_warns_that_static_are_ignored(
+    caplog: pytest.LogCaptureFixture,
+):
+    """Test that combining static proxies with a resolver logs that the resolver wins."""
+    with caplog.at_level("WARNING"):
+        AlbertSession(
+            base_url=UNIT_BASE_URL,
+            token="t",
+            proxies={"https": "http://static:9999"},
+            proxy_resolver=_host_routing_resolver,
+        )
+
+    assert any("static proxies are ignored" in record.message for record in caplog.records)
+
+
+def test_client_entry_points_forward_proxy_configuration(monkeypatch: pytest.MonkeyPatch):
+    """Test that the client helpers hand proxy configuration to the session and login."""
+    from albert import Albert
+    from albert.core.auth.sso import AlbertSSOClient
+
+    monkeypatch.setattr(AlbertSSOClient, "authenticate", lambda self, **kwargs: None)
+
+    static = {"https": "http://proxy.corp:8080"}
+    clients = [
+        Albert.from_token(
+            base_url=UNIT_BASE_URL,
+            token="t",
+            proxies=static,
+            proxy_resolver=_host_routing_resolver,
+        ),
+        Albert.from_client_credentials(
+            base_url=UNIT_BASE_URL,
+            client_id="i",
+            client_secret="s",
+            proxies=static,
+            proxy_resolver=_host_routing_resolver,
+        ),
+        Albert.from_sso(
+            base_url=UNIT_BASE_URL,
+            email="u@example.com",
+            proxies=static,
+            proxy_resolver=_host_routing_resolver,
+        ),
+    ]
+
+    for client in clients:
+        assert client.session.proxies["https"] == "http://proxy.corp:8080"
+        assert client.session._proxy_resolver is _host_routing_resolver
+        auth_manager = client.session._auth_manager
+        if auth_manager is not None:
+            assert auth_manager.proxies == static
+            assert auth_manager.proxy_resolver is _host_routing_resolver
+
+
 # --- retry configuration on the mounted adapter -------------------------------
 
 
