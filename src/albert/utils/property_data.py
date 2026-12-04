@@ -348,8 +348,11 @@ def resolve_patch_payload(
     for patch in patch_payload:
         if (
             patch.attribute == "value"
-            and patch.operation in (PatchOperation.ADD, PatchOperation.UPDATE)
             and patch.new_value is None
+            and (
+                patch.operation == PatchOperation.ADD
+                or (patch.operation == PatchOperation.UPDATE and patch.old_value is None)
+            )
         ):
             raise ValueError("A value is required when adding or updating property data.")
         if isinstance(patch.new_value, ImagePropertyValue | CurvePropertyValue):
@@ -712,7 +715,7 @@ def process_trial(
                 return [
                     PropertyDataPatchDatum(
                         id=data_column.property_data.id,
-                        operation=PatchOperation.DELETE,
+                        operation=PatchOperation.UPDATE,
                         attribute="value",
                         old_value=data_column.property_data.value,
                     )

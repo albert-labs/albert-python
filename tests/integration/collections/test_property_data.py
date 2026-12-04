@@ -609,7 +609,7 @@ def test_mixed_scalar_and_curve_task_property_upload(
     seeded_projects,
     seeded_workflows,
 ):
-    """Test uploading mixed scalar and curve properties in a single call (issue #672)."""
+    """Test mixed scalar and curve uploads followed by full value clears."""
     task_id = None
     dt_id = None
     dc_ids = []
@@ -764,6 +764,55 @@ def test_mixed_scalar_and_curve_task_property_upload(
         pd.testing.assert_frame_equal(curves[0].data.astype(str), expected, check_dtype=False)
         assert (
             client.property_data.get_task_curve_data(task_id=task_id, data_column_id=dc_scalar.id)
+            == []
+        )
+
+        cleared = client.property_data.update_or_create_task_properties(
+            task_id=task_id,
+            inventory_id=seeded_inventory[0].id,
+            block_id=block_id,
+            lot_id=lot.id if lot else None,
+            properties=[
+                TaskPropertyCreate(
+                    interval_combination=interval_id,
+                    data_template=dt,
+                    data_column=TaskDataColumn(
+                        data_column_id=dc_scalar.id,
+                        column_sequence=seq_scalar,
+                    ),
+                    value=None,
+                    trial_number=matching_trial.trial_number,
+                ),
+                TaskPropertyCreate(
+                    interval_combination=interval_id,
+                    data_template=dt,
+                    data_column=TaskDataColumn(
+                        data_column_id=dc_curve.id,
+                        column_sequence=seq_curve,
+                    ),
+                    value=None,
+                    trial_number=matching_trial.trial_number,
+                ),
+            ],
+            return_scope="block",
+        )
+        cleared_trial = next(
+            trial
+            for trial in cleared[0].data[0].trials
+            if trial.trial_number == matching_trial.trial_number
+        )
+        cleared_scalar = next(c for c in cleared_trial.data_columns if c.id == dc_scalar.id)
+        cleared_curve = next(c for c in cleared_trial.data_columns if c.id == dc_curve.id)
+        assert cleared_scalar.property_data is None or cleared_scalar.property_data.value is None
+        if cleared_curve.property_data is not None:
+            assert cleared_curve.property_data.value is None
+            assert cleared_curve.property_data.storage_key is None
+            assert cleared_curve.property_data.job is None
+            assert cleared_curve.property_data.csv_mapping is None
+            assert cleared_curve.property_data.curve_remarks is None
+            assert cleared_curve.property_data.athena is None
+        assert (
+            client.property_data.get_task_curve_data(task_id=task_id, data_column_id=dc_curve.id)
             == []
         )
         # Clean up created task early so subsequent tests have a clean slate
@@ -1014,7 +1063,7 @@ def test_image_upload_onto_partially_filled_trial(
     seeded_workflows,
     tmp_path,
 ):
-    """Test an image can be written onto a trial that already has other values."""
+    """Test image writes onto a partially filled trial followed by a full clear."""
     task_id = None
     dt_id = None
     dc_ids: list[str] = []
@@ -1185,6 +1234,37 @@ def test_image_upload_onto_partially_filled_trial(
             if col.id == dc_image.id and col.property_data is not None
         )
         assert replaced_cell.property_data.value == "sample.png"
+
+        cleared = client.property_data.update_or_create_task_properties(
+            task_id=task_id,
+            inventory_id=seeded_inventory[0].id,
+            block_id=block_id,
+            lot_id=lot.id if lot else None,
+            properties=[
+                TaskPropertyCreate(
+                    interval_combination=interval_id,
+                    data_template=dt,
+                    data_column=TaskDataColumn(
+                        data_column_id=dc_image.id,
+                        column_sequence=sequence_by_id[dc_image.id],
+                    ),
+                    value=None,
+                    trial_number=image_trial.trial_number,
+                )
+            ],
+            return_scope="block",
+        )
+        cleared_cell = next(
+            col
+            for interval in cleared[0].data
+            for trial in interval.trials
+            for col in trial.data_columns
+            if col.id == dc_image.id and trial.trial_number == image_trial.trial_number
+        )
+        if cleared_cell.property_data is not None:
+            assert cleared_cell.property_data.value is None
+            assert cleared_cell.property_data.storage_key is None
+            assert cleared_cell.property_data.job is None
     finally:
         if task_id:
             with suppress(NotFoundError):

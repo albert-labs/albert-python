@@ -716,15 +716,39 @@ def test_process_trial_unset_value_is_no_op():
     assert patches == []
 
 
-def test_process_trial_explicit_none_deletes_existing_value():
-    """Test that an explicit null task-property value deletes the stored value."""
+@pytest.mark.parametrize(
+    "stored_property",
+    [
+        pytest.param(PropertyData(id="PTD1", value="1"), id="scalar"),
+        pytest.param(
+            PropertyData(
+                id="PTD1",
+                value="image",
+                value_type="image",
+                storage_key={"original": "image.png"},
+            ),
+            id="image",
+        ),
+        pytest.param(
+            PropertyData(
+                id="PTD1",
+                value="curve",
+                value_type="curve",
+                curve_remarks={"note": "stored"},
+            ),
+            id="curve",
+        ),
+    ],
+)
+def test_process_trial_explicit_none_clears_existing_value(stored_property):
+    """Test that an explicit null value fully clears scalar and media properties."""
     existing = _property_data(
         [
             PropertyValue(
                 id="DAC1",
                 sequence="COL1",
                 data_column_unique_id="DAC1#COL1",
-                property_data=PropertyData(id="PTD1", value="1"),
+                property_data=stored_property,
             )
         ]
     )
@@ -744,10 +768,10 @@ def test_process_trial_explicit_none_deletes_existing_value():
 
     assert patches == [
         PropertyDataPatchDatum(
-            operation=PatchOperation.DELETE,
+            operation=PatchOperation.UPDATE,
             id="PTD1",
             attribute="value",
-            old_value="1",
+            old_value=stored_property.value,
         )
     ]
 
@@ -791,17 +815,48 @@ def test_form_existing_row_value_patches_skips_explicit_none_for_new_row():
     assert new == []
 
 
-def test_resolve_patch_payload_rejects_update_without_value():
-    """Test that a low-level value update requires a new value."""
+def test_resolve_patch_payload_rejects_update_without_old_or_new_value():
+    """Test that a low-level value update requires an old or new value."""
+    patch = PropertyDataPatchDatum(
+        operation=PatchOperation.UPDATE,
+        id="PTD1",
+        attribute="value",
+    )
+
+    with pytest.raises(ValueError, match="A value is required when adding or updating"):
+        resolve_patch_payload(session=SimpleNamespace(), task_id="TAS1", patch_payload=[patch])
+
+
+def test_resolve_patch_payload_rejects_add_without_value():
+    """Test that a low-level value add requires a new value."""
+    patch = PropertyDataPatchDatum(
+        operation=PatchOperation.ADD,
+        id="PTD1",
+        attribute="value",
+    )
+
+    with pytest.raises(ValueError, match="A value is required when adding or updating"):
+        resolve_patch_payload(session=SimpleNamespace(), task_id="TAS1", patch_payload=[patch])
+
+
+@pytest.mark.parametrize("new_value_kwargs", [{}, {"new_value": None}], ids=["omitted", "none"])
+def test_resolve_patch_payload_allows_old_value_only_update(new_value_kwargs):
+    """Test that an old-value-only update fully clears a stored value."""
     patch = PropertyDataPatchDatum(
         operation=PatchOperation.UPDATE,
         id="PTD1",
         attribute="value",
         old_value="1",
+        **new_value_kwargs,
     )
 
-    with pytest.raises(ValueError, match="A value is required when adding or updating"):
-        resolve_patch_payload(session=SimpleNamespace(), task_id="TAS1", patch_payload=[patch])
+    payload = resolve_patch_payload(
+        session=SimpleNamespace(), task_id="TAS1", patch_payload=[patch]
+    )
+
+    assert payload == [
+        {"operation": "update", "attribute": "value", "oldValue": "1", "id": "PTD1"}
+    ]
 
 
 def test_resolve_patch_payload_serializes_explicit_delete():
