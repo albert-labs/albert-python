@@ -2403,6 +2403,45 @@ def test_update_cells_empty_object_value_invalidates_cache(offline_session):
 
 
 @responses.activate
+def test_update_cells_calculation_delete_invalidates_cache(offline_session):
+    """Test that deleting a calculation invalidates the cached grid."""
+    sheet = _products_sheet(session=offline_session)
+    _register_products_grid()
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
+
+    grid = sheet.product_design.grid
+    coordinates = ("DES1#ROW2", "COL1#INVF0")
+    current = grid.at[coordinates[0], coordinates[1]].model_copy(
+        update={"calculation": "=COL1ROW1", "value": "25"}
+    )
+    grid.at[coordinates[0], coordinates[1]] = current
+    partial = current.model_copy(update={"calculation": ""})
+
+    updated, failed = sheet.update_cells(refresh=False, cells=[partial])
+
+    assert len(updated) == 1
+    assert failed == []
+    assert sheet.product_design._grid is None
+
+
+@responses.activate
+def test_update_cells_empty_list_value_invalidates_cache(offline_session):
+    """Test that an empty-list value clear invalidates the cached grid."""
+    sheet = _products_sheet(session=offline_session)
+    _register_products_grid()
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
+
+    cell = sheet.product_design.grid.at["DES1#ROW2", "COL1#INVF0"]
+    updated, failed = sheet.update_cells(
+        refresh=False, cells=[cell.model_copy(update={"value": []})]
+    )
+
+    assert len(updated) == 1
+    assert failed == []
+    assert sheet.product_design._grid is None
+
+
+@responses.activate
 def test_update_cells_format_only_write_to_empty_cell_preserves_cache(offline_session):
     """Test that formatting an already-empty cell does not invalidate the cache."""
     sheet = _products_sheet(session=offline_session)

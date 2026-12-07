@@ -4070,7 +4070,14 @@ class Sheet(BaseSessionResource):  # noqa:F811
                             for datum in payload["data"]:
                                 attribute = attribute_by_api_name[datum.attribute]
                                 cache_values[attribute] = getattr(c, attribute)
-                                if datum.attribute == "cell" and datum.operation == "delete":
+                                if (
+                                    (
+                                        datum.attribute == "calculation"
+                                        and datum.operation == "delete"
+                                    )
+                                    or datum.attribute == "cell"
+                                    and (datum.operation == "delete" or datum.new_value == [])
+                                ):
                                     deleted_cell_keys.add(key)
                             cache_cells.append(Cell.model_construct(**cache_values))
                         self._apply_cells_to_cached_grids(
