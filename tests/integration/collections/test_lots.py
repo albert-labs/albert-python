@@ -29,7 +29,8 @@ def seeded_lot(
     )[0]
     seeded = client.lots.create(lots=[lot])[0]
     yield seeded
-    client.lots.delete(id=seeded.id)
+    with suppress(NotFoundError):
+        client.lots.delete(id=seeded.id)
 
 
 @pytest.fixture(scope="function")
@@ -77,8 +78,7 @@ def test_lot_get_all_basic(client: Albert, seeded_lots):
 
 def test_search_from_on_hand(client: Albert, seeded_lots: list[Lot]):
     """Test that search(from_on_hand=...) returns only lots with inventory on hand above the threshold."""
-    # Scope by the seeded lots' unique external barcode IDs; the lot search index
-    # stores inventoryId without the "INV" prefix, so inventory_id cannot scope this.
+    # Scope by unique external barcode IDs to isolate the on-hand filter.
     barcode_ids = [seeded_lots[0].external_barcode_id, seeded_lots[1].external_barcode_id]
 
     # Wait for the seeded lots to become visible in search before asserting on the filter.
@@ -105,7 +105,7 @@ def test_search_from_on_hand(client: Albert, seeded_lots: list[Lot]):
 
 
 @pytest.mark.skip(
-    reason="Flaky: lot search indexing intermittently returns only a subset of seeded lots."
+    reason="SDK-286: lot search intermittently returns only a subset of seeded lots."
 )
 def test_search_by_inventory_id(client: Albert, seeded_lots: list[Lot]):
     """Test that search(inventory_id=...) matches lots by their standard parent Inventory ID."""

@@ -3,6 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
+from albert.resources.design_model_configs import DesignModelConfigReferences
 from albert.resources.design_operands import (
     ConstantOperand,
     IngredientAmountOperand,
@@ -384,7 +385,13 @@ def test_sample_and_references_preserve_undeclared_keys():
         "seed": 7,
     }
     assert references.references == []
-    assert references.model_dump() == {"references": [], "newField": 1}
+    assert references.model_dump() == {
+        "key": None,
+        "present": None,
+        "defined_at": [],
+        "references": [],
+        "newField": 1,
+    }
 
 
 _DESCRIBED = {
@@ -848,3 +855,21 @@ def test_the_empty_label_warning_parses_as_a_known_code():
     )
 
     assert violation.code is DesignSpaceViolationCode.EMPTY_LABEL
+
+
+@pytest.mark.parametrize("model", [DesignSpaceReferences, DesignModelConfigReferences])
+def test_references_parse_key_presence_and_definition(model):
+    """Test that the lookup result carries the key, presence and where it is defined."""
+    references = model.model_validate(
+        {
+            "key": "INV004",
+            "present": True,
+            "definedAt": ["ingredients/INV004"],
+            "references": ["labels/local:a"],
+        }
+    )
+
+    assert references.key == "INV004"
+    assert references.present is True
+    assert references.defined_at == ["ingredients/INV004"]
+    assert references.references == ["labels/local:a"]
