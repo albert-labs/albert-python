@@ -194,7 +194,7 @@ class PropertyDataCollection(BaseCollection):
             if existing_value is None:
                 return None
             return PropertyDataPatchDatum(
-                operation=PatchOperation.DELETE,
+                operation=PatchOperation.UPDATE,
                 id=existing_id,
                 attribute="value",
                 old_value=existing_value,

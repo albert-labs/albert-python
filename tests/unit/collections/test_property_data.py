@@ -24,8 +24,8 @@ def test_inventory_property_patch_unset_value_is_no_op() -> None:
     assert patch is None
 
 
-def test_inventory_property_patch_explicit_none_deletes_existing_value() -> None:
-    """Test that an explicit null value deletes the stored value."""
+def test_inventory_property_patch_explicit_none_clears_existing_value() -> None:
+    """Test that an explicit null value fully clears the stored value."""
     patch = PropertyDataCollection._generate_inventory_property_patch(
         property_data=InventoryDataColumn(data_column_id="DAC1", value=None),
         existing_id="PTD1",
@@ -33,7 +33,7 @@ def test_inventory_property_patch_explicit_none_deletes_existing_value() -> None
     )
 
     assert patch == PropertyDataPatchDatum(
-        operation=PatchOperation.DELETE,
+        operation=PatchOperation.UPDATE,
         id="PTD1",
         attribute="value",
         old_value="1",
