@@ -156,3 +156,24 @@ def test_update(client: Albert, seeded_data_columns: list[DataColumn], seed_pref
     updated_dc = client.data_columns.update(data_column=dc)
     assert updated_dc.name == new_name
     assert updated_dc.id == dc.id
+
+
+def test_merge(client: Albert, seed_prefix: str):
+    """Test that a child data column can be merged into a parent data column."""
+    data_columns = []
+    try:
+        for suffix in ("merge-parent", "merge-child"):
+            data_columns.append(
+                client.data_columns.create(data_column=DataColumn(name=f"{seed_prefix}-{suffix}"))
+            )
+        parent, child = data_columns
+
+        merged = client.data_columns.merge(parent_id=parent.id, child_ids=child.id)
+
+        assert isinstance(merged, DataColumn)
+        assert merged.id == parent.id
+        assert merged.name == parent.name
+    finally:
+        for column in data_columns:
+            with suppress(NotFoundError):
+                client.data_columns.delete(id=column.id)

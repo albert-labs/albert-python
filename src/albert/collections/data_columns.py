@@ -60,6 +60,8 @@ class DataColumnCollection(BaseCollection):
         Return the existing data column matching by name, or create it.
     update(data_column) -> DataColumn
         Update an existing data column.
+    merge(parent_id, child_ids) -> DataColumn
+        Merge one or more data columns into a parent data column.
     delete(id) -> None
         Delete a data column by its ID.
     """
@@ -383,6 +385,62 @@ class DataColumnCollection(BaseCollection):
                 )
                 return match
         return self.create(data_column=data_column)
+
+    @staticmethod
+    def _build_merge_payload(
+        *, parent_id: DataColumnId, child_ids: DataColumnId | list[DataColumnId]
+    ) -> dict[str, Any]:
+        child_ids = ensure_list(child_ids) or []
+        if not child_ids:
+            raise ValueError("At least one child data column ID is required for merge.")
+        return {
+            "parentId": parent_id,
+            "ChildDACs": [{"id": child_id} for child_id in child_ids],
+        }
+
+    @validate_call
+    def merge(
+        self,
+        *,
+        parent_id: DataColumnId,
+        child_ids: DataColumnId | list[DataColumnId],
+    ) -> DataColumn:
+        """Merge one or more duplicate data columns into a parent data column.
+
+        The child data columns are folded into the parent, which is kept.
+
+        !!! example
+            ```python
+            data_column = client.data_columns.merge(
+                parent_id="DAC123",
+                child_ids=["DAC456", "DAC789"],
+            )
+            ```
+
+        Parameters
+        ----------
+        parent_id : DataColumnId
+            The Data Column ID (format ``DAC...``) of the data column to keep.
+        child_ids : DataColumnId or list[DataColumnId]
+            One or more Data Column IDs to merge into the parent.
+
+        Returns
+        -------
+        DataColumn
+            The parent data column after the merge.
+
+        Raises
+        ------
+        ValueError
+            If ``child_ids`` is empty.
+        """
+        payload = self._build_merge_payload(parent_id=parent_id, child_ids=child_ids)
+        response = self.session.post(f"{self.base_path}/merge", json=payload)
+        if response.status_code == 206:
+            logging.warning(
+                "Data column merge partially succeeded", extra={"details": response.json()}
+            )
+        return self.get_by_id(id=parent_id)
 
     @validate_call
     def delete(self, *, id: DataColumnId) -> None:
