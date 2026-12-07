@@ -15,10 +15,12 @@ class SpecialParameterType(str, Enum):
     """The specific entity type referenced by a Special
     [`Parameter`][albert.resources.parameters.Parameter].
 
-    Not returned by the platform parameter API (use Zeus reports RET48/RET52 to
-    read the subtype from experiment data). Writable on
+    The platform returns the kind on parameter-group reads as ``categoryName``,
+    which the SDK does not map yet; Zeus reports RET48/RET52 also carry it.
     [`ParameterValue`][albert.resources.parameter_groups.ParameterValue] and
-    [`TargetParameter`][albert.resources.targets.TargetParameter].
+    [`TargetParameter`][albert.resources.targets.TargetParameter] accept
+    ``special_type`` on read but never send it: the parameter-group and targets
+    APIs reject ``specialType`` with a 400.
 
     Each member implies an id-namespace for the value column in experiment reports
     (RET48/RET52): ``RAW_MATERIALS`` values carry ``INVA...`` ids, ``CONSUMABLES``

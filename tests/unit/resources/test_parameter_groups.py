@@ -131,3 +131,60 @@ def test_parameter_value_accepts_date_validation_operators(datatype, operator, v
     assert parsed.validation[0].operator == Operator(operator)
     dumped = parsed.validation[0].model_dump(by_alias=True, mode="json", exclude_none=True)
     assert dumped == rule
+
+
+# Properties of `Parameter` in api-parametergroup `rest/parametergroup.yaml`, which sets
+# `additionalProperties: false`. Any other key is a 400 (AI-3305).
+PARAMETER_GROUP_API_PARAMETER_KEYS = {
+    "id",
+    "name",
+    "originalName",
+    "category",
+    "categoryName",
+    "shortName",
+    "originalShortName",
+    "required",
+    "value",
+    "validation",
+    "Unit",
+    "UnitFamily",
+    "sequence",
+    "Added",
+}
+
+
+def test_parameter_value_special_type_parses_but_is_not_serialized():
+    """Test that special_type is read from a payload but never sent (AI-3305)."""
+    value = ParameterValue.model_validate(
+        {"id": "PRM4", "category": "Special", "specialType": "Consumables"}
+    )
+
+    assert value.special_type == "Consumables"
+    assert "specialType" not in value.model_dump(by_alias=True, exclude_none=True)
+
+
+def test_parameter_group_with_special_type_dumps_api_valid_parameters():
+    """Test that a group with a special_type parameter dumps only keys the API accepts."""
+    group = ParameterGroup(
+        name="Coating",
+        type="batch",
+        Parameters=[
+            ParameterValue(
+                id="PRM4",
+                category="Special",
+                special_type="Consumables",
+                short_name="Substrate Consumable",
+            )
+        ],
+    )
+
+    dumped = group.model_dump(by_alias=True, exclude_none=True, mode="json")
+
+    for parameter in dumped["Parameters"]:
+        assert set(parameter) <= PARAMETER_GROUP_API_PARAMETER_KEYS
+
+
+def test_parameter_value_special_type_not_in_json_schema():
+    """Test that specialType is hidden from the JSON schema the agent tools are built from."""
+    assert "specialType" not in ParameterValue.model_json_schema(by_alias=True)["properties"]
+    assert "specialType" not in str(ParameterGroup.model_json_schema(by_alias=True))

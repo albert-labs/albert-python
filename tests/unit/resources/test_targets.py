@@ -6,6 +6,7 @@ from albert.resources.targets import (
     Criterion,
     NumericRange,
     Target,
+    TargetParameter,
     TargetType,
 )
 
@@ -141,3 +142,33 @@ class TestTargetLabelId:
 
         assert target.label == "Needs"
         assert target.label_id is None
+
+
+class TestTargetParameterSpecialType:
+    """Test that special_type parses on read but never reaches api-targets (AI-3305)."""
+
+    # Properties of `Parameter` in api-targets `rest/target.yaml`, which sets
+    # `additionalProperties: false`. Any other key is a 400.
+    API_PARAMETER_KEYS = {"id", "parameterGroupId", "category", "unitId", "value", "sequence"}
+
+    def _parameter(self) -> TargetParameter:
+        return TargetParameter.model_validate(
+            {"id": "PRM4", "category": "Special", "specialType": "Equipment", "sequence": "ROW1"}
+        )
+
+    def test_special_type_parses_but_is_not_serialized(self):
+        """Test that special_type is read from a payload but never sent."""
+        parameter = self._parameter()
+
+        assert parameter.special_type == "Equipment"
+        assert "specialType" not in parameter.model_dump(by_alias=True, exclude_none=True)
+
+    def test_dump_has_only_api_keys(self):
+        """Test that a parameter with special_type dumps only keys the API accepts."""
+        dumped = self._parameter().model_dump(by_alias=True, exclude_none=True, mode="json")
+
+        assert set(dumped) <= self.API_PARAMETER_KEYS
+
+    def test_special_type_not_in_json_schema(self):
+        """Test that specialType is hidden from the JSON schema the agent tools are built from."""
+        assert "specialType" not in TargetParameter.model_json_schema(by_alias=True)["properties"]

@@ -3,6 +3,7 @@ from __future__ import annotations
 from enum import Enum
 
 from pydantic import Field, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from albert.core.base import BaseAlbertModel
 from albert.core.shared.identifiers import (
@@ -97,8 +98,10 @@ class TargetParameter(BaseAlbertModel):
     category: ParameterCategory
     """The category of the parameter."""
 
-    special_type: SpecialParameterType | None = Field(alias="specialType", default=None)
-    """The specific entity type for a ``Special`` parameter. ``None`` for ``Normal`` parameters."""
+    special_type: SkipJsonSchema[SpecialParameterType | None] = Field(
+        alias="specialType", default=None, exclude=True
+    )
+    """The specific entity type for a ``Special`` parameter. ``None`` for ``Normal`` parameters. Parsed on read but never sent, because the targets API rejects ``specialType`` with a 400."""
 
     unit_id: UnitId | None = Field(default=None, alias="unitId")
     """The unit ID (format ``UNI...``) for this parameter's value."""
