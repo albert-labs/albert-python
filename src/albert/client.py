@@ -94,7 +94,8 @@ class Albert:
         Defaults to the "ALBERT_TOKEN" environment variable.
     auth_manager : AlbertClientCredentials | AlbertSSOClient, optional
         An authentication manager for OAuth2-based authentication flows.
-        Ignored if `token` is provided.
+        Ignored if `token` is provided. Supplying either proxy option replaces
+        the manager's proxy configuration; omitting both preserves it.
     retries : int, optional
         Maximum number of retries for failed HTTP requests.
     timeout : float | tuple[float, float], optional

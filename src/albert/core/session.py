@@ -63,7 +63,8 @@ class AlbertSession(requests.Session):
         A static JWT token for authentication. Ignored if `auth_manager` is provided.
     auth_manager : AlbertClientCredentials | AlbertSSOClient, optional
         An authentication manager used to dynamically fetch and refresh tokens.
-        If provided, it overrides `token`.
+        If provided, it overrides `token`. Supplying either proxy option replaces
+        the manager's proxy configuration; omitting both preserves it.
     retries : int, optional
         The number of automatic retries on failed or throttled calls (default is 3).
         Throttled calls are retried for every method; transient server errors are
@@ -132,6 +133,10 @@ class AlbertSession(requests.Session):
 
         if token is None and auth_manager is None:
             raise ValueError("Either `token` or `auth_manager` must be specified.")
+
+        if auth_manager is not None and (proxies is not None or proxy_resolver is not None):
+            auth_manager.proxies = dict(proxies) if proxies is not None else None
+            auth_manager.proxy_resolver = proxy_resolver
 
         self._auth_manager = auth_manager
         self._provided_token = token
@@ -239,6 +244,29 @@ class AlbertSession(requests.Session):
             raise requests.ConnectionError(
                 f"Connection failed for {url.partition('?')[0]}"
             ) from None
+
+    def download_from_signed_url(
+        self, *, url: str, timeout: float | tuple[float, float] | None
+    ) -> requests.Response:
+        """Download a file from a pre-signed storage URL without Albert credentials.
+
+        Parameters
+        ----------
+        url : str
+            The pre-signed download URL.
+        timeout : float | tuple[float, float] | None
+            Timeout in seconds for the download. Accepts a single float or a
+            ``(connect, read)`` tuple. Pass ``None`` for no timeout.
+
+        Returns
+        -------
+        requests.Response
+            The storage result, including the downloaded content.
+        """
+        proxies = dict(self.proxies) or None
+        if self._proxy_resolver is not None:
+            proxies = resolve_proxies(self._proxy_resolver, url)
+        return requests.get(url, timeout=timeout, proxies=proxies)
 
     def _encode_query_params(self, params: dict) -> dict:
         """Encode and clean up query parameters for the request."""

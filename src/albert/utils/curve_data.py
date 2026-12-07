@@ -6,7 +6,6 @@ import gzip
 import json
 
 import pandas as pd
-import requests
 
 from albert.core.logging import logger
 from albert.core.session import AlbertSession
@@ -178,7 +177,9 @@ def fetch_curve_rows(*, session: AlbertSession, payload: dict) -> list[dict]:
     if "urls" in body:
         rows = []
         for entry in body["urls"]:
-            response = requests.get(entry["url"], timeout=_DOWNLOAD_TIMEOUT_SECONDS)
+            response = session.download_from_signed_url(
+                url=entry["url"], timeout=_DOWNLOAD_TIMEOUT_SECONDS
+            )
             response.raise_for_status()
             rows.extend(parse_curve_file(content=response.content))
     else:

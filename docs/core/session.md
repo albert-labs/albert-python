@@ -1,8 +1,8 @@
 # Session
 
-Every `Albert` client communicates through an `AlbertSession`, which owns the transport behavior for everything the SDK does: authentication, retries, timeouts, and proxy routing. This includes file uploads to pre-signed storage URLs, so transport configuration applies uniformly.
+Every `Albert` client communicates through an `AlbertSession`, which owns the transport behavior for everything the SDK does: authentication, retries, timeouts, and proxy routing. This includes file uploads and downloads using pre-signed storage URLs, so transport configuration applies uniformly.
 
-Most users never construct a session directly; the `Albert` client builds one and forwards `retries`, `timeout`, `headers`, `proxies`, and `proxy_resolver` to it. The `Albert.from_token`, `Albert.from_sso`, and `Albert.from_client_credentials` helpers accept the same options, and apply them to the sign-in and token refresh calls as well. Construct an `AlbertSession` yourself only when you need full control, then pass it to `Albert(session=...)`.
+Most users never construct a session directly; the `Albert` client builds one and forwards `retries`, `timeout`, `headers`, `proxies`, and `proxy_resolver` to it. `Albert.from_token` accepts `timeout`, `headers`, `proxies`, and `proxy_resolver`. `Albert.from_sso` and `Albert.from_client_credentials` additionally accept `retries`; their proxy options also configure sign-in and token refresh calls. Construct an `AlbertSession` yourself only when you need full control, then pass it to `Albert(session=...)`.
 
 ::: albert.core.session.AlbertSession
     options:
@@ -10,7 +10,9 @@ Most users never construct a session directly; the `Albert` client builds one an
 
 ## Proxy configuration
 
-Proxy routing is configured when constructing the client or session. Both options below apply to every call the SDK makes, including file uploads.
+Proxy routing is configured when constructing the client or session. Both options below apply to every call the SDK makes, including file uploads and downloads.
+
+When an existing `auth_manager` is supplied together with either proxy option, the client or session's proxy configuration replaces the manager's configuration. If both proxy options are omitted, the manager's own configuration is retained.
 
 ### Static proxies
 
