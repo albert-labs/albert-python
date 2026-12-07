@@ -27,11 +27,11 @@ class ComparisonOperator(str, Enum):
     EQ : str
         Equal to the target value.
     GT : str
-        Strictly greater than the target value.
+        At least the target value; the platform treats ``gt`` like ``gte``.
     GTE : str
         Greater than or equal to the target value.
     LT : str
-        Strictly less than the target value.
+        At most the target value; the platform treats ``lt`` like ``lte``.
     LTE : str
         Less than or equal to the target value.
     BETWEEN : str
