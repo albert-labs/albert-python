@@ -2384,30 +2384,23 @@ def test_update_cells_explicit_value_clear_invalidates_cache(offline_session):
 
 
 @responses.activate
-def test_update_cells_value_clear_with_changed_bound_invalidates_cache(offline_session):
-    """Test that a value deletion with a bound rewrite also invalidates the cache."""
+def test_update_cells_rejects_value_clear_with_bound_write_before_writing(offline_session):
+    """Test that clearing a value while writing a bound is rejected before any write."""
     sheet = _products_sheet(session=offline_session)
     _register_products_grid()
-    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
 
-    grid = sheet.product_design.grid
-    coordinates = ("DES1#ROW2", "COL1#INVF0")
-    current = grid.at[coordinates[0], coordinates[1]].model_copy(
-        update={"min_value": "1.000000000", "max_value": "20.000000000"}
-    )
-    grid.at[coordinates[0], coordinates[1]] = current
-    partial = current.model_copy(update={"value": "", "min_value": "2.000000000"})
+    cell = sheet.product_design.grid.at["DES1#ROW2", "COL1#INVF0"]
+    partial = cell.model_copy(update={"value": "", "min_value": "2.000000000"})
 
-    updated, failed = sheet.update_cells(refresh=False, cells=[partial])
+    with pytest.raises(ValueError, match="row ROW2, column COL1"):
+        sheet.update_cells(refresh=False, cells=[partial])
 
-    assert len(updated) == 1
-    assert failed == []
-    assert sheet.product_design._grid is None
+    assert [c for c in responses.calls if c.request.method == "PATCH"] == []
 
 
 @responses.activate
-def test_update_cells_failed_value_clear_is_not_cached_by_later_write(offline_session):
-    """Test that a later bounds write does not cache a rejected value clear."""
+def test_update_cells_failed_calculation_clear_is_not_cached_by_later_write(offline_session):
+    """Test that a later bounds write does not cache a rejected calculation clear."""
     sheet = _products_sheet(session=offline_session)
     _register_products_grid()
     responses.patch(
@@ -2415,37 +2408,26 @@ def test_update_cells_failed_value_clear_is_not_cached_by_later_write(offline_se
         status=206,
         json={
             "error": "Some values are not updated properly. Try again!",
-            "FailedItems": [{"id": {"rowId": "ROW2", "colId": "COL1"}, "msg": "locked"}],
+            "FailedItems": [{"id": {"rowId": "ROW1", "colId": "COL1"}, "msg": "locked"}],
         },
     )
     responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
 
-    cell = sheet.product_design.grid.at["DES1#ROW2", "COL1#INVF0"]
+    cell = sheet.product_design.grid.at["DES1#ROW1", "COL1#INVF0"]
+    assert cell.calculation == "=COL1ROW2"
     _, failed = sheet.update_cells(
-        refresh=False, cells=[cell.model_copy(update={"value": "", "min_value": "2"})]
+        refresh=False, cells=[cell.model_copy(update={"calculation": "", "min_value": "2"})]
     )
 
+    patches = [json.loads(c.request.body) for c in responses.calls if c.request.method == "PATCH"]
+    assert [[(d["attribute"], d["operation"]) for d in p[0]["data"]] for p in patches] == [
+        [("calculation", "delete")],
+        [("minValue", "add")],
+    ]
     assert len(failed) == 1
-    cached = sheet.product_design.grid.at["DES1#ROW2", "COL1#INVF0"]
-    assert cached.value == "10"
-    assert cached.min_value == "2.000000000"
-
-
-@responses.activate
-def test_update_cells_empty_object_value_invalidates_cache(offline_session):
-    """Test that an empty-object value deletion invalidates the cached grid."""
-    sheet = _products_sheet(session=offline_session)
-    _register_products_grid()
-    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
-
-    cell = sheet.product_design.grid.at["DES1#ROW2", "COL1#INVF0"]
-    updated, failed = sheet.update_cells(
-        refresh=False, cells=[cell.model_copy(update={"value": {}})]
-    )
-
-    assert len(updated) == 1
-    assert failed == []
-    assert sheet.product_design._grid is None
+    cached = sheet.product_design.grid.at["DES1#ROW1", "COL1#INVF0"]
+    assert cached.calculation == "=COL1ROW2"
+    assert float(cached.min_value) == 2
 
 
 @responses.activate
@@ -2831,6 +2813,48 @@ def test_update_cells_packs_two_changes_per_entry(offline_session):
     ]
     assert len(updated) == 1
     assert failed == []
+
+
+@pytest.mark.parametrize(
+    ("update", "expected"),
+    [
+        pytest.param(
+            {"calculation": "", "format": {"bgColor": "#FFFF00"}},
+            [[("cellFormat", "update")], [("calculation", "delete")]],
+            id="calculation-clear-with-format",
+        ),
+        pytest.param(
+            {"calculation": "", "min_value": "1"},
+            [[("calculation", "delete")], [("minValue", "add")]],
+            id="calculation-clear-with-bound",
+        ),
+        pytest.param(
+            {"calculation": "=COL1ROW3", "value": ""},
+            [[("calculation", "update")], [("cell", "delete")]],
+            id="calculation-update-with-value-clear",
+        ),
+        pytest.param(
+            {"calculation": "=COL1ROW3", "format": {"bgColor": "#FFFF00"}},
+            [[("cellFormat", "update"), ("calculation", "update")]],
+            id="calculation-update-with-format",
+        ),
+    ],
+)
+@responses.activate
+def test_update_cells_packs_only_supported_pairs(offline_session, update, expected):
+    """Test that only supported change pairs share an entry and the rest go out in sequence."""
+    sheet = _products_sheet(session=offline_session)
+    _register_products_grid()
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/values", status=204)
+
+    cell = sheet.product_design.grid.at["DES1#ROW1", "COL1#INVF0"]
+    assert cell.calculation == "=COL1ROW2"
+    sheet.update_cells(refresh=False, cells=[cell.model_copy(update=update)])
+
+    patches = [json.loads(c.request.body) for c in responses.calls if c.request.method == "PATCH"]
+    assert [
+        [(d["attribute"], d["operation"]) for d in entry[0]["data"]] for entry in patches
+    ] == expected
 
 
 @responses.activate

@@ -3736,6 +3736,43 @@ class Sheet(BaseSessionResource):  # noqa:F811
 
         return {"Id": {"rowId": cell.row_id, "colId": cell.column_id}, "data": data}
 
+    @staticmethod
+    def _packs_supported(*, data: list[PatchDatum]) -> bool:
+        """Whether two changes can share one entry and both be applied.
+
+        Supported pairs: a calculation clear with a value clear, and a calculation
+        add or update with a format, value or bound add or update.
+        """
+        if len(data) != 2:
+            return False
+        calculations = [d for d in data if d.attribute == "calculation"]
+        if len(calculations) != 1:
+            return False
+        calculation = calculations[0]
+        other = next(d for d in data if d is not calculation)
+        if calculation.operation == "delete":
+            return other.attribute == "cell" and other.operation == "delete"
+        return other.operation != "delete"
+
+    @staticmethod
+    def _reject_value_clear_with_bound_write(*, cell: Cell, changes: list[PatchDatum]) -> None:
+        """Raise if a cell clears its value and writes a bound in the same call.
+
+        Clearing a value removes the cell, so the platform rejects a bound written
+        after it, which would leave the sheet partly updated.
+        """
+        clears_value = any(c.attribute == "cell" and c.operation == "delete" for c in changes)
+        writes_bound = any(
+            c.attribute in ("minValue", "maxValue") and c.operation != "delete" for c in changes
+        )
+        if clears_value and writes_bound:
+            raise ValueError(
+                f"Cell in row {cell.row_id}, column {cell.column_id} of design "
+                f"{cell.design_id}: a bound cannot be written while the value is cleared, "
+                "because clearing the value removes the cell. Write the bound after "
+                "setting a value."
+            )
+
     def _calculated_ids(self, *, design_id: str) -> tuple[set[str], set[str]]:
         """Return the IDs of a design's calculated property rows and ingredient basis columns."""
         design = next((d for d in self.designs if d.id == design_id), None)
@@ -3803,6 +3840,10 @@ class Sheet(BaseSessionResource):  # noqa:F811
         All changes across all designs are computed and validated before
         anything is written, so one malformed calculation means nothing is
         written; the ``ValueError`` names the offending cell's row and column.
+
+        A cell cannot clear its value and write a bound in the same call, because
+        clearing the value removes the cell; this also raises a ``ValueError``
+        before anything is written.
 
         Edits of any size are accepted; large edits are split to stay within
         platform limits. If the same sheet is being written elsewhere
@@ -3961,16 +4002,16 @@ class Sheet(BaseSessionResource):  # noqa:F811
                             f"{cell.design_id}: {error}"
                         ) from error
 
-                # The value-update schema allows at most 2 data changes per
-                # entry (worksheet.yaml Values data maxItems), and the worksheet
-                # service accepts a multi-change entry only when one of the
-                # changes is a calculation (patchWSCellValue), so only entries
-                # carrying a calculation change travel packed; everything else
-                # goes out one change per entry.
+                self._reject_value_clear_with_bound_write(cell=cell, changes=change_dict["data"])
+
+                # The platform allows at most 2 changes per entry and accepts a
+                # multi-change entry only when one of them is a calculation. Only
+                # the pairs in ``_packs_supported`` are applied in full when
+                # packed (a calculation deletion packed with a format or bound
+                # applies only the latter), so everything else goes out one
+                # change per entry, in order.
                 data = change_dict["data"]
-                packs = 1 < len(data) <= 2 and any(
-                    datum.attribute == "calculation" for datum in data
-                )
+                packs = self._packs_supported(data=data)
                 if packs or len(data) == 1:
                     payload_entries.append((change_dict, cell))
                 else:
