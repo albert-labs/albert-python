@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.80.0](https://github.com/albert-labs/albert-python/compare/v1.79.0...v1.80.0) (2026-12-04)
+
+
+### Features
+
+* **design_model_configs:** beta extra features, labels, estimator, and key-based get_references (AIM-1367, ML-2291) ([#1014](https://github.com/albert-labs/albert-python/issues/1014)) ([59247f6](https://github.com/albert-labs/albert-python/commit/59247f639bd1f722b0d1b5fe2d7ba395e2d97f1f))
+* **units_v4:** add Units V4 coverage ([#753](https://github.com/albert-labs/albert-python/issues/753)) ([6b09057](https://github.com/albert-labs/albert-python/commit/6b090571862df799b57b259732fc63191ecaa971))
+
+
+### Bug Fixes
+
+* **sheets:** restrict formulation clear to product design cells ([#1007](https://github.com/albert-labs/albert-python/issues/1007)) ([803cecf](https://github.com/albert-labs/albert-python/commit/803cecf67c0cc114bb200e0e5c6442e09d1979fa))
+* **sheets:** support Process Design row deletion ([#1019](https://github.com/albert-labs/albert-python/issues/1019)) ([4f34abb](https://github.com/albert-labs/albert-python/commit/4f34abb893389008913564bb43c0abe638910582))
+
 ## [1.79.0](https://github.com/albert-labs/albert-python/compare/v1.78.0...v1.79.0) (2026-12-02)
 
 

@@ -1,10 +1,23 @@
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from uuid import uuid4
 
+import pytest
+
+from albert import Albert
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import SecurityClass
 from albert.core.shared.models.base import EntityLink
 from albert.core.shared.types import MetadataItem
-from albert.resources.attributes import Attribute, AttributeCategory, ValidationItem
+from albert.exceptions import AlbertHTTPError, BadRequestError, NotFoundError
+from albert.resources.attributes import (
+    Attribute,
+    AttributeCategory,
+    ExpressionType,
+    FormulaMetadata,
+    ValidationItem,
+)
 from albert.resources.btdataset import BTDataset
 from albert.resources.btinsight import BTInsight, BTInsightCategory
 from albert.resources.btmodel import BTModel, BTModelSession, BTModelSessionCategory, BTModelState
@@ -77,6 +90,7 @@ from albert.resources.projects import (
 )
 from albert.resources.report_templates import ReportTemplate, ReportTemplateCategory
 from albert.resources.reports import FullAnalyticalReport
+from albert.resources.sheets import Column, Component, FormulationSpec, Sheet
 from albert.resources.smart_datasets import SmartDatasetScope
 from albert.resources.storage_locations import StorageLocation
 from albert.resources.tags import Tag
@@ -2148,3 +2162,159 @@ def save_calculated_property_value(
             }
         ],
     )
+
+
+SHEET_CALCULATIONS_NOT_ENABLED = "worksheet calculations are not enabled on this tenant"
+
+
+@dataclass
+class PrivateSheet:
+    sheet: Sheet
+    source: Attribute
+    """A numeric attribute the ingredient basis references."""
+    attribute: Attribute
+    """The attribute holding the ingredient basis and the calculated property that reads it."""
+    function_attribute: Attribute
+    """The attribute holding the Function-filtered calculated property."""
+    ib_name: str
+    cp_name: str
+    """A calculated property that reads the ingredient basis."""
+    function_cp_name: str
+    """A calculated property that filters ingredients by Function."""
+    formulas: list[Column]
+    ingredient_ids: list[str]
+
+
+@contextmanager
+def private_sheet(client: Albert, seed_prefix: str, label: str) -> Iterator[PrivateSheet]:
+    """A private sheet with two formulations and an attribute with calculations."""
+    location = project = None
+    data_columns: list[DataColumn] = []
+    attributes: list[Attribute] = []
+    ingredients: list[InventoryItem] = []
+    try:
+        location = client.locations.create(
+            location=Location(
+                name=f"{seed_prefix} - {label}",
+                latitude=40.7,
+                longitude=-74.0,
+                address="1 Calculations St, New York, NY",
+            )
+        )
+        project = client.projects.create(
+            project=Project(
+                description=f"{seed_prefix} - {label}",
+                locations=[EntityLink(id=location.id)],
+            )
+        )
+        worksheet = client.worksheets.setup_worksheet(project_id=project.id, add_sheet=True)
+        sheet = worksheet.sheets[0]
+        try:
+            client.session.get(f"/api/v3/worksheet/sheet/{sheet.id}/manageWorksheet")
+        except AlbertHTTPError as e:
+            pytest.skip(f"{SHEET_CALCULATIONS_NOT_ENABLED}: {e}")
+
+        ingredients = [
+            client.inventory.create(
+                inventory_item=InventoryItem(
+                    name=f"{seed_prefix} - {label} ingredient {i}",
+                    category=InventoryCategory.RAW_MATERIALS,
+                    company="SDK Calculations Test Co",
+                )
+            )
+            for i in range(2)
+        ]
+        data_columns = [
+            client.data_columns.create(data_column=DataColumn(name=f"{seed_prefix} - {label} {i}"))
+            for i in range(3)
+        ]
+        source = client.attributes.create(
+            attribute=Attribute(
+                datacolumn_id=data_columns[0].id,
+                category=AttributeCategory.PROPERTY,
+                validation=[ValidationItem(datatype=DataType.NUMBER)],
+            )
+        )
+        attributes.append(source)
+        ib_name = f"{seed_prefix} Solids Share"
+        cp_name = f"{seed_prefix} Total Solids"
+        function_cp_name = f"{seed_prefix} Resin Share"
+        attribute = client.attributes.create(
+            attribute=Attribute(
+                datacolumn_id=data_columns[1].id,
+                category=AttributeCategory.PROPERTY,
+                validation=[ValidationItem(datatype=DataType.NUMBER)],
+                formula_metadata=[
+                    FormulaMetadata(
+                        display_name=ib_name,
+                        expression=f"wt% / sum(wt%) * [{source.id}]",
+                        expression_type=ExpressionType.INGREDIENT_BASIS,
+                        request_inverse=False,
+                    ),
+                    FormulaMetadata(
+                        display_name=cp_name,
+                        expression="sum(ingredient_basis)",
+                        expression_type=ExpressionType.CALCULATED_PROPERTY,
+                        request_inverse=False,
+                    ),
+                ],
+            )
+        )
+        attributes.append(attribute)
+        function_attribute = client.attributes.create(
+            attribute=Attribute(
+                datacolumn_id=data_columns[2].id,
+                category=AttributeCategory.PROPERTY,
+                validation=[ValidationItem(datatype=DataType.NUMBER)],
+                formula_metadata=[
+                    FormulaMetadata(
+                        display_name=function_cp_name,
+                        expression='sum(wt% WHERE Function = "Resin")',
+                        expression_type=ExpressionType.CALCULATED_PROPERTY,
+                        request_inverse=False,
+                    ),
+                ],
+            )
+        )
+        attributes.append(function_attribute)
+
+        formulas = sheet.add_formulations(
+            formulations=[
+                FormulationSpec(
+                    name=f"{seed_prefix} - {label} F{n}",
+                    components=[
+                        Component(inventory_id=ingredients[0].id, amount=amount),
+                        Component(inventory_id=ingredients[1].id, amount=100 - amount),
+                    ],
+                )
+                for n, amount in ((1, 60), (2, 30))
+            ]
+        )
+        yield PrivateSheet(
+            sheet=sheet,
+            source=source,
+            attribute=attribute,
+            function_attribute=function_attribute,
+            ib_name=ib_name,
+            cp_name=cp_name,
+            function_cp_name=function_cp_name,
+            formulas=formulas,
+            ingredient_ids=[item.id for item in ingredients],
+        )
+    finally:
+        if project is not None:
+            with suppress(NotFoundError, BadRequestError):
+                client.projects.delete(id=project.id)
+        # Items used in a formulation, and attributes with values, cannot be deleted.
+        for item in ingredients:
+            with suppress(NotFoundError, BadRequestError):
+                client.inventory.delete(id=item.id)
+        for created in reversed(attributes):
+            with suppress(NotFoundError, BadRequestError):
+                client.attributes.delete(id=created.id)
+        for data_column in data_columns:
+            with suppress(NotFoundError, BadRequestError):
+                client.data_columns.delete(id=data_column.id)
+        if location is not None:
+            with suppress(NotFoundError, BadRequestError):
+                client.locations.delete(id=location.id)

@@ -8,6 +8,8 @@ from albert.core.shared.models.base import EntityLink
 from albert.exceptions import AlbertException, BadRequestError, NotFoundError
 from albert.resources.inventory import InventoryItem
 from albert.resources.locations import Location
+from albert.resources.parameter_groups import ParameterGroup, ParameterValue, PGType
+from albert.resources.parameters import Parameter, ParameterCategory
 from albert.resources.projects import Project
 from albert.resources.sheets import (
     AppRowValue,
@@ -37,6 +39,54 @@ def _inventory_cells(column: Column) -> list[Cell]:
         and cell.row_type == CellType.INVENTORY
         and cell.value not in (None, "")
     ]
+
+
+def _apps_values(sheet: Sheet, column_id: str) -> dict[CellType, str]:
+    """Read a column's Apps cells fresh from the server, keyed by row type."""
+    sheet.grid = None
+    return {
+        cell.row_type: cell.value
+        for cell in sheet.get_column(column_id=column_id).cells
+        if isinstance(cell, Cell) and cell.design_id == sheet.app_design.id
+    }
+
+
+def _cleanup_process_group(client: Albert, sheet: Sheet, row_id: str):
+    with suppress(NotFoundError, BadRequestError):
+        client.session.delete(
+            f"/api/v3/designs/{sheet.process_design.id}/rows", json=[{"rowId": row_id}]
+        )
+    sheet.grid = None
+
+
+@pytest.fixture
+def private_parameter_group(client: Albert, seed_prefix: str):
+    parameters = []
+    group = None
+    try:
+        for idx in range(2):
+            parameter = client.parameters.create(
+                parameter=Parameter(name=f"{seed_prefix} - row delete {idx}")
+            )
+            parameters.append(parameter)
+        group = client.parameter_groups.create(
+            parameter_group=ParameterGroup(
+                name=f"{seed_prefix} - row delete group",
+                type=PGType.GENERAL,
+                parameters=[
+                    ParameterValue(id=parameter.id, category=ParameterCategory.NORMAL, value="1")
+                    for parameter in parameters
+                ],
+            )
+        )
+        yield group
+    finally:
+        if group is not None:
+            with suppress(NotFoundError, BadRequestError):
+                client.parameter_groups.delete(id=group.id)
+        for parameter in parameters:
+            with suppress(NotFoundError, BadRequestError):
+                client.parameters.delete(id=parameter.id)
 
 
 def test_get_test_sheet(seeded_sheet: Sheet):
@@ -363,6 +413,85 @@ def test_add_formulations_clear_rebuilds_existing_columns(
     assert amounts == {kept.id: 25.0}
 
 
+def test_clear_rebuild_keeps_apps_values(
+    seed_prefix: str,
+    seeded_sheet: Sheet,
+    seeded_inventory: list[InventoryItem],
+):
+    """Test that rebuilding a column with clear=True leaves its Apps values untouched."""
+    name = f"{seed_prefix} - rebuild keeps apps"
+    kept = seeded_inventory[0]
+    dropped = seeded_inventory[1]
+
+    column = seeded_sheet.add_formulations(
+        formulations=[
+            FormulationSpec(
+                name=name,
+                components=[
+                    Component(inventory_item=kept, amount=10.0),
+                    Component(inventory_item=dropped, amount=30.0),
+                ],
+            )
+        ]
+    )[0]
+
+    apps_cells = {
+        cell.row_type: cell
+        for cell in seeded_sheet.get_column(column_id=column.column_id).cells
+        if isinstance(cell, Cell) and cell.design_id == seeded_sheet.app_design.id
+    }
+    _, failed = seeded_sheet.update_cells(
+        cells=[
+            apps_cells[CellType.PRICE].model_copy(update={"value": "12.5"}),
+            apps_cells[CellType.BAT].model_copy(update={"value": f"{seed_prefix} batch B-001"}),
+        ]
+    )
+    assert not failed
+
+    # Start from populated Apps cells, so the checks below cannot pass without a rebuild.
+    tracked = (CellType.PRICE, CellType.BAT, CellType.PDC)
+    start = _apps_values(seeded_sheet, column.column_id)
+    expected = {key: start[key] for key in tracked}
+    assert expected[CellType.PRICE] == "12.5"
+    assert expected[CellType.BAT] == f"{seed_prefix} batch B-001"
+    assert expected[CellType.PDC], "Expected a new formulation column to start with a Predecessor"
+
+    def _amounts() -> dict[str, float]:
+        seeded_sheet.grid = None
+        rebuilt = seeded_sheet.get_column(column_id=column.column_id)
+        row_id_to_inv_id = {
+            row.row_id: row.inventory_id for row in seeded_sheet.product_design.rows
+        }
+        return {
+            row_id_to_inv_id[cell.row_id]: float(cell.value)
+            for cell in _inventory_cells(rebuilt)
+            if cell.value not in (None, "")
+        }
+
+    # Bulk rebuild.
+    rebuilt = seeded_sheet.add_formulations(
+        formulations=[
+            FormulationSpec(name=name, components=[Component(inventory_item=kept, amount=25.0)])
+        ],
+        clear=True,
+    )[0]
+    assert rebuilt.column_id == column.column_id
+    assert _amounts() == {kept.id: 25.0}
+    after = _apps_values(seeded_sheet, column.column_id)
+    assert {key: after[key] for key in tracked} == expected
+
+    # Single rebuild.
+    rebuilt = seeded_sheet.add_formulation(
+        formulation_name=name,
+        components=[Component(inventory_item=kept, amount=20.0)],
+        clear=True,
+    )
+    assert rebuilt.column_id == column.column_id
+    assert _amounts() == {kept.id: 20.0}
+    after = _apps_values(seeded_sheet, column.column_id)
+    assert {key: after[key] for key in tracked} == expected
+
+
 # Because you cannot delete Formulation Columns, We will need to mock this test.
 # def test_crud_formulation_column(sheet):
 #     new_col = sheet.add_formulation_columns(formulation_names=["my cool formulation"])[0]
@@ -406,6 +535,72 @@ def test_add_and_remove_blank_rows(seeded_sheet: Sheet):
         new_row = seeded_sheet.add_blank_row(
             row_name="TEST results Design", design=DesignType.RESULTS
         )
+
+
+def test_delete_process_parameter_row(
+    client: Albert, seeded_sheet: Sheet, private_parameter_group: ParameterGroup
+):
+    """Test deleting one Process Design parameter preserves its group and sibling rows."""
+    if seeded_sheet.process_design is None:
+        pytest.skip("Seeded sheet has no Process Design section")
+    design = seeded_sheet.process_design
+    before = {row.row_id for row in design.rows}
+    group = seeded_sheet.add_parameter_group_row(parameter_group_id=private_parameter_group.id)
+    try:
+        new_rows = [row for row in design.rows if row.row_id not in before]
+        children = [row for row in new_rows if row.type == CellType.PRM]
+        assert group.type == CellType.PRG
+        assert group.row_id in {row.row_id for row in new_rows}
+        assert len(children) > 1
+        deleted = children[0]
+
+        seeded_sheet.delete_row(row_id=deleted.row_id, design_id=design.id)
+
+        remaining = {row.row_id for row in design.rows}
+        preserved = before | {row.row_id for row in new_rows if row.row_id != deleted.row_id}
+        assert deleted.row_id not in remaining
+        assert preserved <= remaining
+    finally:
+        _cleanup_process_group(client, seeded_sheet, group.row_id)
+
+
+def test_delete_process_parameter_group(
+    client: Albert, seeded_sheet: Sheet, private_parameter_group: ParameterGroup
+):
+    """Test deleting a Process Design group header removes the group and its children."""
+    if seeded_sheet.process_design is None:
+        pytest.skip("Seeded sheet has no Process Design section")
+    design = seeded_sheet.process_design
+    before = {row.row_id for row in design.rows}
+    group = seeded_sheet.add_parameter_group_row(parameter_group_id=private_parameter_group.id)
+    try:
+        new_rows = [row for row in design.rows if row.row_id not in before]
+        children = [row for row in new_rows if row.type == CellType.PRM]
+        assert group.row_id in {row.row_id for row in new_rows}
+        assert children
+
+        seeded_sheet.delete_rows(row_ids=[group.row_id], design_id=design.id)
+
+        remaining = {row.row_id for row in design.rows}
+        assert remaining == before
+    finally:
+        _cleanup_process_group(client, seeded_sheet, group.row_id)
+
+
+def test_cleanup_process_group_clears_cached_rows(
+    client: Albert, seeded_sheet: Sheet, private_parameter_group: ParameterGroup
+):
+    """Test that direct group cleanup refreshes cached Process Design rows."""
+    if seeded_sheet.process_design is None:
+        pytest.skip("Seeded sheet has no Process Design section")
+    design = seeded_sheet.process_design
+    group = seeded_sheet.add_parameter_group_row(parameter_group_id=private_parameter_group.id)
+    try:
+        assert group.row_id in {row.row_id for row in design.rows}
+    finally:
+        _cleanup_process_group(client, seeded_sheet, group.row_id)
+
+    assert group.row_id not in {row.row_id for row in design.rows}
 
 
 def test_replace_inventory_on_row(seeded_sheet: Sheet, seeded_inventory: list[InventoryItem]):

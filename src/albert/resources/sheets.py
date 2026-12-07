@@ -1298,14 +1298,17 @@ class Sheet(BaseSessionResource):  # noqa:F811
             )
 
     def _clear_formulation_from_column(self, *, column: Column) -> list[Cell]:
-        """Blank the column's ingredient cells and return their prior state.
+        """Blank the column's Product Design ingredient cells and return their prior state.
 
-        Calculated property rows are left alone: the sheet computes them.
+        Calculated property rows and cells in other sheet designs (such as Apps)
+        are left alone.
         """
+        product_design_id = self.product_design.id
         original_cells = [
             cell
             for cell in column.cells
             if isinstance(cell, Cell)
+            and cell.design_id == product_design_id
             and cell.type == CellType.INVENTORY
             and cell.row_type not in (CellType.TOTAL, CellType.CALCULATED_PROPERTY)
         ]
@@ -4816,6 +4819,11 @@ class Sheet(BaseSessionResource):  # noqa:F811
 
         self.grid = None
 
+    def _delete_rows_path(self, *, design_id: str) -> str:
+        if self.process_design is not None and design_id == self.process_design.id:
+            return f"/api/v3/designs/{design_id}/rows"
+        return f"/api/v3/worksheet/design/{design_id}/rows"
+
     def delete_row(self, *, row_id: str, design_id: str) -> None:
         """Delete a row from a Design section of this sheet.
 
@@ -4835,7 +4843,7 @@ class Sheet(BaseSessionResource):  # noqa:F811
         -------
         None
         """
-        endpoint = f"/api/v3/worksheet/design/{design_id}/rows"
+        endpoint = self._delete_rows_path(design_id=design_id)
         payload = [{"rowId": row_id}]
         self.session.delete(endpoint, json=payload)
 
@@ -4861,7 +4869,7 @@ class Sheet(BaseSessionResource):  # noqa:F811
         -------
         None
         """
-        endpoint = f"/api/v3/worksheet/design/{design_id}/rows"
+        endpoint = self._delete_rows_path(design_id=design_id)
         payload = [{"rowId": row_id} for row_id in row_ids]
         self.session.delete(endpoint, json=payload)
 
