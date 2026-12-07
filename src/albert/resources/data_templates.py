@@ -49,7 +49,7 @@ class CurveDBMetadata(BaseAlbertModel):
     """Database metadata for a curve data column result."""
 
     table_name: str | None = Field(default=None, alias="tableName")
-    """The Athena/database table name storing the curve data."""
+    """The table name storing the curve data."""
 
     partition_key: str | None = Field(default=None, alias="partitionKey")
     """The partition key for the curve data table."""
@@ -139,6 +139,9 @@ class DataColumnValue(BaseResource):
 
     unit: SerializeAsEntityLink[Unit] | None = Field(default=None, alias="Unit")
     """The unit of measure for the column."""
+
+    unit_family: EntityLink | None = Field(default=None, alias="UnitFamily")
+    """The unit family reference. Required together with ``unit`` when unit management is enabled."""
 
     calculation: str | None = None
     """A calculation expression for a computed column."""

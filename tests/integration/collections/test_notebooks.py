@@ -1,9 +1,11 @@
 from collections.abc import Iterator
+from contextlib import suppress
 
 import pytest
 
 from albert import Albert
-from albert.exceptions import AlbertException
+from albert.exceptions import AlbertException, NotFoundError
+from albert.resources.custom_templates import CustomTemplate, NotebookData, TemplateCategory
 from albert.resources.notebooks import (
     HeaderBlock,
     HeaderContent,
@@ -142,3 +144,124 @@ def test_copy(client: Albert, seeded_notebook: Notebook, seeded_projects: Iterat
     assert len(blocks) == len(block_copies)
     for block, block_copy in zip(blocks, block_copies, strict=True):
         assert type(block) == type(block_copy)
+
+
+def test_create_and_restore_notebook_template(
+    client: Albert,
+    seeded_notebook: Notebook,
+    seeded_projects: Iterator[list[Project]],
+    seed_prefix: str,
+):
+    """Test creating a Notebook template and restoring it into another notebook."""
+    template: CustomTemplate | None = None
+    restore_target: Notebook | None = None
+    try:
+        template = client.custom_templates.create(
+            custom_template=CustomTemplate(
+                name=f"{seed_prefix}-notebook-template",
+                category=TemplateCategory.NOTEBOOK,
+                data=NotebookData(id=seeded_notebook.id),
+            )
+        )[0]
+        restore_target = client.notebooks.create(
+            notebook=Notebook(
+                name=f"{seed_prefix}-restore-target",
+                parent_id=seeded_projects[0].id,
+            )
+        )
+
+        restored = client.notebooks.copy(
+            notebook_copy_info=NotebookCopyInfo(
+                id=restore_target.id,
+                parent_id=restore_target.parent_id,
+                template_id=template.id,
+            ),
+            type=NotebookCopyType.RESTORE_TEMPLATE,
+        )
+
+        assert restored.id == restore_target.id
+        assert [type(block) for block in restored.blocks] == [
+            type(block) for block in seeded_notebook.blocks
+        ]
+    finally:
+        if template is not None:
+            with suppress(NotFoundError):
+                client.custom_templates.delete(id=template.id)
+        if restore_target is not None:
+            with suppress(NotFoundError):
+                client.notebooks.delete(id=restore_target.id)
+
+
+def test_create_block(client: Albert, seeded_notebook: Notebook):
+    """Test creating a block adds it to the notebook, preserving existing blocks."""
+    existing_ids = {b.id for b in seeded_notebook.blocks}
+    new_block = ParagraphBlock(content=ParagraphContent(text="Created in place."))
+
+    created = client.notebooks.create_block(notebook_id=seeded_notebook.id, block=new_block)
+
+    assert created.id == new_block.id
+    refreshed = client.notebooks.get_by_id(id=seeded_notebook.id)
+    assert existing_ids | {created.id} <= {b.id for b in refreshed.blocks}
+
+
+def test_create_block_with_none_text(client: Albert, seeded_notebook: Notebook):
+    """Test creating a paragraph block preserves null text."""
+    new_block = ParagraphBlock(content=ParagraphContent(text=None))
+
+    created = client.notebooks.create_block(notebook_id=seeded_notebook.id, block=new_block)
+
+    assert created.content.text is None
+
+
+def test_create_block_after_a_given_block(client: Albert, seeded_notebook: Notebook):
+    """Test creating a block with previous_block_id places it directly after that block."""
+    anchor = seeded_notebook.blocks[0]
+    new_block = ParagraphBlock(content=ParagraphContent(text="Placed after the first block."))
+
+    created = client.notebooks.create_block(
+        notebook_id=seeded_notebook.id, block=new_block, previous_block_id=anchor.id
+    )
+
+    refreshed_ids = [b.id for b in client.notebooks.get_by_id(id=seeded_notebook.id).blocks]
+    assert refreshed_ids.index(created.id) == refreshed_ids.index(anchor.id) + 1
+
+
+def test_update_block(client: Albert, seeded_notebook: Notebook):
+    """Test updating a block changes its content in place and leaves other blocks untouched."""
+    paragraph = next(b for b in seeded_notebook.blocks if isinstance(b, ParagraphBlock))
+    updated_block = paragraph.model_copy(deep=True)
+    updated_block.content.text = "Updated in place."
+
+    result = client.notebooks.update_block(notebook_id=seeded_notebook.id, block=updated_block)
+
+    assert result.id == paragraph.id
+    assert result.content.text == "Updated in place."
+    refreshed = client.notebooks.get_by_id(id=seeded_notebook.id)
+    assert [b.id for b in refreshed.blocks] == [b.id for b in seeded_notebook.blocks]
+
+
+def test_delete_block(client: Albert, seeded_notebook: Notebook):
+    """Test deleting a block removes it from the notebook."""
+    block = client.notebooks.create_block(
+        notebook_id=seeded_notebook.id,
+        block=ParagraphBlock(content=ParagraphContent(text="Delete me.")),
+    )
+
+    client.notebooks.delete_block(notebook_id=seeded_notebook.id, block_id=block.id)
+
+    refreshed = client.notebooks.get_by_id(id=seeded_notebook.id)
+    assert block.id not in {b.id for b in refreshed.blocks}
+
+
+def test_get_versions_and_restore_version(client: Albert, seeded_notebook: Notebook):
+    """Test saved versions of a notebook can be listed and restored."""
+    versions = poll_until(lambda: client.notebooks.get_versions(notebook_id=seeded_notebook.id))
+    assert versions, "Expected at least one saved version after content edits"
+    assert all(version.id for version in versions)
+
+    restored = client.notebooks.restore_version(
+        notebook_id=seeded_notebook.id, version_id=versions[0].id
+    )
+
+    assert restored.id == seeded_notebook.id
+    assert len(restored.blocks) > 0

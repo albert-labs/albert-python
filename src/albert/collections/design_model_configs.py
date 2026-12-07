@@ -24,6 +24,7 @@ from albert.resources.design_model_configs import (
     DesignModelConfigValidationResponse,
     PreviewCount,
 )
+from albert.utils.design_references import references_params
 
 
 class DesignModelConfigCollection(BaseCollection):
@@ -89,7 +90,7 @@ class DesignModelConfigCollection(BaseCollection):
         Publish a draft design model config, freezing it.
     fork(id, parent_id=None) -> DesignModelConfig
         Fork a published design model config into a new editable draft.
-    get_references(id, component) -> DesignModelConfigReferences
+    get_references(id, key, component) -> DesignModelConfigReferences
         Get what references a component of a design model config.
     delete(id) -> None
         Delete a design model config by its ID.
@@ -283,15 +284,20 @@ class DesignModelConfigCollection(BaseCollection):
         """Apply builder operations to a draft design model config.
 
         Operations apply atomically and in the order given: if any one cannot apply,
-        nothing is applied and the call fails with the violations listed. The three
-        operations:
+        nothing is applied and the call fails with the violations listed. The operations:
 
         - [`SetOutputOperation`][albert.resources.design_model_configs.SetOutputOperation]:
-          upsert one target's whole wiring (data type, transform and feature mask).
+          upsert one target's whole wiring (data type, estimator, transform and feature mask).
+        - [`SetExtraFeatureOperation`][albert.resources.design_model_configs.SetExtraFeatureOperation]:
+          create or replace an extra feature (a property aggregation). Without a key, a new
+          ``MDF...`` key is assigned. A mask can name it with an ``ExtraFeatureRef``.
+        - [`SetLabelOperation`][albert.resources.design_spaces.SetLabelOperation]:
+          define or replace a local label (``local:<name>``) that extra features and masks
+          can use.
         - [`RemoveComponentOperation`][albert.resources.design_spaces.RemoveComponentOperation]:
-          remove an output by its path, ``outputs/<target id>``.
+          remove a component by its path, such as ``outputs/<target id>``.
         - [`UpdateComponentOperation`][albert.resources.design_spaces.UpdateComponentOperation]:
-          change one field of an output in place (for example ``outputTransform``).
+          change one field of a component in place (for example ``outputTransform``).
 
         A transform other than ``none`` on a categorical output is rejected
         (``invalid_settings``), and fields the service does not accept are rejected
@@ -304,24 +310,36 @@ class DesignModelConfigCollection(BaseCollection):
         !!! example
             ```python
             from albert.resources.design_model_configs import (
+                ExtraFeatureRef,
                 FeatureMask,
                 OutputEntry,
+                PropertyAggregationExtra,
+                SetExtraFeatureOperation,
                 SetOutputOperation,
             )
-            from albert.resources.design_operands import IngredientAmountOperand
+            from albert.resources.design_spaces import LabelDefinition, SetLabelOperation
 
             result = client.design_model_configs.apply(
                 id="DMC123",
                 operations=[
+                    SetLabelOperation(
+                        key="local:thickeners",
+                        value=LabelDefinition(name="Thickeners", members=["INV009"]),
+                    ),
+                    SetExtraFeatureOperation(
+                        key="MDF1",
+                        value=PropertyAggregationExtra(
+                            basis="sum", property="Viscosity", label="local:thickeners"
+                        ),
+                    ),
                     SetOutputOperation(
                         key="TAR046",
                         value=OutputEntry(
                             data_type="numeric",
-                            features=FeatureMask(
-                                exclude=[IngredientAmountOperand(ingredient="INV009")]
-                            ),
+                            estimator="randomForest",
+                            features=FeatureMask(include=[ExtraFeatureRef(ref="MDF1")]),
                         ),
-                    )
+                    ),
                 ],
                 validate=True,
                 resolve=True,
@@ -584,18 +602,37 @@ class DesignModelConfigCollection(BaseCollection):
 
     @validate_call
     def get_references(
-        self, *, id: DesignModelConfigId, component: str
+        self,
+        *,
+        id: DesignModelConfigId,
+        key: str | None = None,
+        component: str | None = None,
     ) -> DesignModelConfigReferences:
-        """Get what references a component of a design model config.
+        """Get what references an ID in a design model config (what uses it).
 
-        Powers safe removal: check whether anything still points at the component
-        before removing it with
+        Powers safe removal: check whether anything still uses the ID before removing it
+        with
         [`apply`][albert.collections.design_model_configs.DesignModelConfigCollection.apply].
+        Check ``present`` before treating an empty ``references`` as unused: it is False
+        for a typo or an ID that is not in the design model config. ``defined_at`` says
+        where the ID itself lives. If you already hold the current design model config,
+        read its ``component_index`` instead.
+
+        !!! example
+            ```python
+            refs = client.design_model_configs.get_references(id="DMC123", key="INV004")
+            refs.present, refs.defined_at, refs.references
+            ```
+
+        !!! example
+            ```python
+            refs = client.design_model_configs.get_references(id="DMC123", key="TAG001")
+            ```
 
         !!! example
             ```python
             refs = client.design_model_configs.get_references(
-                id="DMC123", component="outputs/TAR046"
+                id="DMC123", key="DAT01#PRM07#UNI12"
             )
             ```
 
@@ -603,17 +640,23 @@ class DesignModelConfigCollection(BaseCollection):
         ----------
         id : DesignModelConfigId
             The design model config ID (format ``DMC...``).
-        component : str
-            Component path, ``<collection>/<key>`` (e.g. ``"outputs/TAR046"``).
+        key : str, optional
+            Any ID in the design model config: an ingredient (``INV...``), a tag
+            (``TAG...``), a parameter key (``DAT01#PRM07#UNI12``), a local label
+            (``local:...``), an extra feature key (``MDF...``) or a target ID
+            (``TAR...``). Non-empty, without ``/``. Pass exactly one of ``key`` and
+            ``component``.
+        component : str, optional
+            Deprecated, use ``key``. Component path, ``<collection>/<key>``. A key that
+            is not in that collection is reported as not found.
 
         Returns
         -------
         DesignModelConfigReferences
-            The references to the component.
+            The key, whether it is present, where it is defined and what references it.
         """
-        response = self.session.get(
-            f"{self.base_path}/{id}/references", params={"component": component}
-        )
+        params = references_params(key=key, component=component)
+        response = self.session.get(f"{self.base_path}/{id}/references", params=params)
         return DesignModelConfigReferences(**response.json())
 
     @validate_call

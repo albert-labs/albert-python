@@ -22,6 +22,7 @@ from albert.collections.custom_fields import CustomFieldCollection
 from albert.collections.custom_templates import CustomTemplatesCollection
 from albert.collections.data_columns import DataColumnCollection
 from albert.collections.data_templates import DataTemplateCollection
+from albert.collections.descriptors import DescriptorCollection
 from albert.collections.design_candidate_sets import DesignCandidateSetCollection
 from albert.collections.design_candidates import DesignCandidateCollection
 from albert.collections.design_model_configs import DesignModelConfigCollection
@@ -62,7 +63,9 @@ from albert.collections.targets import TargetCollection
 from albert.collections.tasks import TaskCollection
 from albert.collections.teams import TeamCollection
 from albert.collections.un_numbers import UnNumberCollection
+from albert.collections.unit_families_v4 import UnitFamilyV4Collection
 from albert.collections.units import UnitCollection
+from albert.collections.units_v4 import UnitV4Collection
 from albert.collections.users import UserCollection
 from albert.collections.views import ViewCollection
 from albert.collections.workflows import WorkflowCollection
@@ -309,6 +312,14 @@ class Albert:
         return UnitCollection(session=self.session)
 
     @property
+    def units_v4(self) -> UnitV4Collection:
+        return UnitV4Collection(session=self.session)
+
+    @property
+    def unit_families_v4(self) -> UnitFamilyV4Collection:
+        return UnitFamilyV4Collection(session=self.session)
+
+    @property
     def cas_numbers(self) -> CasCollection:
         return CasCollection(session=self.session)
 
@@ -319,6 +330,10 @@ class Albert:
     @property
     def data_templates(self) -> DataTemplateCollection:
         return DataTemplateCollection(session=self.session)
+
+    @property
+    def descriptors(self) -> DescriptorCollection:
+        return DescriptorCollection(session=self.session)
 
     @property
     def un_numbers(self) -> UnNumberCollection:

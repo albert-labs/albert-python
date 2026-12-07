@@ -314,8 +314,10 @@ class Lot(BaseResource):
     active through [`update`][albert.collections.lots.LotCollection.update] and
     [`update_many`][albert.collections.lots.LotCollection.update_many]. It rejects
     changing status to inactive through either method. Use
-    [`delete`][albert.collections.lots.LotCollection.delete] to retire a lot. Inactive
-    lots cannot be edited.
+    [`delete`][albert.collections.lots.LotCollection.delete] to soft-retire a lot.
+    Soft-retired lots remain retrievable by ID and can be restored with
+    [`reactivate`][albert.collections.lots.LotCollection.reactivate]. Inactive lots cannot
+    be edited.
     """
 
     location: SerializeAsEntityLink[Location] | None = Field(

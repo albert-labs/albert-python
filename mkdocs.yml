@@ -131,7 +131,8 @@ nav:
           - Alpha → v1.0: migration/alpha-to-v1.md
           - Substances v3 → v4 (🧪Beta): migration/substances-v4.md
           - Specs → Attributes: migration/specs-to-attributes.md
-          - Increased Intervals (🧪Beta): migration/increased-intervals.md
+          - Increased Intervals: migration/increased-intervals.md
+          - Units v3 → v4 (🧪 Beta): migration/units-v4.md
       - Contributing: CONTRIBUTING.md
   - SDK Reference:
       - Clients:
@@ -160,6 +161,7 @@ nav:
           - Custom Templates: collections/custom_templates.md
           - Data Columns: collections/data_columns.md
           - Data Templates: collections/data_templates.md
+          - Descriptors: collections/descriptors.md
           - Design Candidate Sets (🧪Beta): collections/design_candidate_sets.md
           - Design Candidates (🧪Beta): collections/design_candidates.md
           - Design Model Configs (🧪Beta): collections/design_model_configs.md
@@ -200,7 +202,9 @@ nav:
           - Teams: collections/teams.md
           - Tasks: collections/tasks.md
           - UN Numbers: collections/un_numbers.md
+          - Unit Families V4 (🧪 Beta): collections/unit_families_v4.md
           - Units: collections/units.md
+          - Units V4 (🧪 Beta): collections/units_v4.md
           - Users: collections/users.md
           - Views: collections/views.md
           - Workflows: collections/workflows.md
@@ -221,6 +225,7 @@ nav:
           - Custom Templates: resources/custom_templates.md
           - Data Columns: resources/data_columns.md
           - Data Templates: resources/data_templates.md
+          - Descriptors: resources/descriptors.md
           - Design: resources/design.md
           - Design Candidate Sets (🧪Beta): resources/design_candidate_sets.md
           - Design Candidates (🧪Beta): resources/design_candidates.md
@@ -236,7 +241,7 @@ nav:
           - Identifiers: resources/identifiers.md
           - Inventory: resources/inventory.md
           - Instructions: resources/instructions.md
-          - Interval Combinations (🧪 Beta): resources/interval_combinations.md
+          - Interval Combinations: resources/interval_combinations.md
           - Label Templates: resources/label_templates.md
           - Links: resources/links.md
           - Lists: resources/lists.md
@@ -269,7 +274,9 @@ nav:
           - Teams: resources/teams.md
           - Tasks: resources/tasks.md
           - UN Numbers: resources/un_numbers.md
+          - Unit Families V4 (🧪 Beta): resources/unit_families_v4.md
           - Units: resources/units.md
+          - Units V4 (🧪 Beta): resources/units_v4.md
           - Users: resources/users.md
           - Views: resources/views.md
           - Workflows: resources/workflows.md

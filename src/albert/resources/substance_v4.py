@@ -950,6 +950,10 @@ class SubstanceV4Attribute(BaseAlbertModel):
     region: str | None = None
     """The region the attribute applies to, if any."""
 
+    classification_type: str | None = Field(None, alias="classificationType")
+    """The classification type (e.g. ``Harmonised C&L``, ``Notified C&L``, ``Self Classified``).
+    Required for hazard attributes."""
+
 
 class SubstanceV4Create(BaseAlbertModel):
     """Defines a new substance to create."""
@@ -962,6 +966,10 @@ class SubstanceV4Create(BaseAlbertModel):
 
     substance_id: str | None = Field(None, alias="substanceId")
     """Optional explicit substance ID."""
+
+    skip_identifiers: bool | None = Field(None, alias="skipIdentifiers")
+    """When ``True`` and ``substance_id`` is set, link to the existing substance without
+    creating new identifier attribute records."""
 
     is_global_record: bool = Field(True, alias="isGlobalRecord")
     """Whether to create as a global record. Defaults to ``True``."""

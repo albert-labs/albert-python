@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import AliasChoices, Field, model_validator
 
 from albert.core.base import BaseAlbertModel
 from albert.core.shared.enums import SecurityClass, Status
@@ -308,7 +308,13 @@ class SheetData(BaseTaggedResource):
 
 
 class NotebookData(BaseTaggedResource):
-    id: str | None = Field(default=None, alias="albertId")
+    id: str | None = Field(
+        default=None,
+        alias=AliasChoices("id", "albertId"),
+        serialization_alias="id",
+    )
+    """The ID of the notebook referenced by the template (format ``NTB...``)."""
+
     category: Literal[TemplateCategory.NOTEBOOK] = TemplateCategory.NOTEBOOK
 
 
