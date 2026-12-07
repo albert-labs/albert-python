@@ -1,6 +1,6 @@
 # Session
 
-Every `Albert` client communicates through an `AlbertSession`, which owns the transport behavior for everything the SDK does: authentication, retries, timeouts, and proxy routing. This includes file uploads and downloads using pre-signed storage URLs, so transport configuration applies uniformly.
+Every `Albert` client communicates through an `AlbertSession`, which owns the transport behavior for the SDK's calls: authentication, retries, timeouts, and proxy routing. File uploads and downloads using pre-signed storage URLs follow the session's timeout and proxy configuration. Uploads are also retried; downloads are not.
 
 Most users never construct a session directly; the `Albert` client builds one and forwards `retries`, `timeout`, `headers`, `proxies`, and `proxy_resolver` to it. `Albert.from_token` accepts `timeout`, `headers`, `proxies`, and `proxy_resolver`. `Albert.from_sso` and `Albert.from_client_credentials` additionally accept `retries`; their proxy options also configure sign-in and token refresh calls. Construct an `AlbertSession` yourself only when you need full control, then pass it to `Albert(session=...)`.
 
