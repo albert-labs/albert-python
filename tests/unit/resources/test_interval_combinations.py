@@ -644,3 +644,34 @@ def test_workflow_combinations_deserialization_and_exclusion():
     dumped1 = wf1.model_dump(by_alias=True, mode="json", exclude_none=True)
     assert "Combinations" not in dumped1
     assert "Combination" not in dumped1
+
+
+def _resolved_enum_workflow() -> Workflow:
+    return Workflow(
+        name="Resolved enum",
+        parameter_group_setpoints=[
+            ParameterGroupSetpoints(
+                id="PRG1",
+                parameter_setpoints=[
+                    ParameterSetpoint(
+                        parameter_id="PRM1",
+                        short_name="Direction",
+                        intervals=[
+                            Interval(value={"id": "ENM1", "value": "Northwest"}, row_id="ROW4"),
+                        ],
+                    )
+                ],
+            )
+        ],
+    )
+
+
+@pytest.mark.parametrize("value", ["ENM1", "Northwest"])
+def test_workflow_interval_helpers_match_resolved_enum_value(value):
+    """Test that interval helpers match a resolved enum by its ID or display value."""
+    wf = _resolved_enum_workflow()
+
+    assert wf.get_interval_id(parameter_values={"Direction": value}) == "ROW4"
+    key = wf.get_override_key(parameter_values={"Direction": value})
+    assert key == "PRG1#PRM1#ROW4"
+    assert wf.build_override(parameter_values={"Direction": value}).key == key

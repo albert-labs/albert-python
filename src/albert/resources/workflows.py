@@ -517,7 +517,7 @@ class Workflow(BaseResource):
             if param_value == val or str(param_value) == str(val):
                 val_match = True
             elif isinstance(val, dict):
-                if param_value in (val.get("id"), val.get("name")):
+                if param_value in (val.get("id"), val.get("name"), val.get("value")):
                     val_match = True
             elif hasattr(val, "id") and param_value == val.id:
                 val_match = True

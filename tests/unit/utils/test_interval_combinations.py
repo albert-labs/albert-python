@@ -797,3 +797,167 @@ def test_frontend_parity_same_value_different_units_ne():
     assert len(payload.combinations) == 1
     remaining_param = payload.combinations[0].parameter_groups[0].parameters[0]
     assert remaining_param.unit == {"id": "UNI_KG", "name": None}
+
+
+_DIRECTION_OPTIONS = [{"id": "ENM1", "text": "NW", "originalText": "Northwest"}]
+
+
+def _enum_setpoint(row_id: str, *, interval_value: str | None = None, value: str | None = None):
+    payload = {
+        "id": "PRM1",
+        "rowId": row_id,
+        "Validation": [{"datatype": "enum", "value": _DIRECTION_OPTIONS}],
+    }
+    if interval_value is not None:
+        payload["Intervals"] = [{"value": interval_value, "rowId": "ROW1"}]
+    if value is not None:
+        payload["value"] = value
+    return ParameterSetpoint.model_validate(payload)
+
+
+@pytest.mark.parametrize("rule_value", ["NW", "Northwest", "ENM1"])
+def test_generate_combinations_enum_rule_matches_text_original_text_and_id(rule_value):
+    """Test that an enum rule matches by display text, original text, or option ID."""
+    workflow = Workflow(
+        name="Enum rule aliases",
+        parameter_group_setpoints=[
+            ParameterGroupSetpoints(
+                id="PRG1",
+                row_id="ROW_G1",
+                parameter_setpoints=[_enum_setpoint("ROW_P1", interval_value="NW")],
+            )
+        ],
+    )
+    rule = ExclusionRule(
+        name="Northwest",
+        conditions=[
+            RuleCondition(
+                parameter_group_id="PRG1",
+                parameter_id="PRM1",
+                row_id="ROW_P1",
+                operator=RuleOperator.EQ,
+                value=rule_value,
+            )
+        ],
+    )
+
+    payload = generate_interval_combinations(workflow, rules=[rule], intervals_start_from="none")
+
+    assert len(payload.combinations) == 1
+    parameter = payload.combinations[0].parameter_groups[0].parameters[0]
+    assert parameter.value == {"id": "ENM1", "value": "Northwest"}
+    assert rule.conditions[0].value == rule_value
+
+
+def test_generate_combinations_enum_rule_through_build_rule_condition_by_id():
+    """Test that a condition built from an option ID matches the resolved enum value."""
+    workflow = Workflow(
+        name="Enum rule builder",
+        parameter_group_setpoints=[
+            ParameterGroupSetpoints(
+                id="PRG1",
+                row_id="ROW_G1",
+                parameter_setpoints=[_enum_setpoint("ROW_P1", interval_value="NW")],
+            )
+        ],
+    )
+    condition = workflow.build_rule_condition(parameter="PRM1", operator="=", value="ENM1")
+    rule = ExclusionRule(name="Northwest", conditions=[condition])
+
+    payload = generate_interval_combinations(workflow, rules=[rule], intervals_start_from="none")
+
+    assert len(payload.combinations) == 1
+
+
+def test_generate_combinations_enum_rule_resolves_against_condition_row():
+    """Test that repeated parameter rows resolve against their own options."""
+    other = ParameterSetpoint.model_validate(
+        {
+            "id": "PRM1",
+            "rowId": "ROW_P2",
+            "Validation": [{"datatype": "enum", "value": [{"id": "ENM9", "text": "NW"}]}],
+            "Intervals": [{"value": "NW", "rowId": "ROW2"}],
+        }
+    )
+    workflow = Workflow(
+        name="Repeated enum rows",
+        parameter_group_setpoints=[
+            ParameterGroupSetpoints(
+                id="PRG1",
+                row_id="ROW_G1",
+                parameter_setpoints=[_enum_setpoint("ROW_P1", interval_value="NW"), other],
+            )
+        ],
+    )
+    rule = ExclusionRule(
+        name="Second row",
+        conditions=[
+            RuleCondition(
+                parameter_group_id="PRG1",
+                parameter_id="PRM1",
+                row_id="ROW_P2",
+                operator=RuleOperator.EQ,
+                value="ENM9",
+            )
+        ],
+    )
+
+    payload = generate_interval_combinations(workflow, rules=[rule], intervals_start_from="none")
+
+    assert len(payload.combinations) == 1
+
+
+def test_generate_combinations_resolves_fixed_enum_beside_intervalized_parameter():
+    """Test that a fixed enum setpoint keeps its option ID next to an interval parameter."""
+    interval = ParameterSetpoint(
+        parameter_id="PRM2",
+        row_id="ROW_P2",
+        intervals=[Interval(value="25", row_id="ROW1"), Interval(value="60", row_id="ROW2")],
+    )
+    workflow = Workflow(
+        name="Fixed enum beside interval",
+        parameter_group_setpoints=[
+            ParameterGroupSetpoints(
+                id="PRG1",
+                row_id="ROW_G1",
+                parameter_setpoints=[_enum_setpoint("ROW_P1", value="NW"), interval],
+            )
+        ],
+    )
+
+    payload = generate_interval_combinations(workflow)
+
+    assert len(payload.combinations) == 2
+    for leaf in payload.combinations:
+        fixed = leaf.parameter_groups[0].parameters[0]
+        assert fixed.value == {"id": "ENM1", "value": "Northwest"}
+        assert fixed.is_interval is False
+
+
+def test_generate_combinations_resolves_fixed_enum_in_fixed_only_group():
+    """Test that a fixed enum in a group with no intervals keeps its option ID."""
+    fixed_group = ParameterGroupSetpoints(
+        id="PRG1",
+        row_id="ROW_G1",
+        parameter_setpoints=[_enum_setpoint("ROW_P1", value="NW")],
+    )
+    interval_group = ParameterGroupSetpoints(
+        id="PRG2",
+        row_id="ROW_G2",
+        parameter_setpoints=[
+            ParameterSetpoint(
+                parameter_id="PRM2",
+                row_id="ROW_P2",
+                intervals=[Interval(value="25", row_id="ROW1")],
+            )
+        ],
+    )
+    workflow = Workflow(
+        name="Fixed-only group",
+        parameter_group_setpoints=[fixed_group, interval_group],
+    )
+
+    payload = generate_interval_combinations(workflow)
+
+    fixed = payload.combinations[0].parameter_groups[0].parameters[0]
+    assert fixed.value == {"id": "ENM1", "value": "Northwest"}
