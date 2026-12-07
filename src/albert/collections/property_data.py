@@ -200,12 +200,14 @@ class PropertyDataCollection(BaseCollection):
                 old_value=existing_value,
             )
         if existing_value is None:
-            return PropertyDataPatchDatum(
+            patch = PropertyDataPatchDatum(
                 operation=PatchOperation.ADD,
                 id=existing_id,
                 attribute="value",
                 new_value=new_value,
             )
+            property_data_utils.ensure_patch_has_value(patch=patch)
+            return patch
         if existing_value == new_value:
             return None
         return PropertyDataPatchDatum(

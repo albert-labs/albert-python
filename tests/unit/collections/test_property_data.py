@@ -118,3 +118,26 @@ def test_search_sends_void_when_set(offline_session, void: bool, sent: str) -> N
     list(PropertyDataCollection(session=offline_session).search(project_ids="PRO1", void=void))
 
     assert _query(responses.calls[0])["void"] == [sent]
+
+
+def test_inventory_property_patch_empty_string_on_empty_property_is_rejected() -> None:
+    """Test that adding an empty string to an empty property is rejected locally."""
+    with pytest.raises(ValueError, match="A value is required when adding or updating"):
+        PropertyDataCollection._generate_inventory_property_patch(
+            property_data=InventoryDataColumn(data_column_id="DAC1", value=""),
+            existing_id="PTD1",
+            existing_value=None,
+        )
+
+
+def test_inventory_property_patch_empty_string_over_existing_value_is_update() -> None:
+    """Test that replacing a stored value with an empty string remains an update."""
+    patch = PropertyDataCollection._generate_inventory_property_patch(
+        property_data=InventoryDataColumn(data_column_id="DAC1", value=""),
+        existing_id="PTD1",
+        existing_value="1",
+    )
+
+    assert patch is not None
+    assert patch.operation == PatchOperation.UPDATE
+    assert patch.old_value == "1"

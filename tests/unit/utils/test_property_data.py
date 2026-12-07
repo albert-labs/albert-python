@@ -1767,3 +1767,41 @@ def test_flatten_task_property_data_reads_dict_shaped_unit():
     )
 
     assert records[0].unit_name == "grams"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"operation": PatchOperation.ADD, "new_value": ""},
+        {"operation": PatchOperation.UPDATE, "new_value": ""},
+        {"operation": PatchOperation.UPDATE, "new_value": 0},
+        {"operation": PatchOperation.UPDATE, "new_value": False},
+        {"operation": PatchOperation.UPDATE, "old_value": ""},
+        {"operation": PatchOperation.UPDATE, "old_value": 0},
+        {"operation": PatchOperation.UPDATE, "old_value": "", "new_value": ""},
+    ],
+)
+def test_resolve_patch_payload_rejects_empty_scalar_values(kwargs):
+    """Test that an add or update carrying only empty scalar values is rejected."""
+    patch = PropertyDataPatchDatum(id="PTD1", attribute="value", **kwargs)
+
+    with pytest.raises(ValueError, match="A value is required when adding or updating"):
+        resolve_patch_payload(session=SimpleNamespace(), task_id="TAS1", patch_payload=[patch])
+
+
+@pytest.mark.parametrize("new_value", ["", 0, False])
+def test_resolve_patch_payload_allows_empty_new_value_with_old_value(new_value):
+    """Test that a non-empty old value with an empty new value remains a valid update."""
+    patch = PropertyDataPatchDatum(
+        operation=PatchOperation.UPDATE,
+        id="PTD1",
+        attribute="value",
+        old_value="1",
+        new_value=new_value,
+    )
+
+    payload = resolve_patch_payload(
+        session=SimpleNamespace(), task_id="TAS1", patch_payload=[patch]
+    )
+
+    assert len(payload) == 1

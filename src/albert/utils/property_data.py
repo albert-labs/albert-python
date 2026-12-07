@@ -337,6 +337,29 @@ def resolve_task_property_payload(
     return payload
 
 
+def _is_empty_scalar(value: object) -> bool:
+    """Return True for a missing or empty scalar (``None``, ``""``, ``0``, ``False``)."""
+    return value is None or value == "" or value == 0
+
+
+def ensure_patch_has_value(*, patch: PropertyDataPatchDatum) -> None:
+    """Raise if a value add or update carries no usable value.
+
+    An add needs a non-empty new value. An update needs a non-empty old or new
+    value; an old-value-only update is a valid full clear.
+    """
+    if patch.attribute != "value":
+        return
+    if patch.operation == PatchOperation.ADD:
+        missing = _is_empty_scalar(patch.new_value)
+    elif patch.operation == PatchOperation.UPDATE:
+        missing = _is_empty_scalar(patch.new_value) and _is_empty_scalar(patch.old_value)
+    else:
+        return
+    if missing:
+        raise ValueError("A value is required when adding or updating property data.")
+
+
 def resolve_patch_payload(
     *,
     session: AlbertSession,
@@ -346,15 +369,7 @@ def resolve_patch_payload(
     """Build PATCH payloads."""
     resolved_payload = []
     for patch in patch_payload:
-        if (
-            patch.attribute == "value"
-            and patch.new_value is None
-            and (
-                patch.operation == PatchOperation.ADD
-                or (patch.operation == PatchOperation.UPDATE and patch.old_value is None)
-            )
-        ):
-            raise ValueError("A value is required when adding or updating property data.")
+        ensure_patch_has_value(patch=patch)
         if isinstance(patch.new_value, ImagePropertyValue | CurvePropertyValue):
             raise ValueError(
                 "Update ImagePropertyValue and CurvePropertyValue via "
