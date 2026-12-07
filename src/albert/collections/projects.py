@@ -221,6 +221,9 @@ class ProjectCollection(BaseCollection):
         ``locations`` is replaced as a complete list: set it to the full set of
         locations the project should have. A project keeps at least one location
         and can hold at most 20.
+
+        Every ``acl`` entry needs an ``fgc`` role. To revoke access, remove the
+        entry from ``acl`` instead of clearing its role.
         """
         existing_project = self.get_by_id(id=project.id)
         patch_data = self._generate_patch_payload(existing=existing_project, updated=project)
@@ -280,6 +283,10 @@ class ProjectCollection(BaseCollection):
         to_delete = set(existing_ids) - set(updated_ids)
         to_update = set(existing_ids).intersection(updated_ids)
 
+        for entry in updated_entries:
+            if entry.id in to_add and entry.fgc is None:
+                raise ValueError(f"Adding ACL entry '{entry.id}' requires an fgc role.")
+
         operations: list[dict[str, Any]] = []
 
         if to_add:
@@ -311,6 +318,11 @@ class ProjectCollection(BaseCollection):
                 continue
             updated_fgc = updated_entry.fgc
             if existing_fgc != updated_fgc:
+                if updated_fgc is None:
+                    raise ValueError(
+                        f"A role cannot be cleared for ACL entry '{entry_id}'. "
+                        "To revoke access, remove the ACL entry instead."
+                    )
                 operations.append(
                     {
                         "attribute": "fgc",
