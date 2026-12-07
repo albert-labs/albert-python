@@ -32,6 +32,25 @@ from albert.resources.parameters import Parameter, ParameterCategory
 from albert.resources.units import Unit
 
 
+def _enum_option_aliases(
+    validation: list[ValueValidation] | None, interval_value: Any
+) -> list[str]:
+    """Return every spelling of the enum option an interval value refers to."""
+    if not validation:
+        return []
+    first = validation[0]
+    datatype = getattr(first.datatype, "value", first.datatype)
+    if datatype != "enum" or not isinstance(first.value, list):
+        return []
+
+    key = interval_value.get("id") if isinstance(interval_value, dict) else interval_value
+    for option in first.value:
+        spellings = [option.text, option.original_text, option.id]
+        if key in spellings:
+            return [spelling for spelling in spellings if spelling]
+    return []
+
+
 class IntervalParameter(BaseAlbertModel):
     """A single intervalized parameter value flattened out of a workflow's interval data.
 
@@ -60,6 +79,9 @@ class IntervalParameter(BaseAlbertModel):
 
     parameter_short_name: str | None = Field(default=None)
     """The short name of the intervalized parameter."""
+
+    interval_aliases: list[str] = Field(default_factory=list)
+    """Other accepted spellings of an enum interval value: display text, original text and ID."""
 
 
 class Interval(BaseAlbertModel):
@@ -489,6 +511,9 @@ class Workflow(BaseResource):
                                 interval_param_name=param_name,
                                 interval_id=interval.row_id,
                                 interval_value=interval.value,
+                                interval_aliases=_enum_option_aliases(
+                                    parameter_setpoint.validation, interval.value
+                                ),
                                 interval_unit=interval.unit.name if interval.unit else None,
                                 parameter_group_id=parameter_group_setpoint.id,
                                 parameter_id=parameter_setpoint.parameter_id,
@@ -520,6 +545,9 @@ class Workflow(BaseResource):
                 if param_value in (val.get("id"), val.get("name"), val.get("value")):
                     val_match = True
             elif hasattr(val, "id") and param_value == val.id:
+                val_match = True
+
+            if not val_match and param_value in workflow_interval.interval_aliases:
                 val_match = True
 
             if val_match:
