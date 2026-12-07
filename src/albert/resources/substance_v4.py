@@ -961,7 +961,7 @@ class SubstanceV4Create(BaseAlbertModel):
     """Defines a new substance to create."""
 
     identifiers: list[SubstanceV4Identifier]
-    """At least one identifier (casID, ecListNo, or ts)."""
+    """At least one identifier (casID, ecListNo, ts, or inciname)."""
 
     attributes: list[SubstanceV4Attribute]
     """Attribute data to associate with the substance."""

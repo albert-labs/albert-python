@@ -232,8 +232,11 @@ def test_get_references_returns_a_reference_set(
     """Test reading what references a component of a draft."""
     space = create_space(client, seeded_projects[0].id, "references")
     try:
-        references = client.design_spaces.get_references(id=space.id, component="ingredients/INV1")
+        references = client.design_spaces.get_references(id=space.id, key="INV1")
         assert isinstance(references, DesignSpaceReferences)
+        assert isinstance(references.present, bool)
+        assert isinstance(references.defined_at, list)
+        assert isinstance(references.references, list)
     finally:
         with suppress(NotFoundError):
             client.design_spaces.delete(id=space.id)

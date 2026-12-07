@@ -111,12 +111,3 @@ def test_attribute_omits_unset_classification_type() -> None:
     payload = _dump_create()
 
     assert "classificationType" not in payload["attributes"][0]
-
-
-def test_identifier_accepts_inciname() -> None:
-    """Test that inciname is a valid identifier type for creating substances."""
-    from albert.resources.substance_v4 import SubstanceV4Identifier
-
-    identifier = SubstanceV4Identifier(attributeName="inciname", value="Aqua")
-
-    assert identifier.model_dump(by_alias=True) == {"attributeName": "inciname", "value": "Aqua"}

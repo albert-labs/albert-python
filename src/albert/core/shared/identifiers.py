@@ -1,4 +1,5 @@
 import re
+import uuid
 from typing import Annotated
 
 from pydantic import AfterValidator
@@ -71,17 +72,43 @@ def _is_valid_albert_prefix(id: str) -> bool:
     return any(id.upper().startswith(prefix) for prefix in _ALBERT_PREFIXES.values())
 
 
-def _ensure_albert_id(id: str, id_type: str) -> str:
+def _is_uuid(id: str) -> bool:
+    try:
+        uuid.UUID(id)
+    except ValueError:
+        return False
+    return True
+
+
+def _ensure_uuid_or_albert_id(id: str, id_type: str, *, prefix: str | None = None) -> str:
+    """Accept a UUID unchanged, otherwise apply the prefixed Albert ID rules.
+
+    Albert-managed records use a bare UUID; tenant-created records carry the prefix
+    (for example ``UNI...``). Only the prefix is normalized to upper case; the
+    remainder is preserved so UUID hex digits keep their case.
+    """
+    if not id:
+        raise ValueError(f"{id_type} cannot be empty")
+    if _is_uuid(id):
+        return id
+    prefix = prefix or _ALBERT_PREFIXES[id_type]
+    if id[: len(prefix)].upper() == prefix and _is_uuid(id[len(prefix) :]):
+        return prefix + id[len(prefix) :]
+    return _ensure_albert_id(id, id_type, prefix=prefix)
+
+
+def _ensure_albert_id(id: str, id_type: str, *, prefix: str | None = None) -> str:
     """Generic function to ensure Albert IDs follow the correct pattern.
 
     Args:
         id: The ID to validate and format
         id_type: The type name for more helpful error messages
+        prefix: An optional prefix override for an ID type outside the shared registry
     """
     if not id:
         raise ValueError(f"{id_type} cannot be empty")
 
-    prefix = _ALBERT_PREFIXES[id_type]
+    prefix = prefix or _ALBERT_PREFIXES[id_type]
 
     # Check if already has correct prefix
     if id.upper().startswith(prefix):
@@ -472,6 +499,31 @@ def ensure_unit_id(id: str) -> str:
 
 
 UnitId = Annotated[str, AfterValidator(ensure_unit_id)]
+
+
+def ensure_unit_v4_id(id: str) -> str:
+    if id[:3].upper() == "UNF":
+        raise ValueError(f"UnitId {id} has invalid prefix. Expected: UNI")
+    return _ensure_uuid_or_albert_id(id, "UnitId")
+
+
+UnitV4Id = Annotated[str, AfterValidator(ensure_unit_v4_id)]
+"""A v4 unit ID: a UUID or a ``UNI...`` ID. Bare non-UUID IDs are prefixed."""
+
+
+def ensure_unit_family_id(id: str) -> str:
+    return _ensure_albert_id(id, "UnitFamilyId", prefix="UNF")
+
+
+UnitFamilyId = Annotated[str, AfterValidator(ensure_unit_family_id)]
+
+
+def ensure_unit_family_v4_id(id: str) -> str:
+    return _ensure_uuid_or_albert_id(id, "UnitFamilyId", prefix="UNF")
+
+
+UnitFamilyV4Id = Annotated[str, AfterValidator(ensure_unit_family_v4_id)]
+"""A v4 unit family ID: a UUID or a ``UNF...`` ID. Bare non-UUID IDs are prefixed."""
 
 
 def ensure_workflow_id(id: str) -> str:

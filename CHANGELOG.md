@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.80.0](https://github.com/albert-labs/albert-python/compare/v1.79.0...v1.80.0) (2026-12-04)
+
+
+### Features
+
+* **design_model_configs:** beta extra features, labels, estimator, and key-based get_references (AIM-1367, ML-2291) ([#1014](https://github.com/albert-labs/albert-python/issues/1014)) ([59247f6](https://github.com/albert-labs/albert-python/commit/59247f639bd1f722b0d1b5fe2d7ba395e2d97f1f))
+* **units_v4:** add Units V4 coverage ([#753](https://github.com/albert-labs/albert-python/issues/753)) ([6b09057](https://github.com/albert-labs/albert-python/commit/6b090571862df799b57b259732fc63191ecaa971))
+
+
+### Bug Fixes
+
+* **sheets:** restrict formulation clear to product design cells ([#1007](https://github.com/albert-labs/albert-python/issues/1007)) ([803cecf](https://github.com/albert-labs/albert-python/commit/803cecf67c0cc114bb200e0e5c6442e09d1979fa))
+* **sheets:** support Process Design row deletion ([#1019](https://github.com/albert-labs/albert-python/issues/1019)) ([4f34abb](https://github.com/albert-labs/albert-python/commit/4f34abb893389008913564bb43c0abe638910582))
+
+## [1.79.0](https://github.com/albert-labs/albert-python/compare/v1.78.0...v1.79.0) (2026-12-02)
+
+
+### Features
+
+* **design_spaces:** beta labels, constraints, descriptions and names (AIM-1358, ML-2213) ([#989](https://github.com/albert-labs/albert-python/issues/989)) ([90d9a0b](https://github.com/albert-labs/albert-python/commit/90d9a0bcde1da074686b1e7bc2c8717dc596f7be))
+* **python:** deprecate Python 3.10 with support through 2027-02-28 ([#999](https://github.com/albert-labs/albert-python/issues/999)) ([6138602](https://github.com/albert-labs/albert-python/commit/613860237b3462cda848aeb657d6ab66a61b2631))
+
+
+### Bug Fixes
+
+* **attachments:** preserve unset metadata fields on update ([#1002](https://github.com/albert-labs/albert-python/issues/1002)) ([7709826](https://github.com/albert-labs/albert-python/commit/770982606163cada61d0c2735353509ad0f83d07))
+* **custom-templates:** serialize notebook IDs as id ([#1010](https://github.com/albert-labs/albert-python/issues/1010)) ([cb6d137](https://github.com/albert-labs/albert-python/commit/cb6d1375bcd15369435b0822586c5d16f0b5ec91))
+* **entity_types:** preserve unset searchQueryString fields on update ([#1006](https://github.com/albert-labs/albert-python/issues/1006)) ([9046211](https://github.com/albert-labs/albert-python/commit/9046211ba92cd21cbbb7394dc3c15c985a16b961))
+* **projects:** correct reference formula type updates ([#1011](https://github.com/albert-labs/albert-python/issues/1011)) ([6f331ce](https://github.com/albert-labs/albert-python/commit/6f331ce783b416a06cce9656cb222e65f9090d7b))
+* **release:** correct pull request links in release notes ([#996](https://github.com/albert-labs/albert-python/issues/996)) ([3a5c968](https://github.com/albert-labs/albert-python/commit/3a5c9684866ab97ff198b363ec5e89881fff1dc9))
+* **substances:** batch v4 metadata patches, expose CAS substance_id ([#1015](https://github.com/albert-labs/albert-python/issues/1015)) ([46e4d3a](https://github.com/albert-labs/albert-python/commit/46e4d3af9fd831d509aee589150a55eba1e865b9))
+* **targets:** persist managed labelId on Target ([#997](https://github.com/albert-labs/albert-python/issues/997)) ([566cdc2](https://github.com/albert-labs/albert-python/commit/566cdc25690379b64ca01149c044713678a9d485))
+* **units:** support unit families in v3 values ([#1004](https://github.com/albert-labs/albert-python/issues/1004)) ([dad3d1c](https://github.com/albert-labs/albert-python/commit/dad3d1c17972b5485a0accf86bb79b6f85b30c0b))
+
+
+### Documentation
+
+* keep public comments platform-neutral and clarify commit types ([#1009](https://github.com/albert-labs/albert-python/issues/1009)) ([daa16de](https://github.com/albert-labs/albert-python/commit/daa16de7b170279939e6002ba26f0ce76296371f))
+
 ## [1.78.0](https://github.com/albert-labs/albert-python/compare/v1.77.0...v1.78.0) (2026-11-23)
 
 
