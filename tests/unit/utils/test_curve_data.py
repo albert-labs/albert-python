@@ -7,6 +7,7 @@ import json
 
 import pandas as pd
 import pytest
+import requests
 import responses
 
 from albert.resources.data_templates import Axis, CSVMapping, CurveDataEntityLink
@@ -259,3 +260,31 @@ def test_fetch_curve_rows_downloads_every_file_without_auth(offline_session):
     assert rows == [{"dac1": "0"}, {"dac1": "1"}]
     assert json.loads(responses.calls[0].request.body) == {"tableName": "t"}
     assert all("Authorization" not in call.request.headers for call in responses.calls[1:])
+
+
+@responses.activate
+def test_fetch_curve_rows_resolves_proxy_for_report_and_download():
+    """Test that the proxy resolver sees both the curve query and its result file."""
+    from albert.core.session import AlbertSession
+
+    seen = []
+    session = AlbertSession(base_url=UNIT_BASE_URL, token="unit-token", proxy_resolver=seen.append)
+    url = "https://files.example/part1.gz?signature=abc"
+    responses.post(f"{UNIT_BASE_URL}{CURVE_REPORT_PATH}", json={"urls": [{"url": url}]})
+    responses.get(url, body=gzip.compress(b'{"dac1":"0"}'))
+
+    rows = fetch_curve_rows(session=session, payload={})
+
+    assert rows == [{"dac1": "0"}]
+    assert seen == [f"{UNIT_BASE_URL}{CURVE_REPORT_PATH}", url]
+
+
+@responses.activate
+def test_fetch_curve_rows_download_error_remains_requests_error(offline_session):
+    """Test that a rejected result download raises the usual requests error."""
+    url = "https://files.example/part1.gz"
+    responses.post(f"{UNIT_BASE_URL}{CURVE_REPORT_PATH}", json={"urls": [{"url": url}]})
+    responses.get(url, status=403)
+
+    with pytest.raises(requests.HTTPError):
+        fetch_curve_rows(session=offline_session, payload={})

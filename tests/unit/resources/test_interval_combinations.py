@@ -644,3 +644,90 @@ def test_workflow_combinations_deserialization_and_exclusion():
     dumped1 = wf1.model_dump(by_alias=True, mode="json", exclude_none=True)
     assert "Combinations" not in dumped1
     assert "Combination" not in dumped1
+
+
+def _resolved_enum_workflow() -> Workflow:
+    return Workflow(
+        name="Resolved enum",
+        parameter_group_setpoints=[
+            ParameterGroupSetpoints(
+                id="PRG1",
+                parameter_setpoints=[
+                    ParameterSetpoint(
+                        parameter_id="PRM1",
+                        short_name="Direction",
+                        intervals=[
+                            Interval(value={"id": "ENM1", "value": "Northwest"}, row_id="ROW4"),
+                        ],
+                    )
+                ],
+            )
+        ],
+    )
+
+
+@pytest.mark.parametrize("value", ["ENM1", "Northwest"])
+def test_workflow_interval_helpers_match_resolved_enum_value(value):
+    """Test that interval helpers match a resolved enum by its ID or display value."""
+    wf = _resolved_enum_workflow()
+
+    assert wf.get_interval_id(parameter_values={"Direction": value}) == "ROW4"
+    key = wf.get_override_key(parameter_values={"Direction": value})
+    assert key == "PRG1#PRM1#ROW4"
+    assert wf.build_override(parameter_values={"Direction": value}).key == key
+
+
+def _enum_workflow_with_options(interval_value) -> Workflow:
+    setpoint = ParameterSetpoint.model_validate(
+        {
+            "id": "PRM1",
+            "shortName": "Direction",
+            "Validation": [
+                {
+                    "datatype": "enum",
+                    "value": [
+                        {"id": "ENM1", "text": "NW", "originalText": "Northwest"},
+                        {"id": "ENM2", "text": "SE", "originalText": "Southeast"},
+                    ],
+                }
+            ],
+        }
+    )
+    setpoint.intervals = [Interval(value=interval_value, row_id="ROW4")]
+    return Workflow(
+        name="Enum with options",
+        parameter_group_setpoints=[
+            ParameterGroupSetpoints(id="PRG1", parameter_setpoints=[setpoint])
+        ],
+    )
+
+
+@pytest.mark.parametrize("value", ["NW", "Northwest", "ENM1"])
+@pytest.mark.parametrize(
+    "interval_value",
+    [{"id": "ENM1", "value": "Northwest"}, "NW"],
+    ids=["resolved", "raw-text"],
+)
+def test_workflow_interval_lookup_matches_every_enum_spelling(interval_value, value):
+    """Test that lookups accept an enum option's display text, original text or ID."""
+    wf = _enum_workflow_with_options(interval_value)
+
+    assert wf.get_interval_id(parameter_values={"Direction": value}) == "ROW4"
+    assert wf.get_override_key(parameter_values={"Direction": value}) == "PRG1#PRM1#ROW4"
+
+
+def test_workflow_interval_lookup_rejects_other_enum_option():
+    """Test that a spelling of a different option does not match."""
+    wf = _enum_workflow_with_options({"id": "ENM1", "value": "Northwest"})
+
+    with pytest.raises(AlbertException):
+        wf.get_interval_id(parameter_values={"Direction": "SE"})
+
+
+def test_workflow_interval_lookup_without_options_matches_stored_value_only():
+    """Test that a resolved enum without option metadata still matches by ID and value."""
+    wf = _resolved_enum_workflow()
+
+    assert wf.get_interval_id(parameter_values={"Direction": "Northwest"}) == "ROW4"
+    with pytest.raises(AlbertException):
+        wf.get_interval_id(parameter_values={"Direction": "NW"})

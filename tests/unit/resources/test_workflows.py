@@ -119,6 +119,24 @@ def test_parameter_setpoint_normal_string_value_accepted():
     assert setpoint.value == "25"
 
 
+def test_parameter_setpoint_retains_validation_without_serializing_it():
+    """Test that validation options are available without becoming workflow input."""
+    setpoint = ParameterSetpoint.model_validate(
+        {
+            "id": "PRM1",
+            "Validation": [
+                {
+                    "datatype": "enum",
+                    "value": [{"id": "ENM1", "text": "Option A"}],
+                }
+            ],
+        }
+    )
+
+    assert setpoint.validation[0].value[0].id == "ENM1"
+    assert "Validation" not in setpoint.model_dump(by_alias=True, exclude_none=True)
+
+
 def test_parameter_group_setpoints_requires_non_null_id_on_group():
     """Test that a parameter_group object must carry a non-null id."""
 
