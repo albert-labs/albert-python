@@ -656,6 +656,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#proxy-configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Proxy configuration
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#summary" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1088,6 +1099,34 @@
     
   
     AsyncAlbert Client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../core/session/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Session
   
 
     
@@ -5816,6 +5855,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#proxy-configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Proxy configuration
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#summary" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5907,6 +5957,18 @@
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">ALBERT_CLIENT_ID</span><span class="o">=</span>my-client-id
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">ALBERT_CLIENT_SECRET</span><span class="o">=</span>my-client-secret
 </span></code></pre></div>
+<hr />
+<h2 id="proxy-configuration">Proxy configuration</h2>
+<p>Proxy routing is configured in code when constructing the client, not through an environment variable.</p>
+<p>If your network requires a fixed proxy, pass its URLs keyed by scheme:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">albert</span><span class="w"> </span><span class="kn">import</span> <span class="n">Albert</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">client</span> <span class="o">=</span> <span class="n">Albert</span><span class="p">(</span><span class="n">proxies</span><span class="o">=</span><span class="p">{</span><span class="s2">"https"</span><span class="p">:</span> <span class="s2">"http://proxy.company.com:8080"</span><span class="p">})</span>
+</span></code></pre></div>
+<p>If routing depends on the destination (for example on networks that use a PAC file), pass a <code>proxy_resolver</code> callable that returns the proxy URL for each destination, or <code>None</code> for a direct connection:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">client</span> <span class="o">=</span> <span class="n">Albert</span><span class="p">(</span><span class="n">proxy_resolver</span><span class="o">=</span><span class="n">my_resolver</span><span class="p">)</span>
+</span></code></pre></div>
+<p>Proxy configuration applies to everything the SDK does, including file uploads. See <a href="../core/session/#per-call-proxy-resolution">Session</a> for the full reference, including a PAC example.</p>
 <hr />
 <h2 id="summary">Summary</h2>
 <table>
