@@ -6650,10 +6650,11 @@
 
         <p>The specific entity type referenced by a Special
 <a class="autorefs autorefs-internal" href="#albert.resources.parameters.Parameter"><code>Parameter</code></a>.</p>
-<p>Not returned by the platform parameter API (use Zeus reports RET48/RET52 to
-read the subtype from experiment data). Writable on
+<p>The platform returns the kind on parameter-group reads as <code>categoryName</code>,
+which the SDK does not map yet; Zeus reports RET48/RET52 also carry it.
 <a class="autorefs autorefs-internal" href="../parameter_groups/#albert.resources.parameter_groups.ParameterValue"><code>ParameterValue</code></a> and
-<a class="autorefs autorefs-internal" href="../targets/#albert.resources.targets.TargetParameter"><code>TargetParameter</code></a>.</p>
+<a class="autorefs autorefs-internal" href="../targets/#albert.resources.targets.TargetParameter"><code>TargetParameter</code></a> parse
+<code>special_type</code> on read and exclude it when saving.</p>
 <p>Each member implies an id-namespace for the value column in experiment reports
 (RET48/RET52): <code>RAW_MATERIALS</code> values carry <code>INVA...</code> ids, <code>CONSUMABLES</code>
 carry <code>INVB...</code> ids, <code>EQUIPMENT</code> carry <code>INVC...</code> ids, and <code>FORMULAS</code>
