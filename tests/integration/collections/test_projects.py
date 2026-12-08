@@ -62,6 +62,26 @@ def test_project_search_basic(client: Albert, seed_prefix: str, seeded_projects:
     assert_valid_project_items(project_list, ProjectSearchItem)
 
 
+def test_project_search_with_source_field_keeps_results_readable(
+    client: Albert, seed_prefix: str, seeded_projects: list[Project]
+):
+    """Test that a field selection of only the ID still returns each project's description."""
+    seeded = {project.id: project for project in seeded_projects}
+    hits = poll_until(
+        lambda: [
+            project
+            for project in client.projects.search(
+                text=seed_prefix, source_field=["albertId"], max_items=100
+            )
+            if project.id in seeded
+        ]
+    )
+    assert hits, "Expected seeded projects in the narrowed search results"
+
+    for project in hits:
+        assert project.description == seeded[project.id].description
+
+
 def test_project_search_filtered(client: Albert, seeded_projects: list[Project]):
     """Test search with status filter."""
     expected = client.projects.get_by_id(id=seeded_projects[0].id)

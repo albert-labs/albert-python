@@ -17,7 +17,7 @@ from albert.core.shared.models.patch import (
     PGPatchDatum,
     PGPatchPayload,
 )
-from albert.core.utils import ensure_list
+from albert.core.utils import ensure_list, with_required_fields
 from albert.exceptions import AlbertHTTPError
 from albert.resources.data_templates import (
     CurveExample,
@@ -532,7 +532,8 @@ class DataTemplateCollection(BaseCollection):
         custom_fields : dict[str, Any], optional
             Filter by custom field values.
         source_field : list[str], optional
-            Restrict which fields are returned in search results.
+            Limit the fields filled in on each result. The fields every result needs
+            (such as its ID) are always included.
         order_by : OrderBy, optional
             The order in which to sort results. Default is ``DESCENDING``.
         max_items : int, optional
@@ -563,7 +564,7 @@ class DataTemplateCollection(BaseCollection):
             "containsText": ensure_list(contains_text),
             "searchField": ensure_list(search_field),
             "searchQueryString": search_query_string,
-            "sourceField": ensure_list(source_field),
+            "sourceField": with_required_fields(source_field, model=DataTemplateSearchItem),
             "createdBy": ensure_list(created_by),
             "fromCreatedAt": from_created_at,
             "toCreatedAt": to_created_at,
@@ -955,7 +956,9 @@ class DataTemplateCollection(BaseCollection):
         custom_fields : dict[str, Any], optional
             Filter by custom field values.
         source_field : list[str], optional
-            Restrict which fields are returned in search results.
+            Accepted for parity with
+            [`search`][albert.collections.data_templates.DataTemplateCollection.search].
+            Returned templates are always fully populated.
         order_by : OrderBy, optional
             The order in which to sort results. Default is ``DESCENDING``.
         max_items : int, optional

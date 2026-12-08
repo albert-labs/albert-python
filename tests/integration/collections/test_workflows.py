@@ -75,6 +75,26 @@ def test_workflow_search_basic(client: Albert, seeded_workflows: list[Workflow])
         assert item.name
 
 
+def test_workflow_search_with_source_field_keeps_results_readable(
+    client: Albert, seeded_workflows: list[Workflow]
+):
+    """Test that a field selection of only the ID still returns each workflow with its name."""
+    seeded = {workflow.id: workflow for workflow in seeded_workflows}
+    results = poll_until(
+        lambda: [
+            workflow
+            for workflow in client.workflows.search(
+                ids=list(seeded), source_field=["albertId"], max_items=10
+            )
+            if workflow.id in seeded
+        ]
+    )
+    assert results, "Expected seeded workflows in the narrowed search results"
+
+    for item in results:
+        assert item.name == seeded[item.id].name
+
+
 def test_workflow_search_by_text(
     client: Albert, seed_prefix: str, seeded_workflows: list[Workflow]
 ):

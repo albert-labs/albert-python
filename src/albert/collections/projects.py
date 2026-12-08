@@ -18,7 +18,7 @@ from albert.core.shared.identifiers import (
 )
 from albert.core.shared.models.patch import PatchDatum, PatchOperation
 from albert.core.shared.types import SerializeAsEntityLink
-from albert.core.utils import ensure_list
+from albert.core.utils import ensure_list, with_required_fields
 from albert.exceptions import AlbertHTTPError, BadRequestError, NotFoundError
 from albert.resources.acls import ACL
 from albert.resources.locations import Location
@@ -657,7 +657,8 @@ class ProjectCollection(BaseCollection):
         linked_to_grid : str, optional
             Text for linked-to dropdown search in grid/report flows.
         source_field : list[str], optional
-            Restrict which fields are returned in the response.
+            Limit the fields filled in on each result. The fields every result needs
+            (such as its ID) are always included.
         order_by : OrderBy, optional
             Sort order. Default is DESCENDING.
         sort_by : str, optional
@@ -700,7 +701,7 @@ class ProjectCollection(BaseCollection):
             "additionalField": additional_field,
             "formulaAccess": formula_access,
             "linkedToGrid": linked_to_grid,
-            "sourceField": source_field,
+            "sourceField": with_required_fields(source_field, model=ProjectSearchItem),
         }
         if metadata_filters is not None:
             payload["metadataFilters"] = {"metadata": metadata_filters}
@@ -908,7 +909,9 @@ class ProjectCollection(BaseCollection):
         linked_to_grid : str, optional
             Text for linked-to dropdown search in grid/report flows.
         source_field : list[str], optional
-            Restrict which fields are returned in the response.
+            Accepted for parity with
+            [`search`][albert.collections.projects.ProjectCollection.search]. Returned projects
+            are always fully populated.
         order_by : OrderBy, optional
             Sort order. Default is DESCENDING.
         sort_by : str, optional

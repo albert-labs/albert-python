@@ -128,6 +128,26 @@ def test_data_template_search(
     assert_valid_data_template_items(results, DataTemplateSearchItem)
 
 
+def test_data_template_search_with_source_field_keeps_results_readable(
+    client: Albert, seed_prefix: str, seeded_data_templates: list[DataTemplate]
+):
+    """Test that a field selection without the ID still returns each template with its ID."""
+    seeded = {dt.id: dt for dt in seeded_data_templates}
+    hits = poll_until(
+        lambda: [
+            dt
+            for dt in client.data_templates.search(
+                name=seed_prefix, source_field=["name"], max_items=50
+            )
+            if dt.id in seeded
+        ]
+    )
+    assert hits, "Expected seeded data templates in the narrowed search results"
+
+    for dt in hits:
+        assert dt.name == seeded[dt.id].name
+
+
 def test_data_template_search_uses_cursor_pagination(
     client: Albert, seed_prefix: str, monkeypatch: pytest.MonkeyPatch
 ):

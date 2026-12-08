@@ -126,6 +126,25 @@ def test_search_by_inventory_id(client: Albert, seeded_lots: list[Lot]):
     assert expected_ids <= {item.id for item in results}
 
 
+def test_search_with_source_field_keeps_results_readable(client: Albert, seeded_lots: list[Lot]):
+    """Test that a field selection without the ID still returns each lot with its ID."""
+    seeded_ids = {lot.id for lot in seeded_lots}
+    results = poll_until(
+        lambda: [
+            item
+            for item in client.lots.search(
+                inventory_id=seeded_lots[0].inventory_id,
+                source_field=["parentName"],
+                max_items=100,
+            )
+            if item.id in seeded_ids
+        ],
+        timeout=60.0,
+    )
+
+    assert results, "Expected seeded lots in the narrowed search results"
+
+
 def test_get_by_id(client: Albert, seeded_lots: list[Lot]):
     got_lot = client.lots.get_by_id(id=seeded_lots[0].id)
     assert got_lot.id == seeded_lots[0].id

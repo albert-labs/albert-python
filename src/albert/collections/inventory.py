@@ -19,7 +19,7 @@ from albert.core.shared.identifiers import (
     SearchProjectId,
     WorksheetId,
 )
-from albert.core.utils import ensure_list
+from albert.core.utils import ensure_list, with_required_fields
 from albert.exceptions import AlbertPartialError, BadRequestError, NotFoundError
 from albert.resources.facet import FacetItem
 from albert.resources.instructions import (
@@ -947,7 +947,7 @@ class InventoryCollection(BaseCollection):
             "pictogramName": ensure_list(pictogram_name),
             "result": ensure_list(result),
             "rsn": ensure_list(rsn),
-            "sourceField": ensure_list(source_field),
+            "sourceField": with_required_fields(source_field, model=InventorySearchItem),
             "status": ensure_list(status),
             "subCategory": ensure_list(sub_category),
             "synthesisProductCreated": ensure_list(synthesis_product_created),
@@ -1420,7 +1420,8 @@ class InventoryCollection(BaseCollection):
         rsn : str or list[str], optional
             Filter by RSN value(s).
         source_field : str or list[str], optional
-            Restrict which fields are returned in search results.
+            Limit the fields filled in on each result. The fields every result needs
+            (such as its ID) are always included.
         status : str or list[str], optional
             Filter by status value(s).
         sub_category : str or list[str], optional
@@ -1715,7 +1716,9 @@ class InventoryCollection(BaseCollection):
         rsn : str or list[str], optional
             Filter by RSN value(s).
         source_field : str or list[str], optional
-            Restrict which fields are returned in search results.
+            Accepted for parity with
+            [`search`][albert.collections.inventory.InventoryCollection.search]. Returned items
+            are always fully populated.
         status : str or list[str], optional
             Filter by status value(s).
         sub_category : str or list[str], optional
