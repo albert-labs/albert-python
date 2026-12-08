@@ -1,4 +1,5 @@
 import time
+import warnings
 from contextlib import suppress
 from uuid import uuid4
 
@@ -672,6 +673,68 @@ def test_create_volume_inventory_item(
             client.inventory.delete(id=created.id)
 
 
+def test_create_saves_cas_classification(
+    client: Albert,
+    seed_prefix: str,
+    seeded_companies: list[Company],
+    seeded_cas: list[Cas],
+):
+    """Test that creating an item saves each CAS entry's classification without a warning."""
+    item = InventoryItem(
+        name=f"{seed_prefix} - Classified CAS {uuid4()}",
+        category=InventoryCategory.RAW_MATERIALS,
+        security_class=SecurityClass.SHARED,
+        company=seeded_companies[0],
+        cas=[
+            CasAmount(
+                id=seeded_cas[0].id,
+                min=0.5,
+                max=1.0,
+                type="Notified C&L",
+                classification_type="Notified C&L",
+            )
+        ],
+    )
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        created = client.inventory.create(inventory_item=item, avoid_duplicates=False)
+    try:
+        assert [str(w.message) for w in record if issubclass(w.category, UserWarning)] == []
+        fetched = client.inventory.get_by_id(id=created.id)
+        assert fetched.cas[0].type == "Notified C&L"
+        assert fetched.cas[0].classification_type == "Notified C&L"
+    finally:
+        with suppress(NotFoundError, BadRequestError):
+            client.inventory.delete(id=created.id)
+
+
+def test_create_warns_when_cas_saved_without_classification(
+    client: Albert,
+    seed_prefix: str,
+    seeded_companies: list[Company],
+    seeded_cas: list[Cas],
+):
+    """Test that creating an item with an unclassified CAS entry warns and names it."""
+    item = InventoryItem(
+        name=f"{seed_prefix} - Unclassified CAS {uuid4()}",
+        category=InventoryCategory.RAW_MATERIALS,
+        security_class=SecurityClass.SHARED,
+        company=seeded_companies[0],
+        cas=[CasAmount(id=seeded_cas[0].id, min=0.5, max=1.0)],
+    )
+    created = None
+    try:
+        with pytest.warns(UserWarning, match="saved without a classification") as record:
+            created = client.inventory.create(inventory_item=item, avoid_duplicates=False)
+        message = str(record[0].message)
+        assert f"item {created.id}, CAS {seeded_cas[0].id}" in message
+        assert record[0].filename == __file__
+    finally:
+        if created is not None:
+            with suppress(NotFoundError, BadRequestError):
+                client.inventory.delete(id=created.id)
+
+
 def test_create_many_inventory_items(
     client: Albert,
     seed_prefix: str,
@@ -733,6 +796,35 @@ def test_create_many_inventory_items(
         refetched_solvent = client.inventory.get_by_id(id=created[3].id)
         assert refetched_solvent.density is not None
         assert refetched_solvent.density.value == pytest.approx(0.785)
+    finally:
+        for item in created:
+            with suppress(NotFoundError, BadRequestError):
+                client.inventory.delete(id=item.id)
+
+
+def test_create_many_warns_when_cas_saved_without_classification(
+    client: Albert,
+    seed_prefix: str,
+    seeded_companies: list[Company],
+    seeded_cas: list[Cas],
+):
+    """Test that bulk creating an item with an unclassified CAS entry warns and names it."""
+    items = [
+        InventoryItem(
+            name=f"{seed_prefix} - Bulk Unclassified CAS {uuid4()}",
+            category=InventoryCategory.RAW_MATERIALS,
+            security_class=SecurityClass.SHARED,
+            company=seeded_companies[0],
+            cas=[CasAmount(id=seeded_cas[0].id, min=0.5, max=1.0)],
+        )
+    ]
+    created: list[InventoryItem] = []
+    try:
+        with pytest.warns(UserWarning, match="saved without a classification") as record:
+            created = client.inventory.create_many(inventory_items=items)
+        message = str(record[0].message)
+        assert f"item {created[0].id}, CAS {seeded_cas[0].id}" in message
+        assert record[0].filename == __file__
     finally:
         for item in created:
             with suppress(NotFoundError, BadRequestError):

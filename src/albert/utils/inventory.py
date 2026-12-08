@@ -1,7 +1,9 @@
+import warnings
 from collections.abc import Iterable
 from typing import Any
 
 from albert.core.shared.models.base import BaseResource, EntityLink
+from albert.core.utils import find_stack_level
 from albert.resources.inventory import CasAmount, InventoryItem
 
 
@@ -267,6 +269,38 @@ def _split_bulk_create_results(
     created = [entry for entry in results if not entry.get("failed")]
     failed = [entry for entry in results if entry.get("failed")]
     return created, failed
+
+
+# Wire names of the CAS classification fields, mapped to their CasAmount names.
+_CAS_CLASSIFICATION_FIELD_NAMES = {"type": "type", "classificationType": "classification_type"}
+
+
+def _warn_unclassified_cas(results: list[dict[str, Any]]) -> None:
+    """Warn about CAS entries that created items saved without a classification.
+
+    The platform still creates an item whose CAS entry lacks ``type`` or
+    ``classificationType`` and lists each such entry under the created record's
+    ``warnings``. All entries are reported in one warning, named by their
+    ``CasAmount`` field names.
+    """
+    entries = []
+    for result in results:
+        item_id = result.get("albertId") or result.get("id")
+        for warning in result.get("warnings") or []:
+            fields = " and ".join(
+                _CAS_CLASSIFICATION_FIELD_NAMES.get(field, field)
+                for field in warning.get("fields") or []
+            )
+            entries.append(f"item {item_id}, CAS {warning.get('casId')} (missing {fields})")
+    if entries:
+        warnings.warn(
+            "Some CAS entries were saved without a classification: "
+            + "; ".join(entries)
+            + ". Set type and classification_type on each CasAmount to the values "
+            "on the chosen CAS record.",
+            UserWarning,
+            stacklevel=find_stack_level(),
+        )
 
 
 def _split_bulk_patch_operations(
