@@ -691,8 +691,8 @@ def test_create_many_inventory_items(
                     id=seeded_cas[0].id,
                     min=0.5,
                     max=1.0,
-                    type="component",
-                    classification_type="REACH",
+                    type="Notified C&L",
+                    classification_type="Notified C&L",
                 )
             ],
             tags=[seeded_tags[0]],
@@ -728,8 +728,8 @@ def test_create_many_inventory_items(
         assert created[2].company.id == seeded_companies[0].id
         assert created[3].unit_category == InventoryUnitCategory.VOLUME
         refetched_salt = client.inventory.get_by_id(id=created[0].id)
-        assert refetched_salt.cas[0].type == "component"
-        assert refetched_salt.cas[0].classification_type == "REACH"
+        assert refetched_salt.cas[0].type == "Notified C&L"
+        assert refetched_salt.cas[0].classification_type == "Notified C&L"
         refetched_solvent = client.inventory.get_by_id(id=created[3].id)
         assert refetched_solvent.density is not None
         assert refetched_solvent.density.value == pytest.approx(0.785)
