@@ -2092,7 +2092,9 @@ class Sheet(BaseSessionResource):  # noqa:F811
             if numeric_value is not None:
                 updates["value"] = self._format_total_value(numeric_value)
         for attribute, bound in (("min_value", cell.min_value), ("max_value", cell.max_value)):
-            if bound is not None:
+            if bound == "":
+                updates[attribute] = None
+            elif bound is not None:
                 numeric_bound = self._numeric_cell_value(bound)
                 if numeric_bound is not None:
                     updates[attribute] = f"{numeric_bound:.9f}"
@@ -2181,7 +2183,9 @@ class Sheet(BaseSessionResource):  # noqa:F811
         design._groups_cache = None
         self._grid = None
 
-    def _apply_cells_to_cached_grids(self, *, cells: list[Cell]) -> None:
+    def _apply_cells_to_cached_grids(
+        self, *, cells: list[Cell], deleted_cell_keys: set[tuple[str, str, str]]
+    ) -> None:
         """Apply written cells to the cached grids so they stay current.
 
         The column's cached Total cell moves by the same amount, matching the
@@ -2207,6 +2211,9 @@ class Sheet(BaseSessionResource):  # noqa:F811
             row_types = {row.row_id: row.type for row in design._rows or []}
             column_types = {column.column_id: column.type for column in design._columns or []}
             for cell in design_cells:
+                if (cell.design_id, cell.row_id, cell.column_id) in deleted_cell_keys:
+                    design._grid = None
+                    continue
                 column_label = column_labels.get(cell.column_id)
                 if column_label is None:
                     fallback_label = cell.inventory_id or cell.name
@@ -2232,10 +2239,9 @@ class Sheet(BaseSessionResource):  # noqa:F811
                         previous = existing
                 if previous is not None:
                     update = {
-                        "value": cell.value,
-                        "calculation": cell.calculation,
-                        "min_value": cell.min_value,
-                        "max_value": cell.max_value,
+                        attribute: getattr(cell, attribute)
+                        for attribute in ("value", "calculation", "min_value", "max_value")
+                        if attribute in cell.model_fields_set
                     }
                     if "format" in cell.model_fields_set and cell.format:
                         update["format"] = cell.format
@@ -2258,6 +2264,7 @@ class Sheet(BaseSessionResource):  # noqa:F811
                 grid.at[row_label, column_label] = cell_to_cache
                 if (
                     total_row_label is not None
+                    and "value" in cell.model_fields_set
                     and cell.row_id != total_row.row_id
                     and (cell.row_type == CellType.INVENTORY or cell.type == CellType.INVENTORY)
                     and total_row_label in grid.index
@@ -3694,7 +3701,7 @@ class Sheet(BaseSessionResource):  # noqa:F811
             )
 
         # Handle calculation change
-        if cell.calculation != current_cell.calculation:
+        if "calculation" in cell.model_fields_set and cell.calculation != current_cell.calculation:
             change = self._generate_attribute_change(
                 new_value=cell.calculation,
                 old_value=current_cell.calculation,
@@ -3711,6 +3718,8 @@ class Sheet(BaseSessionResource):  # noqa:F811
         ]
         if cell.calculation is None or cell.calculation == "" or cell.row_type == CellType.TOTAL:
             for attr, api_attr in value_attributes:
+                if attr not in cell.model_fields_set:
+                    continue
                 if not self._compare_cell_attributes(
                     cell=cell, existing_cell=current_cell, attribute=attr
                 ):
@@ -3726,6 +3735,43 @@ class Sheet(BaseSessionResource):  # noqa:F811
             return None
 
         return {"Id": {"rowId": cell.row_id, "colId": cell.column_id}, "data": data}
+
+    @staticmethod
+    def _packs_supported(*, data: list[PatchDatum]) -> bool:
+        """Whether two changes can share one entry and both be applied.
+
+        Supported pairs: a calculation clear with a value clear, and a calculation
+        add or update with a format, value or bound add or update.
+        """
+        if len(data) != 2:
+            return False
+        calculations = [d for d in data if d.attribute == "calculation"]
+        if len(calculations) != 1:
+            return False
+        calculation = calculations[0]
+        other = next(d for d in data if d is not calculation)
+        if calculation.operation == "delete":
+            return other.attribute == "cell" and other.operation == "delete"
+        return other.operation != "delete"
+
+    @staticmethod
+    def _reject_value_clear_with_bound_write(*, cell: Cell, changes: list[PatchDatum]) -> None:
+        """Raise if a cell clears its value and writes a bound in the same call.
+
+        Clearing a value removes the cell, so the platform rejects a bound written
+        after it, which would leave the sheet partly updated.
+        """
+        clears_value = any(c.attribute == "cell" and c.operation == "delete" for c in changes)
+        writes_bound = any(
+            c.attribute in ("minValue", "maxValue") and c.operation != "delete" for c in changes
+        )
+        if clears_value and writes_bound:
+            raise ValueError(
+                f"Cell in row {cell.row_id}, column {cell.column_id} of design "
+                f"{cell.design_id}: a bound cannot be written while the value is cleared, "
+                "because clearing the value removes the cell. Write the bound after "
+                "setting a value."
+            )
 
     def _calculated_ids(self, *, design_id: str) -> tuple[set[str], set[str]]:
         """Return the IDs of a design's calculated property rows and ingredient basis columns."""
@@ -3794,6 +3840,10 @@ class Sheet(BaseSessionResource):  # noqa:F811
         All changes across all designs are computed and validated before
         anything is written, so one malformed calculation means nothing is
         written; the ``ValueError`` names the offending cell's row and column.
+
+        A cell cannot clear its value and write a bound in the same call, because
+        clearing the value removes the cell; this also raises a ``ValueError``
+        before anything is written.
 
         Edits of any size are accepted; large edits are split to stay within
         platform limits. If the same sheet is being written elsewhere
@@ -3952,16 +4002,16 @@ class Sheet(BaseSessionResource):  # noqa:F811
                             f"{cell.design_id}: {error}"
                         ) from error
 
-                # The value-update schema allows at most 2 data changes per
-                # entry (worksheet.yaml Values data maxItems), and the worksheet
-                # service accepts a multi-change entry only when one of the
-                # changes is a calculation (patchWSCellValue), so only entries
-                # carrying a calculation change travel packed; everything else
-                # goes out one change per entry.
+                self._reject_value_clear_with_bound_write(cell=cell, changes=change_dict["data"])
+
+                # The platform allows at most 2 changes per entry and accepts a
+                # multi-change entry only when one of them is a calculation. Only
+                # the pairs in ``_packs_supported`` are applied in full when
+                # packed (a calculation deletion packed with a format or bound
+                # applies only the latter), so everything else goes out one
+                # change per entry, in order.
                 data = change_dict["data"]
-                packs = 1 < len(data) <= 2 and any(
-                    datum.attribute == "calculation" for datum in data
-                )
+                packs = self._packs_supported(data=data)
                 if packs or len(data) == 1:
                     payload_entries.append((change_dict, cell))
                 else:
@@ -4032,7 +4082,48 @@ class Sheet(BaseSessionResource):  # noqa:F811
                             updated_keys.add(key)
                             updated.append(c)
                     if not refresh:
-                        self._apply_cells_to_cached_grids(cells=cell_results[0])
+                        payload_by_key = {
+                            (payload["Id"]["rowId"], payload["Id"]["colId"]): payload
+                            for payload in chunk_payloads
+                        }
+                        attribute_by_api_name = {
+                            "cell": "value",
+                            "calculation": "calculation",
+                            "minValue": "min_value",
+                            "maxValue": "max_value",
+                            "cellFormat": "format",
+                        }
+                        cache_cells = []
+                        deleted_cell_keys = set()
+                        for c in cell_results[0]:
+                            key = (c.design_id, c.row_id, c.column_id)
+                            payload = payload_by_key[(c.row_id, c.column_id)]
+                            cache_values = {
+                                "column_id": c.column_id,
+                                "row_id": c.row_id,
+                                "row_label_name": c.row_label_name,
+                                "type": c.type,
+                                "row_type": c.row_type,
+                                "name": c.name,
+                                "design_id": c.design_id,
+                                "inventory_id": c.inventory_id,
+                            }
+                            for datum in payload["data"]:
+                                attribute = attribute_by_api_name[datum.attribute]
+                                cache_values[attribute] = getattr(c, attribute)
+                                if (
+                                    (
+                                        datum.attribute == "calculation"
+                                        and datum.operation == "delete"
+                                    )
+                                    or datum.attribute == "cell"
+                                    and (datum.operation == "delete" or datum.new_value == [])
+                                ):
+                                    deleted_cell_keys.add(key)
+                            cache_cells.append(Cell.model_construct(**cache_values))
+                        self._apply_cells_to_cached_grids(
+                            cells=cache_cells, deleted_cell_keys=deleted_cell_keys
+                        )
                     for c in cell_results[1]:
                         key = (c.design_id, c.row_id, c.column_id)
                         if key not in failed_keys:
