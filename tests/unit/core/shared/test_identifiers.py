@@ -17,6 +17,7 @@ from albert.core.shared.identifiers import (
     ensure_design_space_id,
     ensure_interval_id,
     ensure_inventory_id,
+    ensure_label_id,
     ensure_lot_id,
     ensure_parameter_id,
     ensure_paramter_group_id,
@@ -29,7 +30,10 @@ from albert.core.shared.identifiers import (
     ensure_storage_location_id,
     ensure_tag_id,
     ensure_task_id,
+    ensure_unit_family_id,
+    ensure_unit_family_v4_id,
     ensure_unit_id,
+    ensure_unit_v4_id,
     ensure_view_id,
     ensure_workflow_id,
     ensure_worksheet_id,
@@ -57,9 +61,11 @@ from albert.resources.workflows import Interval, IntervalCombination
         (ensure_storage_location_id, "STL", "", "StorageLocationId cannot be empty"),
         (ensure_project_id, "PRO", "P", "ProjectId cannot be empty"),
         (ensure_lot_id, "LOT", "", "LotId cannot be empty"),
+        (ensure_label_id, "LBL", "", "LabelId cannot be empty"),
         (ensure_parameter_id, "PRM", "", "ParameterId cannot be empty"),
         (ensure_paramter_group_id, "PRG", "", "ParameterGroupId cannot be empty"),
         (ensure_unit_id, "UNI", "", "UnitId cannot be empty"),
+        (ensure_unit_family_id, "UNF", "", "UnitFamilyId cannot be empty"),
         (ensure_workflow_id, "WFL", "", "WorkflowId cannot be empty"),
         (ensure_worksheet_id, "WKS", "", "WorksheetId cannot be empty"),
         (ensure_view_id, "VEW", "", "ViewId cannot be empty"),
@@ -181,14 +187,11 @@ def test_ensure_interval_id():
 
     assert ensure_row_id("row123Xrow456") == "ROW123XROW456"
 
-    with pytest.raises(ValueError, match="Must be a ROW chain"):
-        ensure_interval_id("123")
 
-    with pytest.raises(ValueError, match="Must be a ROW chain"):
-        ensure_interval_id("123X456")
-
-    with pytest.raises(ValueError, match="Must be a ROW chain"):
-        ensure_interval_id("ROW123XROW456X")
+@pytest.mark.parametrize("interval_id", ["INNR4wxUsM0", "123", "123X456", "ROW123XROW456X"])
+def test_ensure_interval_id_passes_unrecognized_forms_through_unchanged(interval_id):
+    """Test that interval IDs in a form the SDK does not recognize are kept as given."""
+    assert ensure_interval_id(interval_id) == interval_id
 
 
 @pytest.mark.parametrize(
@@ -373,6 +376,46 @@ def test_interval_accepts_object_value_and_empty():
 def test_interval_combination_accepts_three_segment_id():
     combo = IntervalCombination.model_validate({"interval": "ROW3XROW8XROW13"})
     assert combo.interval_id == "ROW3XROW8XROW13"
+
+
+_UUID = "3643d5a5-32c1-43c3-9f3e-aea810d21fc9"
+
+
+@pytest.mark.parametrize(
+    "ensure_func,prefix,error_msg",
+    [
+        (ensure_unit_v4_id, "UNI", "UnitId cannot be empty"),
+        (ensure_unit_family_v4_id, "UNF", "UnitFamilyId cannot be empty"),
+    ],
+)
+def test_ensure_v4_id_accepts_uuid_or_prefixed_id(
+    ensure_func: Callable[[str], str], prefix: str, error_msg: str
+):
+    """v4 master-data IDs are bare UUIDs or prefixed IDs; UUID case is preserved."""
+    assert ensure_func(_UUID) == _UUID
+    assert ensure_func(_UUID.upper()) == _UUID.upper()
+    assert ensure_func(f"{prefix}{_UUID}") == f"{prefix}{_UUID}"
+    assert ensure_func(f"{prefix.lower()}{_UUID}") == f"{prefix}{_UUID}"
+    assert ensure_func("123") == f"{prefix}123"
+    assert ensure_func(f"{prefix.lower()}123") == f"{prefix}123"
+    assert ensure_func(f"{prefix.lower()}kGg") == f"{prefix}KGG"
+
+    with pytest.raises(ValueError, match=error_msg):
+        ensure_func("")
+    with pytest.raises(ValueError, match="invalid prefix"):
+        ensure_func("TAG123")
+
+
+def test_unit_v4_id_rejects_unit_family_prefix():
+    """Test that a unit family ID is not normalized into a different unit ID."""
+    with pytest.raises(ValueError, match="invalid prefix"):
+        ensure_unit_v4_id("UNF123")
+
+
+def test_v4_family_prefix_preserves_existing_id_normalization():
+    """Test that v4 family support does not change existing ID normalization."""
+    assert ensure_unit_id("UNF123") == "UNF123"
+    assert ensure_tag_id("UNF123") == "TAGUNF123"
 
 
 def test_worker_job_metadata_preserves_child_workflow_fields():

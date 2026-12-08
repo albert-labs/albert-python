@@ -65,6 +65,19 @@ Regression tests: `test_update_partial_leaves_omitted_fields_untouched` (lots),
   data template columns"). Keep per-case guards (`if single_block: raise ...`)
   so each failure mode keeps its message.
 
+## Multi-call methods: validate before the first write
+
+A public method that makes several calls (create a parent, then add children;
+create tags, then attach them) validates all caller input before its first
+write. A check that runs inside a later step fires after earlier writes have
+landed, leaving the caller with a partially created or updated entity and no
+clean retry.
+
+- Preflight every new or changed item at the top of the method, before any
+  create, update or side-effect write.
+- Keep helper-level checks for callers that use the helper directly.
+- Test it: invalid input raises before any request is sent.
+
 ## Pagination — callers never see offset or limit
 
 `AlbertPaginator` owns all pagination state internally. `offset` and `limit` are

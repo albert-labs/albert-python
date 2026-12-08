@@ -191,7 +191,7 @@ class AlbertPaginator(Iterator[ItemType]):
             # Detect repeated keys before yielding to avoid duplicates.
             # Some backends always return lastKey even on the final page.
             # TODO: remove when pagination is fixed in the backend.
-            # https://linear.app/albert-invent/issue/TAS-564/inconsistent-cas-pagination-behaviour
+            # Tracked as TAS-564.
             current_key = data.get("lastKey")
             if self.mode == PaginationMode.KEY and current_key is not None:
                 if current_key in seen_keys:

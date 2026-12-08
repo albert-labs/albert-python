@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 
 from albert.core.shared.identifiers import CustomFieldId, EntityTypeId, RuleId
 from albert.core.shared.models.base import BaseAlbertModel, BaseResource, EntityLink
+from albert.resources.custom_fields import Default
 
 
 class EntityCategory(str, Enum):
@@ -119,10 +120,10 @@ class EntityCustomField(BaseAlbertModel):
     section: FieldSection
     """Where the field is displayed on the form (top or bottom)."""
 
-    hidden: bool
-    """Whether the field is hidden from the form."""
+    hidden: bool | None = None
+    """Whether the field is hidden from the form. ``None`` when Albert omits it."""
 
-    default: str | float | EntityLink | None = None
+    default: Default | str | float | EntityLink | None = None
     """The default value applied to the field, if any."""
 
     required: bool | None = None

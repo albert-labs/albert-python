@@ -1,279 +1,305 @@
-# Increased Intervals (🧪Beta)
+# Increased Intervals
 
-!!! warning "Beta Feature"
-    Increased intervals is in beta and is enabled per tenant behind a platform feature flag.
-    Do not use it in production without explicit guidance from Albert. The feature currently
-    falls outside the Albert support contract, but we would love your feedback.
+Use this guide if Albert has enabled increased intervals for your tenant and your code creates
+or changes **Property** or **Batch** tasks, or reads or writes their results by interval.
+Everything here applies to both task types. General tasks have no blocks and are not affected.
 
-This guide is for you if your tenant now has increased intervals enabled and you create or
-edit **Property tasks** or **Batch tasks** with the Albert Python SDK. It covers the changes
-to make in your own code. If your tenant does not have the feature, nothing here applies and
-your existing code keeps working.
+!!! abstract "What you need to do"
+    1. [Upgrade to SDK 1.77.0 or later.](#1-upgrade-the-sdk) Older versions add blocks that
+       stay on "Loading data" in Albert, with no error.
+    2. [If you read results by interval, match on `interval_row_key`, not `interval_combination`.](#2-update-code-that-reads-results-by-interval)
+       Reads now report intervals as child workflow IDs (`WFL...`), so code that compares
+       them to ROW chains finds nothing.
 
-## What's changing
+    What else changes:
 
-With increased intervals, every Property and Batch task block needs its **combinations**
-generated before it shows rows. A combination is one child workflow (`WFL...`) for each
-distinct set of parameter setpoints on the block, and each one carries a persistent interval
-barcode.
+    - Calls that add or change blocks now [wait for combination generation](#waiting-for-generation),
+      so they take longer.
+    - They can raise [`CombinationGenerationError`](#handling-generation-failures) after the
+      task or block was created. Never repeat the call itself: that creates a duplicate.
+    - Writing, updating and voiding results by ROW chain
+      [keeps working](#writing-and-checking-results).
 
-This applies even when a block's workflow has no intervals. Every block needs at least its
-baseline combination.
+## Am I affected?
 
-Before, saving a block was enough. Now these calls still save the block, but they **do not**
-generate its combinations:
+| Your situation | What to do |
+|---|---|
+| Increased intervals is not enabled for your tenant | Nothing. Upgrading is safe and your code keeps working. |
+| Enabled | Step 1 |
+| Enabled, and your code reads results by interval | Steps 1 and 2 |
 
-- `tasks.create` and `tasks.create_many`
-- `tasks.add_block` and `tasks.add_blocks`
-- `tasks.update_block_workflow`
+## Key terms
 
-!!! danger "Blocks show no rows until combinations are generated"
-    If you keep calling `create`, `create_many`, `add_block`, `add_blocks`, or
-    `update_block_workflow` without the follow-up steps below, no error is raised. The
-    block is saved, but it shows no rows and cannot take results. Check every call site.
-
-General tasks are not affected.
-
----
-
-## Quick reference
-
-| Action | Increased intervals not enabled | Increased intervals enabled |
-|---|---|---|
-| Create a General task | `create` | `create` |
-| Create a Property or Batch task with blocks | `create` | `create_with_combinations` |
-| Create several Property or Batch tasks | `create_many` | `create_many`, then `generate_block_combinations` for each block |
-| Add a block | `add_block` / `add_blocks` | Same, then `generate_block_combinations` |
-| Change a block's workflow | `update_block_workflow` | Same, then `generate_block_combinations(old_workflow_id=<previous>)` |
-| Change a block's rules or overrides | Not applicable | `set_block_rules` (regenerates automatically) |
-| Remove a block | `remove_block` | `remove_block` |
+| Term | Example | What it is | Where you see it |
+|---|---|---|---|
+| Intervalized parameter | Temperature: 25, 60 | A workflow parameter with several values | The workflow |
+| Combination | Temperature 25, Time 60 | One set of interval values that results are recorded under | `tasks.get_block_combinations` |
+| Combination generation | | A background job that creates a block's combinations after the block is added or its workflow changes. Until it finishes, the block shows "Loading data" and takes no results. | `job_id` and `job_state` on a block |
+| ROW chain | `ROW3XROW6` | Names a combination by the rows of its interval values | `Workflow.get_interval_id`, `interval_row_key` |
+| Child workflow ID | `WFL999` | The workflow Albert creates for each combination. Results are stored under it. | `interval_combination` on reads, `id` from `get_block_combinations` |
+| Interval barcode | `INab12CD34e` | A persistent, case-sensitive label for a combination | `interval_barcode` from `get_block_combinations` |
+| `"default"` | `"default"` | The single interval of a block without intervalized parameters | `interval_combination` |
 
 ---
 
 ## Migration steps
 
-### 1. Confirm the feature is enabled
+### 1. Upgrade the SDK
 
-Albert enables increased intervals per tenant. If you are unsure whether it is on for yours,
-ask your Albert representative before changing any code.
+=== "pip"
 
-!!! warning "`create_with_combinations` rejects tenants without the feature"
-    On a tenant without increased intervals, `create_with_combinations` rejects the task and
-    nothing is created. If you run the same code against several tenants (for example
-    development and production), choose the creation path from a setting in your own code
-    rather than hard-coding it.
+    ```bash
+    pip install --upgrade "albert>=1.77.0"
+    ```
 
-### 2. Find the affected call sites
+=== "uv"
 
-Search your code for these calls and keep the ones that involve Property or Batch tasks:
+    ```bash
+    uv add "albert>=1.77.0"
+    ```
 
-```text
-tasks.create(    tasks.create_many(    add_block    add_blocks    update_block_workflow
-```
+!!! warning "Older SDK versions fail silently"
+    Enabling increased intervals does not upgrade your SDK. Versions before 1.77.0 save new
+    blocks without generating their combinations: the block stays on "Loading data" in
+    Albert and no error is raised.
 
-Calls that only create General tasks need no change.
+### 2. Update code that reads results by interval
 
-### 3. Create tasks with blocks
+Albert now stores each result under its combination's child workflow ID. All three reads
+report `interval_combination` in that form: `get_task_property_records`,
+`get_all_task_properties` and `get_task_block_properties`.
 
-Use `create_with_combinations` in place of `create`. It saves any unsaved workflows on your
-blocks, creates the task, saves rules and overrides, generates combinations for every block,
-and (by default) waits until generation finishes.
+!!! warning "Matching on ROW chains finds no results, with no error"
+    Code that compares `interval_combination` with a ROW chain such as `ROW3XROW6` silently
+    gets an empty result.
+
+`get_task_property_records` gives each record its ROW chain in `interval_row_key`, on every
+tenant. Match on it instead:
+
+=== "Before"
+
+    ```python
+    row_chain = workflow.get_interval_id({"Temperature": 25, "Time": 60})
+    values = [
+        r.value
+        for r in client.property_data.get_task_property_records(task_id="TAS123")
+        if r.interval_combination == row_chain
+    ]
+    ```
+
+=== "After"
+
+    ```python
+    row_chain = workflow.get_interval_id({"Temperature": 25, "Time": 60})
+    values = [
+        r.value
+        for r in client.property_data.get_task_property_records(task_id="TAS123")
+        if r.interval_row_key == row_chain
+    ]
+    ```
+
+- `interval_row_key` is `None` for `"default"` and when Albert cannot resolve the ROW chain.
+- `parameter_setpoints` names the interval's conditions, for example
+  `{'Temperature': '25', 'Time': '60'}`. It is empty when they cannot be resolved.
+- Code that already matches child workflow IDs keeps working.
+
+The raw reads, `get_all_task_properties` and `get_task_block_properties`, report only the
+child workflow ID. To get the ROW chain, map it through the block's combinations:
 
 ```python
-from albert import Albert
-from albert.resources.tasks import Block, PropertyTask
-
-client = Albert.from_client_credentials(...)
-
-# Before
-task = client.tasks.create(
-    task=PropertyTask(
-        name="Viscosity screen",
-        parent_id="PRO123",
-        blocks=[Block(data_template=[{"id": "DAT123"}], workflow=[{"id": "WFL456"}])],
-    )
+row_chains = {
+    combo.id: combo.interval_row_key
+    for combo in client.tasks.get_block_combinations(task_id="TAS123", block_id="BLK1")
+}
+block = client.property_data.get_task_block_properties(
+    inventory_id="INV123", task_id="TAS123", block_id="BLK1"
 )
-
-# After
-task = client.tasks.create_with_combinations(
-    task=PropertyTask(
-        name="Viscosity screen",
-        parent_id="PRO123",
-        blocks=[Block(data_template=[{"id": "DAT123"}], workflow=[{"id": "WFL456"}])],
-    ),
-    wait=True,
-)
+for interval in block.data:
+    print(interval.interval_combination, row_chains.get(interval.interval_combination))
+# WFL999 ROW3XROW6
 ```
 
-A Batch task works the same way. It still needs `batch_size_unit` and
-`inventory_information`:
-
-```python
-from albert.resources.tasks import BatchSizeUnit, BatchTask, TaskInventoryInformation
-
-task = client.tasks.create_with_combinations(
-    task=BatchTask(
-        name="Mixing speed batch",
-        parent_id="PRO123",
-        batch_size_unit=BatchSizeUnit.GRAMS,
-        inventory_information=[
-            TaskInventoryInformation(inventory_id="INVEXP123", batch_size=50.0)
-        ],
-        blocks=[Block(data_template=[{"id": "DAT123"}], workflow=[{"id": "WFL456"}])],
-    ),
-    wait=True,
-)
-```
-
-!!! note "Defaults and options"
-    - Blocks that do not set `intervals_start_from` use Exclude mode (`"all"`). Set `"none"`
-      for Include mode. See [Intervals, Rules, and Overrides](../examples/tasks.md).
-    - With `wait=False`, the call returns right after submitting generation. Each block then
-      carries `job_id` and `job_state` so you can track the work yourself.
-    - Only `PropertyTask` and `BatchTask` are accepted. A `GeneralTask` raises `TypeError`.
-
-### 4. Create several tasks at once
-
-`create_many` does not generate combinations. Generate them for each block afterwards:
-
-```python
-tasks = client.tasks.create_many(tasks=[...])
-
-for task in tasks:
-    for block in task.blocks or []:
-        client.tasks.generate_block_combinations(task_id=task.id, block_id=block.id)
-```
-
-!!! warning "Pace jobs on the same task"
-    When you trigger generation for several blocks on one task, leave at least **10 seconds**
-    between consecutive calls. `create_with_combinations` does this for you. Your own loops
-    must add the pause.
-
-### 5. Add or change blocks on an existing task
-
-```python
-# Add a block
-client.tasks.add_block(task_id="TAS123", data_template_id="DAT123", workflow_id="WFL456")
-task = client.tasks.get_by_id(id="TAS123")
-new_block = task.blocks[-1]
-client.tasks.generate_block_combinations(task_id=task.id, block_id=new_block.id)
-
-# Change a block's workflow
-client.tasks.update_block_workflow(task_id="TAS123", block_id="BLK1", workflow_id="WFL789")
-client.tasks.generate_block_combinations(
-    task_id="TAS123",
-    block_id="BLK1",
-    old_workflow_id="WFL456",  # the workflow you replaced
-)
-```
-
-!!! note "Always pass `old_workflow_id` after a workflow swap"
-    Passing the replaced workflow's ID keeps the interval barcodes of combinations whose
-    setpoints did not change and removes the ones that no longer apply. Leave it unset for
-    a block's first generation.
-
-### 6. Use rules and overrides (optional)
-
-Rules and overrides decide which combinations are kept. Build them with parameter names and
-values using the helpers on `Workflow`, then save them with `set_block_rules`:
-
-```python
-workflow = client.workflows.get_by_id(id="WFL456")
-rule = workflow.build_rule(
-    name="Exclude hot runs", parameter="Temperature", operator=">=", value=90
-)
-
-client.tasks.set_block_rules(task_id="TAS123", block_id="BLK1", rules=[rule])
-```
-
-- `set_block_rules` regenerates combinations for you. Pass `generate_combinations=False` to
-  save the definitions only.
-- Omitting `rules` or `overrides` leaves the existing ones untouched. Passing `[]` clears them.
-- Overrides always take precedence over rules.
-- A block can hold at most **2,000** combinations after rules and overrides. Above that,
-  generation fails.
-
-### 7. Handle generation failures
-
-If `create_with_combinations(wait=True)` fails on one or more blocks, it raises
-`CombinationGenerationError`. The task has already been created, so retry only the failed
-blocks:
-
-```python
-from albert.exceptions import CombinationGenerationError
-
-try:
-    task = client.tasks.create_with_combinations(task=task_definition, wait=True)
-except CombinationGenerationError as err:
-    for block_id in err.failed_blocks:
-        client.tasks.generate_block_combinations(task_id=err.task.id, block_id=block_id)
-```
-
-!!! danger "Do not call `create_with_combinations` again after a failure"
-    The task already exists. Calling it again creates a duplicate task.
-
-### 8. Update code that reads results
-
-On increased-intervals tenants, results are addressed by **child workflow ID** (`WFL...`)
-and barcode, not by interval row (`ROW#...`).
-
-- Use `get_block_combinations` to list a block's combinations with their IDs and barcodes.
-- Barcodes stay stable while a combination's parameter setpoints are unchanged.
-- In the property data helpers, `parameter_setpoints` comes back **empty** on these tenants.
-  Values and `interval_combination` are still present, so match results to conditions
-  through the combination instead.
-
-```python
-for combo in client.tasks.get_block_combinations(task_id="TAS123", block_id="BLK1"):
-    print(combo.id, combo.name, combo.interval_barcode)
-```
-
-### 9. Check custom templates and imports
-
-- Custom templates gain `increased_intervals` and, per block, `intervals_start_from`,
-  `rules`, and `overrides`. Existing templates keep working. Set these only when you want
-  tasks created from a template to use combinations.
-- `import_results` and script task metadata switch to the newer metadata format
-  automatically for blocks that use increased intervals. You do not need to change your calls.
+!!! tip
+    For code that runs on tenants with and without increased intervals, prefer
+    `get_task_property_records`. It does this mapping for you.
 
 ---
 
-## Property tasks and Batch tasks
+## Combination generation
 
-Both task types follow the same steps above.
+`create`, `create_many`, `create_with_combinations`, `add_block`, `add_blocks` and
+`update_block_workflow` generate the combinations of every block they add or change. This
+changes how long they take and how they can fail.
 
-| | Property task | Batch task |
+### Waiting for generation
+
+By default, these methods return only when every block is ready for results. Generation for
+blocks of the same task starts at least 10 seconds apart, so a task with 4 blocks takes at
+least 30 seconds to create. Blocks of different tasks are not spaced out.
+
+Pass `wait=False` to return as soon as generation has started:
+
+| | `wait=True` (default) | `wait=False` |
 |---|---|---|
-| Create with blocks | `create_with_combinations` | `create_with_combinations` |
-| Generate after `create_many`, `add_block(s)`, `update_block_workflow` | `generate_block_combinations` | `generate_block_combinations` |
-| Rules, overrides, `intervals_start_from` | Supported | Supported |
-| Combination cap per block | 2,000 | 2,000 |
-| General task | Not applicable | Not applicable |
+| Returns | When every block's combinations are generated | As soon as generation has started |
+| Blocks ready for results on return | Yes | Not yet |
+| Raises `CombinationGenerationError` when generation | could not start, failed, did not finish in time, or could not be monitored | could not start |
 
-General tasks do not hold blocks and never use combinations.
+With `wait=False`, check on the blocks later with `tasks.get_by_id`. Each block carries
+`job_id` and `job_state`:
+
+```python
+task = client.tasks.create(task=task_definition, wait=False)
+
+task = client.tasks.get_by_id(id=task.id)
+for block in task.blocks:
+    print(block.id, block.job_state)
+# BLK1 successful
+```
+
+### Handling generation failures
+
+These methods try every block, then raise `CombinationGenerationError` if any failed. By
+then, the task or blocks were already created or changed. You don't have to catch it; catch
+it when you want to retry generation for the failed blocks.
+
+!!! danger "Never repeat the call that raised it"
+    Calling `create`, `create_many` or `create_with_combinations` again creates a second
+    task. Calling `add_block` or `add_blocks` again adds a second block. This includes retry
+    wrappers that repeat a call on any exception. Retry generation for the failed blocks
+    only, with `generate_block_combinations`. It keeps interval barcodes.
+
+=== "create"
+
+    ```python
+    import time
+
+    from albert import Albert
+    from albert.exceptions import CombinationGenerationError
+
+    client = Albert()
+    try:
+        task = client.tasks.create(task=task_definition)
+    except CombinationGenerationError as err:
+        task = err.task  # the task exists
+        for block_id in err.failed_blocks:
+            client.tasks.generate_block_combinations(task_id=task.id, block_id=block_id)
+            time.sleep(10)  # leave 10 seconds between blocks of the same task
+    ```
+
+=== "create_many"
+
+    ```python
+    try:
+        tasks = client.tasks.create_many(tasks=[task_definition])
+    except CombinationGenerationError as err:
+        tasks = err.tasks  # err.task is None here
+        for entry in err.failed_blocks:
+            task_id, block_id = entry.split("/")  # entries name their task: TAS.../BLK...
+            client.tasks.generate_block_combinations(task_id=task_id, block_id=block_id)
+            time.sleep(10)
+    ```
+
+| Attribute | Contents |
+|---|---|
+| `task` | The task holding the failed blocks, fully populated. `None` from `create_many`. |
+| `tasks` | Every task the call generated blocks for, fully populated |
+| `failed_blocks` | IDs of the blocks to retry. From `create_many`, each entry is `TAS.../BLK...`. |
+| `job_states` | The last known generation state of each block, keyed like `failed_blocks` |
+
+!!! warning "A timed-out block may still be generating"
+    A block is also listed in `failed_blocks` when waiting timed out or the connection
+    dropped, even though its generation may still be running. Check its `job_state` with
+    `tasks.get_by_id` first, and retry only blocks whose state is `"failed"`.
+
+!!! note "Empty `failed_blocks` after `add_block` or `add_blocks`"
+    This happens only when Albert did not report which blocks were added. Generate
+    combinations for the blocks on `err.task.blocks` that were not on the task before the
+    call.
 
 ---
 
-## Migration checklist
+## Writing and checking results
 
-- [ ] Increased intervals confirmed enabled for your tenant
-- [ ] Property and Batch task creation with blocks moved to `create_with_combinations`
-- [ ] Every `create_many`, `add_block`, `add_blocks`, and `update_block_workflow` call followed by `generate_block_combinations`
-- [ ] `old_workflow_id` passed after every workflow swap
-- [ ] At least 10 seconds between generation calls on the same task in your own loops
-- [ ] `CombinationGenerationError` handled, with retries limited to `failed_blocks`
-- [ ] Result-reading code matches on combination or child workflow ID, not `ROW#` interval ID
-- [ ] Code paths for tenants without the feature still use `create`
+| Operation | ROW chain | Child workflow ID | Interval barcode |
+|---|---|---|---|
+| Write or update results: `add_properties_to_task`, `update_or_create_task_properties` | Yes | Yes | Yes |
+| Void and unvoid: `void_interval_data`, `void_trial_data` and their `unvoid_` versions | Yes | Yes | Yes |
+| Check for data: `check_block_interval_for_data` | Yes | Yes | No |
+
+`update_or_create_task_properties` finds an existing trial whichever form you pass.
+
+!!! note "Results imported with a script"
+    For Property tasks, `import_results` with `mode=ImportMode.SCRIPT` switches to the newer
+    metadata format on its own for blocks with increased intervals, so your calls don't
+    change. Scripts that read that metadata themselves have a separate migration; ask your
+    Albert representative if you have not received it. `import_results` does not support
+    Batch tasks; use `batch_data` for those.
+
+## Workflow changes and barcodes
+
+When you change a block's workflow with `update_block_workflow`:
+
+- Each combination of the new workflow keeps the interval barcode and results of its
+  best-matching combination in the replaced workflow.
+- Old combinations that are not carried forward are removed, and their results are voided.
+
+When you regenerate a block's combinations with `generate_block_combinations`, or
+`set_block_rules` regenerates them after a rules change, combinations that remain keep their
+barcodes.
+
+!!! warning "Check carried-over results after a workflow change"
+    The best match can differ in setpoints the new workflow fixes or no longer varies. For
+    example, a result measured at Volume 25 can land on a combination where Volume is fixed
+    at 30.
+
+!!! danger "If generation fails after a workflow change, regenerate soon"
+    Barcodes are kept, but results entered before the change may not move to the new
+    combinations. Run `generate_block_combinations` for the block, then check the results
+    and enter any that are missing again.
+
+!!! note "Leave `old_workflow_id` unset"
+    `update_block_workflow` passes the replaced workflow for you, and
+    `generate_block_combinations` uses the previous workflow recorded on the block, even when
+    another script or an older SDK version changed it. Pass `old_workflow_id` to
+    `generate_block_combinations` or `set_block_rules` only to select a specific earlier
+    workflow.
+
+## Rules, overrides and other new capabilities
+
+By default, generation applies no rules or overrides. `create` and `create_many` keep each
+block's `intervals_start_from` baseline; `add_block` and `add_blocks` use the new block's
+baseline, which defaults to `"all"`. To apply rules or overrides, use
+`create_with_combinations` when you create the task, or `set_block_rules` on an existing
+block.
+
+Increased intervals also brings rules and overrides, persistent interval barcodes, and a cap
+of 2,000 combinations per block after rules and overrides. See
+[Intervals, Rules, and Overrides](../examples/tasks.md#intervals-rules-and-overrides-overview)
+for how they work, with examples. Inventory exclusions
+([`add_block_inventory_exclusions`][albert.collections.tasks.TaskCollection.add_block_inventory_exclusions],
+[`remove_block_inventory_exclusions`][albert.collections.tasks.TaskCollection.remove_block_inventory_exclusions])
+leave selected inventory and combination pairs out of grids, exports and completeness checks.
+They don't reduce the number of combinations.
+
+## Other changes in 1.77.0
+
+| Change | Details |
+|---|---|
+| `add_block` and `add_blocks` return block IDs | `add_block` returns the new block ID; `add_blocks` returns the new IDs in the order given. Both returned `None` before. |
+| New read-only `Block` fields | `combinations_mode` (`"child_workflows"` or `"legacy"`) and `previous_workflow_id` |
+| "No Parameter Group" blocks | `update_block_workflow` and `generate_block_combinations` work on blocks that use the default workflow |
 
 ## Troubleshooting
 
-| Symptom | Likely cause | Fix |
+| Symptom | Cause | Fix |
 |---|---|---|
-| A block shows no rows | Combinations were never generated | Call `generate_block_combinations` for the block |
-| Old combinations remain after a workflow swap | `old_workflow_id` was not passed | Call `generate_block_combinations(old_workflow_id=<previous>)` |
-| `create_with_combinations` rejects the task | Increased intervals is not enabled for the tenant | Use `create`, or ask your Albert representative to enable the feature |
+| A block stays on "Loading data" | It was added by an SDK older than 1.77.0, or its generation failed | Upgrade, then run `generate_block_combinations` for the block |
+| No results when matching by ROW chain | Reads report child workflow IDs | [Step 2](#2-update-code-that-reads-results-by-interval) |
+| A duplicate task or block after an error | The call was repeated after `CombinationGenerationError` | Remove the duplicate, and retry generation only; see [Handling generation failures](#handling-generation-failures) |
+| Updating a trial adds a new trial instead | SDK older than 1.77.0, with a ROW chain or barcode | Upgrade |
+| `create_with_combinations` rejects the task | Increased intervals is not enabled for the tenant | Use `create` |
 | `TypeError` from a combination method | The task is a General task | Combinations apply to Property and Batch tasks only |
-| Generation fails above 2,000 combinations | The block exceeds the cap | Add rules or overrides to reduce combinations |
-| `parameter_setpoints` is empty on property data | Results are addressed by child workflow ID | Match through `interval_combination` |
+| Generation fails on a large workflow | More than 2,000 combinations after rules and overrides | Add rules or overrides to reduce them |
 
 If you run into any issues, please open a [GitHub issue](https://github.com/albert-labs/albert-python/issues).

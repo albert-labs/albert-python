@@ -17,6 +17,14 @@ on the supported resources and usage patterns [here](https://docs.developer.albe
 
 This installs the latest stable release from [PyPI](https://pypi.org/project/albert/).
 
+### Python 3.10 deprecation
+
+Python 3.10 reached end of life in October 2026 and will remain supported through **2027-02-28**. The first minor SDK release after that date will require Python 3.11 or later.
+
+Older SDK releases will remain available on [PyPI](https://pypi.org/project/albert/). On Python 3.10, `pip` will continue installing the last compatible SDK release. Upgrade to Python 3.11 or later to keep receiving new features, bug fixes, and security updates.
+
+On Python 3.10, treating `FutureWarning` as an error, such as with `python -W error`, will cause `import albert` to raise an error.
+
 ### Contribution
 
 For developers, please see the [contributing guide](CONTRIBUTING.md), which includes setup instructions, testing, and linting guidelines.

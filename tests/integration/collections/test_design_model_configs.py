@@ -13,11 +13,16 @@ from albert.resources.design_model_configs import (
     DesignModelConfigResolvedFeatures,
     DesignModelConfigState,
     DesignModelConfigValidationResponse,
+    ExtraFeatureRef,
     FeatureMask,
     OutputEntry,
+    PropertyAggregationExtra,
+    SetExtraFeatureOperation,
     SetOutputOperation,
 )
 from albert.resources.design_operands import IngredientAmountOperand
+from albert.resources.design_spaces import LabelDefinition, SetLabelOperation
+from albert.resources.inventory import InventoryItem
 from albert.resources.projects import Project
 from albert.resources.smart_datasets import SmartDataset
 from albert.resources.targets import Target
@@ -25,14 +30,12 @@ from tests.utils.wait import poll_until
 
 pytestmark = pytest.mark.xdist_group("datatemplates")
 
-ignore_in_ten0 = pytest.mark.xfail(
-    reason="The v4 design service is not enabled for the TEN0 test tenant.",
-    strict=False,
+ignore_in_ten0 = pytest.mark.skip(
+    reason="Design functionality is not available in the TEN0 test environment.",
 )
 
-builder_not_deployed = pytest.mark.xfail(
-    reason="design-model-config routes are not available in this environment",
-    strict=False,
+builder_not_deployed = pytest.mark.skip(
+    reason="Design model configs are not available in the TEN0 test environment.",
 )
 
 
@@ -277,10 +280,68 @@ def test_get_references_returns_a_reference_set(
     """Test reading what references a component of a draft."""
     config = _create_config(client, seeded_projects[0].id, "references")
     try:
-        references = client.design_model_configs.get_references(
-            id=config.id, component="outputs/TAR1"
-        )
+        references = client.design_model_configs.get_references(id=config.id, key="TAR1")
         assert isinstance(references, DesignModelConfigReferences)
+        assert isinstance(references.present, bool)
+        assert isinstance(references.defined_at, list)
+        assert isinstance(references.references, list)
+    finally:
+        with suppress(NotFoundError):
+            client.design_model_configs.delete(id=config.id)
+
+
+@ignore_in_ten0
+@builder_not_deployed
+def test_apply_beta_label_extra_feature_and_output_estimator(
+    client: Albert,
+    seeded_projects: list[Project],
+    seeded_targets: list[Target],
+    seeded_inventory: list[InventoryItem],
+) -> None:
+    """Test a local label, a sum extra over it and an output masking it by reference."""
+    target_id = seeded_targets[0].id
+    label_key = "local:thickeners"
+    config = _create_config(client, seeded_projects[0].id, "beta ops")
+    try:
+        result = client.design_model_configs.apply(
+            id=config.id,
+            operations=[
+                SetLabelOperation(
+                    key=label_key,
+                    value=LabelDefinition(name="Thickeners", members=[seeded_inventory[0].id]),
+                ),
+                SetExtraFeatureOperation(
+                    value=PropertyAggregationExtra(
+                        basis="sum", property="Viscosity", label=label_key
+                    ),
+                ),
+            ],
+        )
+        extra_key = next(iter(result.design_model_config.extra_features))
+        assert extra_key.startswith("MDF")
+
+        client.design_model_configs.apply(
+            id=config.id,
+            operations=[
+                SetOutputOperation(
+                    key=target_id,
+                    value=OutputEntry(
+                        data_type="numeric",
+                        estimator="randomForest",
+                        features=FeatureMask(include=[ExtraFeatureRef(ref=extra_key)]),
+                    ),
+                )
+            ],
+        )
+
+        fetched = client.design_model_configs.get_by_id(id=config.id)
+        assert label_key in fetched.labels
+        assert fetched.extra_features[extra_key].label == label_key
+        assert fetched.outputs[target_id].estimator == "randomForest"
+        assert f"extraFeatures/{extra_key}" in fetched.component_index[label_key]
+
+        references = client.design_model_configs.get_references(id=config.id, key=extra_key)
+        assert f"outputs/{target_id}" in references.references
     finally:
         with suppress(NotFoundError):
             client.design_model_configs.delete(id=config.id)

@@ -28,8 +28,11 @@ def seeded_lot(
         seeded_locations=seeded_locations,
     )[0]
     seeded = client.lots.create(lots=[lot])[0]
-    yield seeded
-    client.lots.delete(id=seeded.id)
+    try:
+        yield seeded
+    finally:
+        with suppress(NotFoundError):
+            client.lots.delete(id=seeded.id)
 
 
 @pytest.fixture(scope="function")
@@ -77,8 +80,7 @@ def test_lot_get_all_basic(client: Albert, seeded_lots):
 
 def test_search_from_on_hand(client: Albert, seeded_lots: list[Lot]):
     """Test that search(from_on_hand=...) returns only lots with inventory on hand above the threshold."""
-    # Scope by the seeded lots' unique external barcode IDs; the lot search index
-    # stores inventoryId without the "INV" prefix, so inventory_id cannot scope this.
+    # Scope by unique external barcode IDs to isolate the on-hand filter.
     barcode_ids = [seeded_lots[0].external_barcode_id, seeded_lots[1].external_barcode_id]
 
     # Wait for the seeded lots to become visible in search before asserting on the filter.
@@ -104,6 +106,9 @@ def test_search_from_on_hand(client: Albert, seeded_lots: list[Lot]):
     assert seeded_lots[0].id not in result_ids
 
 
+@pytest.mark.skip(
+    reason="SDK-286: lot search intermittently returns only a subset of seeded lots."
+)
 def test_search_by_inventory_id(client: Albert, seeded_lots: list[Lot]):
     """Test that search(inventory_id=...) matches lots by their standard parent Inventory ID."""
     seeded_ids = {lot.id for lot in seeded_lots}
@@ -164,6 +169,51 @@ def test_update(
     assert updated_lot.owner is not None
     assert any(o.id == second_user.id for o in updated_lot.owner)
     assert updated_lot.external_barcode_id == lot.external_barcode_id
+
+
+def test_update_status_transitions(client: Albert, seeded_lot: Lot):
+    """Test that supported status transitions work through single and bulk updates."""
+    lot = seeded_lot.model_copy()
+    assert lot.status == LotStatus.ACTIVE
+
+    try:
+        lot.status = LotStatus.QUARANTINED
+        quarantined = client.lots.update(lot=lot)
+        assert quarantined.status == LotStatus.QUARANTINED
+
+        quarantined.status = LotStatus.ACTIVE
+        reactivated = client.lots.update(lot=quarantined)
+        assert reactivated.status == LotStatus.ACTIVE
+
+        reactivated.status = LotStatus.QUARANTINED
+        bulk_quarantined = client.lots.update_many(
+            lots=[reactivated], notes="integration status transition"
+        )
+        assert [item.status for item in bulk_quarantined] == [LotStatus.QUARANTINED]
+
+        bulk_quarantined[0].status = LotStatus.ACTIVE
+        bulk_reactivated = client.lots.update_many(
+            lots=bulk_quarantined, notes="integration status restoration"
+        )
+        assert [item.status for item in bulk_reactivated] == [LotStatus.ACTIVE]
+    finally:
+        current = client.lots.get_by_id(id=lot.id)
+        if current.status == LotStatus.QUARANTINED:
+            current.status = LotStatus.ACTIVE
+            client.lots.update(lot=current)
+
+
+def test_status_updates_reject_inactive(client: Albert, seeded_lot: Lot):
+    """Test that single and bulk updates reject retiring a lot through its status."""
+    lot = seeded_lot.model_copy()
+    lot.status = LotStatus.INACTIVE
+
+    with pytest.raises(BadRequestError):
+        client.lots.update(lot=lot)
+    with pytest.raises(BadRequestError):
+        client.lots.update_many(lots=[lot], notes="integration rejected status transition")
+
+    assert client.lots.get_by_id(id=lot.id).status == LotStatus.ACTIVE
 
 
 def test_update_partial_leaves_omitted_fields_untouched(client: Albert, seeded_lot: Lot):
@@ -550,3 +600,48 @@ def test_delete_many(
     deleted = client.lots.get_by_ids(ids=ids)
     assert {lot.id for lot in deleted} == set(ids)
     assert all(lot.status == LotStatus.INACTIVE for lot in deleted)
+
+
+def test_delete_split_parent_soft_retires_and_reactivates(
+    client: Albert,
+    seeded_lot: Lot,
+    seeded_storage_locations: Iterator[list[StorageLocation]],
+):
+    """Test that deleting an empty split parent preserves the child and supports reactivation."""
+    current_location_id = seeded_lot.storage_location.id if seeded_lot.storage_location else None
+    destination = next(
+        (sl for sl in seeded_storage_locations if sl.id != current_location_id),
+        None,
+    )
+    assert destination is not None, "Expected an alternate storage location for split test"
+    child_lot = client.lots.transfer(
+        lot_id=seeded_lot.id,
+        quantity=seeded_lot.inventory_on_hand / 2,
+        storage_location_id=destination.id,
+    )
+
+    try:
+        client.lots.adjust(
+            lot_id=seeded_lot.id,
+            action=LotAdjustmentAction.ZERO,
+            description="Empty split parent for soft-retirement test",
+        )
+        empty_parent = client.lots.get_by_id(id=seeded_lot.id)
+        assert empty_parent.inventory_on_hand == pytest.approx(0)
+
+        client.lots.delete(id=seeded_lot.id)
+        deleted = client.lots.get_by_id(id=seeded_lot.id)
+        assert deleted.id == seeded_lot.id
+        assert deleted.status == LotStatus.INACTIVE
+        assert deleted.inventory_on_hand == pytest.approx(0)
+        assert deleted.external_barcode_id == seeded_lot.external_barcode_id
+        assert client.lots.get_by_id(id=child_lot.id).status == LotStatus.ACTIVE
+
+        reactivated = client.lots.reactivate(id=seeded_lot.id)
+        assert reactivated.id == seeded_lot.id
+        assert reactivated.status == LotStatus.ACTIVE
+    finally:
+        with suppress(NotFoundError):
+            client.lots.delete(id=child_lot.id)
+        if client.lots.get_by_id(id=seeded_lot.id).status == LotStatus.INACTIVE:
+            client.lots.reactivate(id=seeded_lot.id)

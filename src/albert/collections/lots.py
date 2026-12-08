@@ -122,6 +122,8 @@ class LotCollection(BaseCollection):
         Delete a lot by its ID.
     delete_many(ids) -> None
         Delete multiple lots by their IDs.
+    reactivate(id) -> Lot
+        Reactivate a deleted lot by its ID.
     """
 
     _api_version = "v3"
@@ -332,7 +334,12 @@ class LotCollection(BaseCollection):
 
     @validate_call
     def delete(self, *, id: LotId) -> None:
-        """Delete a lot by its ID.
+        """Delete (soft-retire) a lot by its ID.
+
+        The lot becomes inactive and remains retrievable by ID. This is the supported
+        way to retire a lot, including an empty parent after a split. Split and transfer
+        history is preserved, and child lots are not affected. Use
+        [`reactivate`][albert.collections.lots.LotCollection.reactivate] to restore the lot.
 
         !!! example
             ```python
@@ -344,7 +351,7 @@ class LotCollection(BaseCollection):
         Parameters
         ----------
         id : LotId
-            The Lot ID to delete (format ``LOT...``).
+            The Lot ID to soft-retire (format ``LOT...``).
 
         Returns
         -------
@@ -355,7 +362,11 @@ class LotCollection(BaseCollection):
 
     @validate_call
     def delete_many(self, *, ids: list[LotId]) -> None:
-        """Delete multiple lots by their IDs.
+        """Delete (soft-retire) multiple lots by their IDs.
+
+        Each lot becomes inactive and remains retrievable by ID. Split and transfer
+        history is preserved, and child lots are not affected. Use
+        [`reactivate`][albert.collections.lots.LotCollection.reactivate] to restore a lot.
 
         !!! example
             ```python
@@ -367,7 +378,7 @@ class LotCollection(BaseCollection):
         Parameters
         ----------
         ids : list[LotId]
-            The Lot IDs to delete (format ``LOT...``).
+            The Lot IDs to soft-retire (format ``LOT...``).
 
         Returns
         -------
@@ -383,6 +394,33 @@ class LotCollection(BaseCollection):
             return
         for i in range(0, len(ids), _DELETE_MAX_IDS):
             self.session.delete(self.base_path, params={"id": ids[i : i + _DELETE_MAX_IDS]})
+
+    @validate_call
+    def reactivate(self, *, id: LotId) -> Lot:
+        """Reactivate a soft-retired lot by its ID.
+
+        Restores a lot previously soft-retired with
+        [`delete`][albert.collections.lots.LotCollection.delete].
+
+        !!! example
+            ```python
+            lot = client.lots.reactivate(id="LOTA1")
+            lot.status
+            # 'active'
+            ```
+
+        Parameters
+        ----------
+        id : LotId
+            The Lot ID to reactivate (format ``LOT...``).
+
+        Returns
+        -------
+        Lot
+            The fully populated reactivated Lot.
+        """
+        self.session.patch(f"{self.base_path}/reactivate", params={"id": id})
+        return self.get_by_id(id=id)
 
     @validate_call
     def search(
@@ -999,6 +1037,13 @@ class LotCollection(BaseCollection):
         ``density``, ``initial_quantity_l``, and ``inventory_on_hand_l`` are
         fixed at creation and cannot be updated.
 
+        The platform supports changing ``status`` from active to quarantined and
+        from quarantined to active. It rejects changing status to inactive. Use
+        [`delete`][albert.collections.lots.LotCollection.delete] to soft-retire a lot.
+        Soft-retired lots remain retrievable by ID and can be restored with
+        [`reactivate`][albert.collections.lots.LotCollection.reactivate]. Inactive lots
+        cannot be edited.
+
         Clearing a field (setting it to ``None``) is only supported for
         ``expiration_date``, ``pack_size``, ``external_barcode_id``, and
         individual ``metadata`` keys; clearing any other field is rejected.
@@ -1125,7 +1170,7 @@ class LotCollection(BaseCollection):
         ``expiration_date`` can only be changed on lots that already have one,
         and ``status`` can only be changed to active or quarantined (use
         [`delete_many`][albert.collections.lots.LotCollection.delete_many] to
-        retire lots). One lot can carry at most four field changes.
+        soft-retire lots). One lot can carry at most four field changes.
 
         If an error occurs partway through, earlier changes are not rolled back.
         """

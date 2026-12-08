@@ -12,10 +12,12 @@ import pytest_asyncio
 from albert import Albert, AlbertClientCredentials, AsyncAlbert
 from albert.collections.worksheets import WorksheetCollection
 from albert.core.shared.enums import Status
+from albert.core.shared.models.base import EntityLink
 from albert.exceptions import (
     AlbertServerError,
     BadRequestError,
     ForbiddenError,
+    InternalServerError,
     NotFoundError,
 )
 from albert.resources.attachments import Attachment
@@ -51,6 +53,7 @@ from albert.resources.targets import Target
 from albert.resources.tasks import BaseTask
 from albert.resources.teams import Team, TeamMember
 from albert.resources.units import Unit
+from albert.resources.units_v4 import UnitV4, UnitV4Origin, UnitV4Type
 from albert.resources.users import User
 from albert.resources.workflows import Workflow
 from albert.resources.worksheets import Worksheet
@@ -89,8 +92,20 @@ from tests.integration.seeding import (
     generate_workflow_seeds,
     pick_report_type_id,
 )
+from tests.utils.wait import poll_until
 
-_HEAVY_XDIST_GROUPS = ("tasks", "sheets", "sheetcolumns", "inventory", "projects", "datatemplates")
+# Ordered by serial run time, longest first. A group runs on one worker, so one that
+# starts late leaves the other workers idle while it finishes alone.
+_HEAVY_XDIST_GROUPS = (
+    "sheets",
+    "tasks",
+    "sheetcalculationedits",
+    "sheetcalculations",
+    "sheetcolumns",
+    "datatemplates",
+    "inventory",
+    "projects",
+)
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -166,6 +181,28 @@ def _delete_all(delete_fn: Callable, items, *suppressed: type[Exception]) -> Non
             delete_fn(item)
 
     _pmap(_one, items)
+
+
+def _get_unit_by_name_or_empty(client: Albert, name: str) -> list[Unit]:
+    unit = client.units.get_by_name(name=name)
+    return [unit] if unit is not None else []
+
+
+def _get_unit_v4_or_empty(client: Albert, id: str) -> list[UnitV4]:
+    with suppress(NotFoundError):
+        return [client.units_v4.get_by_id(id=id)]
+    return []
+
+
+def _get_indexed_unit_families(client: Albert, unit: Unit) -> list[str]:
+    hits = client.units_v4.search(text=unit.name, max_items=20)
+    return [family.id for hit in hits if hit.id == unit.id for family in hit.unit_families or []]
+
+
+def _link_unit_families(values, family_by_unit: dict[str, str]) -> None:
+    for value in values:
+        if value.unit is not None:
+            value.unit_family = EntityLink(id=family_by_unit[value.unit.id])
 
 
 @pytest.fixture(scope="session")
@@ -545,14 +582,57 @@ def seeded_units(client: Albert, seed_prefix: str) -> Iterator[list[Unit]]:
         generate_unit_seeds(seed_prefix),
     )
 
-    # Avoid race condition while it populated through search DBs
-    time.sleep(1.5)
+    try:
+        # Avoid race condition while it populated through search DBs
+        time.sleep(1.5)
+        visible = _pmap(
+            lambda unit: poll_until(lambda: _get_unit_by_name_or_empty(client, unit.name)),
+            seeded,
+        )
+        for unit, matches in zip(seeded, visible, strict=True):
+            assert [match.id for match in matches] == [unit.id]
 
-    yield seeded
+        yield seeded
+    finally:
+        _delete_all(
+            lambda unit: client.units.delete(id=unit.id), seeded, NotFoundError, BadRequestError
+        )
 
-    _delete_all(
-        lambda unit: client.units.delete(id=unit.id), seeded, NotFoundError, BadRequestError
+
+@pytest.fixture(scope="session")
+def seeded_unit_families(client: Albert, seeded_units: list[Unit]) -> dict[str, str]:
+    reference_symbols = ["m", "kg", "°C", "J", "L"]
+    families = {}
+    for unit, reference_symbol in zip(seeded_units, reference_symbols, strict=True):
+        current = poll_until(lambda unit=unit: _get_unit_v4_or_empty(client, unit.id))[0]
+        compatible = client.units_v4.get_compatible(symbol=reference_symbol)
+        family_id = compatible.unit_families[0].id
+        current.type = UnitV4Type.CONVERTIBLE
+        current.ref_unit = reference_symbol
+        client.units_v4.setup(unit=current, unit_family_id=family_id)
+        families[unit.id] = family_id
+
+    # The platform validates a unit/family pairing against the search index, which lags
+    # behind setup. Creating a parameter group before the pairing is indexed is rejected.
+    for unit in seeded_units:
+        poll_until(
+            lambda unit=unit: _get_indexed_unit_families(client, unit),
+            predicate=lambda hits, unit=unit: families[unit.id] in hits,
+            timeout=180.0,
+            interval=3.0,
+        )
+    return families
+
+
+@pytest.fixture(scope="session")
+def static_length_units(client: Albert) -> dict[str, UnitV4]:
+    units = client.units_v4.search(
+        text="m",
+        origin=[UnitV4Origin.ALBERT_MANAGED],
+        family_name=["Length"],
+        max_items=100,
     )
+    return {unit.symbol: unit for unit in units if unit.symbol in {"m", "mm"}}
 
 
 @pytest.fixture(scope="session")
@@ -611,23 +691,28 @@ def seeded_data_templates(
     static_user: User,
     seeded_data_columns: list[DataColumn],
     seeded_units: list[Unit],
+    seeded_unit_families: dict[str, str],
     seeded_tags: list[Tag],
     seeded_parameters: list[Parameter],
     static_custom_fields: list[CustomField],
     static_lists: list[ListItem],
 ) -> Iterator[list[DataTemplate]]:
+    seeds = generate_data_template_seeds(
+        user=static_user,
+        seed_prefix=seed_prefix,
+        seeded_data_columns=seeded_data_columns,
+        seeded_units=seeded_units,
+        seeded_tags=seeded_tags,
+        seeded_parameters=seeded_parameters,
+        static_custom_fields=static_custom_fields,
+        static_lists=static_lists,
+    )
+    for template in seeds:
+        _link_unit_families(template.data_column_values or [], seeded_unit_families)
+        _link_unit_families(template.parameter_values or [], seeded_unit_families)
     seeded = _pmap(
         lambda data_template: client.data_templates.create(data_template=data_template),
-        generate_data_template_seeds(
-            user=static_user,
-            seed_prefix=seed_prefix,
-            seeded_data_columns=seeded_data_columns,
-            seeded_units=seeded_units,
-            seeded_tags=seeded_tags,
-            seeded_parameters=seeded_parameters,
-            static_custom_fields=static_custom_fields,
-            static_lists=static_lists,
-        ),
+        seeds,
     )
 
     # Avoid race condition while it populated through search DBs
@@ -724,33 +809,43 @@ def seeded_parameter_groups(
     seeded_parameters,
     seeded_tags,
     seeded_units,
+    seeded_unit_families: dict[str, str],
     static_consumeable_parameter: Parameter,
     static_custom_fields: list[CustomField],
     static_lists: list[ListItem],
 ) -> Iterator[list[ParameterGroup]]:
-    seeded = _pmap(
-        lambda parameter_group: client.parameter_groups.create(parameter_group=parameter_group),
-        generate_parameter_group_seeds(
-            seed_prefix=seed_prefix,
-            seeded_parameters=seeded_parameters,
-            seeded_tags=seeded_tags,
-            seeded_units=seeded_units,
-            static_consumeable_parameter=static_consumeable_parameter,
-            static_custom_fields=static_custom_fields,
-            static_lists=static_lists,
-        ),
+    seeds = generate_parameter_group_seeds(
+        seed_prefix=seed_prefix,
+        seeded_parameters=seeded_parameters,
+        seeded_tags=seeded_tags,
+        seeded_units=seeded_units,
+        static_consumeable_parameter=static_consumeable_parameter,
+        static_custom_fields=static_custom_fields,
+        static_lists=static_lists,
     )
+    for group in seeds:
+        _link_unit_families(group.parameters or [], seeded_unit_families)
+    created: list[ParameterGroup] = []
 
-    # Avoid race condition while it populates through DBs
-    time.sleep(1.5)
+    def _create(parameter_group: ParameterGroup) -> ParameterGroup:
+        group = client.parameter_groups.create(parameter_group=parameter_group)
+        created.append(group)
+        return group
 
-    yield seeded
+    try:
+        seeded = _pmap(_create, seeds)
 
-    _delete_all(
-        lambda parameter_group: client.parameter_groups.delete(id=parameter_group.id),
-        seeded,
-        NotFoundError,
-    )
+        # Avoid race condition while it populates through DBs
+        time.sleep(1.5)
+
+        yield seeded
+    finally:
+        # Also covers a partial failure, so created groups do not block parameter deletion.
+        _delete_all(
+            lambda parameter_group: client.parameter_groups.delete(id=parameter_group.id),
+            created,
+            NotFoundError,
+        )
 
 
 # PUT on lots is currently bugged. Teams discussion ongoing
@@ -920,9 +1015,10 @@ def _create_entity_type(client: Albert, entity_type: EntityType) -> EntityType:
     for prefix in candidates:
         entity_type.prefix = prefix
         # Concurrent xdist workers create entity types referencing the same shared
-        # custom fields, and the service rejects colliding creates, mislabeling the
-        # conflict as "customCategory already exist". The create is atomic, so
-        # nothing is written on a conflict and a backoff retry is safe.
+        # custom fields. The service may reject colliding creates as
+        # "customCategory already exist" (400) or as a transaction conflict (500).
+        # The create is atomic, so nothing is written on a conflict and a backoff
+        # retry is safe.
         for attempt in range(4):
             try:
                 return client.entity_types.create(entity_type=entity_type)
@@ -936,6 +1032,10 @@ def _create_entity_type(client: Albert, entity_type: EntityType) -> EntityType:
                     raise
                 last_error = err
                 break
+            except InternalServerError as err:
+                if "TransactionConflict" not in str(err) or attempt == 3:
+                    raise
+                time.sleep(2**attempt + random.random())
     if last_error is not None:
         raise last_error
     raise ValueError(f"No prefix candidates for category {entity_type.category}")

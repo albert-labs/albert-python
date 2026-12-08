@@ -2,6 +2,7 @@ import contextvars
 import json
 from collections.abc import Mapping
 from enum import Enum
+from typing import IO
 from urllib.parse import quote, urlencode, urljoin
 
 import requests
@@ -11,6 +12,8 @@ from urllib3.util.retry import Retry
 import albert
 from albert.core.auth.credentials import AlbertClientCredentials
 from albert.core.auth.sso import AlbertSSOClient
+from albert.core.logging import logger
+from albert.core.proxy import ProxyResolver, resolve_proxies
 from albert.exceptions import handle_http_errors
 
 DEFAULT_TIMEOUT = (10, 300)
@@ -60,7 +63,8 @@ class AlbertSession(requests.Session):
         A static JWT token for authentication. Ignored if `auth_manager` is provided.
     auth_manager : AlbertClientCredentials | AlbertSSOClient, optional
         An authentication manager used to dynamically fetch and refresh tokens.
-        If provided, it overrides `token`.
+        If provided, it overrides `token`. Supplying either proxy option replaces
+        the manager's proxy configuration; omitting both preserves it.
     retries : int, optional
         The number of automatic retries on failed or throttled calls (default is 3).
         Throttled calls are retried for every method; transient server errors are
@@ -80,6 +84,18 @@ class AlbertSession(requests.Session):
         rather than being sent alongside it. ``Authorization`` is set per
         request from the session's own credentials and cannot be overridden
         here.
+    proxies : Mapping[str, str], optional
+        Static proxy URLs keyed by scheme, for example
+        ``{"https": "http://proxy.company.com:8080"}``. Applied to every call
+        made through this session, including file uploads. When
+        `proxy_resolver` is set, the resolver's per-call decision takes
+        precedence.
+    proxy_resolver : ProxyResolver, optional
+        A callable that decides, for each call, which proxy to use. Called
+        with the full destination URL and returns the proxy URL for that
+        call, or ``None`` for a direct connection that bypasses proxies
+        inherited from the environment and any static `proxies`. Applied to
+        every call made through this session, including file uploads.
     """
 
     def __init__(
@@ -91,10 +107,20 @@ class AlbertSession(requests.Session):
         retries: int | None = None,
         timeout: float | tuple[float, float] | None = DEFAULT_TIMEOUT,
         headers: Mapping[str, str] | None = None,
+        proxies: Mapping[str, str] | None = None,
+        proxy_resolver: ProxyResolver | None = None,
     ):
         super().__init__()
         self.base_url = base_url
         self._timeout = timeout
+        if proxies:
+            self.proxies.update(proxies)
+        self._proxy_resolver = proxy_resolver
+        if proxies and proxy_resolver is not None:
+            logger.warning(
+                "Both `proxies` and `proxy_resolver` were provided. The resolver decides "
+                "the proxy for each call, so the static proxies are ignored."
+            )
         self.headers.update(
             {
                 "Content-Type": "application/json",
@@ -107,6 +133,10 @@ class AlbertSession(requests.Session):
 
         if token is None and auth_manager is None:
             raise ValueError("Either `token` or `auth_manager` must be specified.")
+
+        if auth_manager is not None and (proxies is not None or proxy_resolver is not None):
+            auth_manager.proxies = dict(proxies) if proxies is not None else None
+            auth_manager.proxy_resolver = proxy_resolver
 
         self._auth_manager = auth_manager
         self._provided_token = token
@@ -149,6 +179,8 @@ class AlbertSession(requests.Session):
         if params:
             qs = urlencode(params, doseq=True, quote_via=quote)
             full_url = f"{full_url}?{qs}"
+        if self._proxy_resolver is not None:
+            kwargs["proxies"] = resolve_proxies(self._proxy_resolver, full_url)
 
         marker = _retry_safe_request.set(retry_safe)
         try:
@@ -158,6 +190,83 @@ class AlbertSession(requests.Session):
                 return response
         finally:
             _retry_safe_request.reset(marker)
+
+    def upload_to_signed_url(self, *, url: str, data: IO | bytes, content_type: str) -> None:
+        """Upload file contents to a pre-signed storage URL.
+
+        The URL is self-authenticating, so no Albert credentials are sent with
+        the upload. The session's retry, timeout, and proxy configuration
+        applies, and an error is raised if the storage service rejects the
+        upload.
+
+        Parameters
+        ----------
+        url : str
+            The pre-signed upload URL.
+        data : IO | bytes
+            The file contents, as an open binary file-like object or raw bytes.
+        content_type : str
+            The MIME type of the file (e.g. ``"text/csv"``).
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        AlbertHTTPError
+            If the storage service rejects the upload.
+        requests.ConnectionError
+            If the upload cannot be delivered after the configured retries. The
+            message omits the signed URL's query.
+        """
+        proxies = None
+        if self._proxy_resolver is not None:
+            proxies = resolve_proxies(self._proxy_resolver, url)
+        try:
+            with handle_http_errors():
+                response = super().request(
+                    "PUT",
+                    url,
+                    data=data,
+                    headers={"Content-Type": content_type, "Authorization": None},
+                    timeout=self._timeout,
+                    proxies=proxies,
+                )
+                if response.status_code >= 400:
+                    # A signed URL carries temporary access material in its query, and the
+                    # body may be the uploaded file; keep both out of errors and logs.
+                    response.url = response.url.partition("?")[0]
+                    response.request.url = response.request.url.partition("?")[0]
+                    response.request.body = None
+                response.raise_for_status()
+        except requests.ConnectionError:
+            raise requests.ConnectionError(
+                f"Connection failed for {url.partition('?')[0]}"
+            ) from None
+
+    def download_from_signed_url(
+        self, *, url: str, timeout: float | tuple[float, float] | None
+    ) -> requests.Response:
+        """Download a file from a pre-signed storage URL without Albert credentials.
+
+        Parameters
+        ----------
+        url : str
+            The pre-signed download URL.
+        timeout : float | tuple[float, float] | None
+            Timeout in seconds for the download. Accepts a single float or a
+            ``(connect, read)`` tuple. Pass ``None`` for no timeout.
+
+        Returns
+        -------
+        requests.Response
+            The storage result, including the downloaded content.
+        """
+        proxies = dict(self.proxies) or None
+        if self._proxy_resolver is not None:
+            proxies = resolve_proxies(self._proxy_resolver, url)
+        return requests.get(url, timeout=timeout, proxies=proxies)
 
     def _encode_query_params(self, params: dict) -> dict:
         """Encode and clean up query parameters for the request."""
