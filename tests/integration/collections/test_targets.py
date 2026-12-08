@@ -1,10 +1,13 @@
+from contextlib import suppress
+
 import pytest
 
 from albert.client import Albert
 from albert.core.shared.enums import Status
 from albert.exceptions import NotFoundError
 from albert.resources.data_templates import DataTemplate
-from albert.resources.parameters import Parameter
+from albert.resources.parameter_groups import ParameterCategory
+from albert.resources.parameters import Parameter, SpecialParameterType
 from albert.resources.targets import (
     ComparisonOperator,
     Criterion,
@@ -143,3 +146,42 @@ def test_target_create_with_between_parameter_filter(
 
     # cleanup
     client.targets.delete(id=created.id)
+
+
+def test_target_create_with_special_type_parameter(
+    client: Albert,
+    seed_prefix: str,
+    seeded_data_templates: list[DataTemplate],
+    static_consumeable_parameter: Parameter,
+):
+    """Test that creating a target with a special_type parameter saves that parameter (AI-3305)."""
+    number_template = next(
+        x for x in seeded_data_templates if x.name == f"{seed_prefix} - Number Validation Template"
+    )
+    created = client.targets.create(
+        target=Target(
+            name=f"{seed_prefix} - Test Target With Special Type",
+            data_template_id=number_template.id,
+            data_column_id=number_template.data_column_values[0].data_column_id,
+            type=TargetType.PERFORMANCE,
+            target_value=Criterion(operator=ComparisonOperator.LTE, value=100),
+            is_required=False,
+            parameters=[
+                TargetParameter(
+                    id=static_consumeable_parameter.id,
+                    category=ParameterCategory.SPECIAL,
+                    special_type=SpecialParameterType.CONSUMABLES,
+                    sequence="ROW1",
+                )
+            ],
+        )
+    )
+    try:
+        fetched = client.targets.get_by_id(id=created.id)
+
+        assert [(p.id, p.category, p.sequence) for p in fetched.parameters] == [
+            (static_consumeable_parameter.id, ParameterCategory.SPECIAL, "ROW1")
+        ]
+    finally:
+        with suppress(NotFoundError):
+            client.targets.delete(id=created.id)

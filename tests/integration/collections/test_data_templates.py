@@ -24,10 +24,11 @@ from albert.resources.parameter_groups import (
     DataType,
     EnumValidationValue,
     Operator,
+    ParameterCategory,
     ParameterValue,
     ValueValidation,
 )
-from albert.resources.parameters import Parameter
+from albert.resources.parameters import Parameter, SpecialParameterType
 from albert.resources.tags import Tag
 from albert.resources.units import Unit
 from albert.resources.units_v4 import UnitV4, UnitV4Origin
@@ -1255,3 +1256,32 @@ def test_get_curve_example_round_trip(client: Albert, seed_prefix: str):
             # fixed.
             with suppress(NotFoundError, InternalServerError):
                 client.data_columns.delete(id=dc_id)
+
+
+def test_add_parameters_with_special_type_saves_special_parameter(
+    client: Albert, seed_prefix: str, static_consumeable_parameter: Parameter
+):
+    """Test that adding a special_type parameter to a data template saves it (AI-3305)."""
+    dt = client.data_templates.create(
+        data_template=DataTemplate(name=f"{seed_prefix} - Special Type DT {uuid4().hex[:8]}")
+    )
+    try:
+        client.data_templates.add_parameters(
+            data_template_id=dt.id,
+            parameters=[
+                ParameterValue(
+                    parameter=static_consumeable_parameter,
+                    category=ParameterCategory.SPECIAL,
+                    special_type=SpecialParameterType.CONSUMABLES,
+                    short_name="Substrate",
+                )
+            ],
+        )
+
+        fetched = client.data_templates.get_by_id(id=dt.id)
+        assert [(p.id, p.category, p.short_name) for p in fetched.parameter_values] == [
+            (static_consumeable_parameter.id, ParameterCategory.SPECIAL, "Substrate")
+        ]
+    finally:
+        with suppress(NotFoundError):
+            client.data_templates.delete(id=dt.id)

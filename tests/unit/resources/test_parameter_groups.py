@@ -133,38 +133,22 @@ def test_parameter_value_accepts_date_validation_operators(datatype, operator, v
     assert dumped == rule
 
 
-# Properties of `Parameter` in api-parametergroup `rest/parametergroup.yaml`, which sets
-# `additionalProperties: false`. Any other key is a 400 (AI-3305).
-PARAMETER_GROUP_API_PARAMETER_KEYS = {
-    "id",
-    "name",
-    "originalName",
-    "category",
-    "categoryName",
-    "shortName",
-    "originalShortName",
-    "required",
-    "value",
-    "validation",
-    "Unit",
-    "UnitFamily",
-    "sequence",
-    "Added",
-}
-
-
 def test_parameter_value_special_type_parses_but_is_not_serialized():
-    """Test that special_type is read from a payload but never sent (AI-3305)."""
+    """Test that special_type is read from a payload but excluded when saving (AI-3305)."""
     value = ParameterValue.model_validate(
         {"id": "PRM4", "category": "Special", "specialType": "Consumables"}
     )
 
     assert value.special_type == "Consumables"
-    assert "specialType" not in value.model_dump(by_alias=True, exclude_none=True)
+    assert value.model_dump(by_alias=True, exclude_none=True, mode="json") == {
+        "id": "PRM4",
+        "category": "Special",
+        "validation": [],
+    }
 
 
-def test_parameter_group_with_special_type_dumps_api_valid_parameters():
-    """Test that a group with a special_type parameter dumps only keys the API accepts."""
+def test_parameter_group_with_special_type_dumps_without_it():
+    """Test that a group with a special_type parameter dumps the parameter without it."""
     group = ParameterGroup(
         name="Coating",
         type="batch",
@@ -180,11 +164,17 @@ def test_parameter_group_with_special_type_dumps_api_valid_parameters():
 
     dumped = group.model_dump(by_alias=True, exclude_none=True, mode="json")
 
-    for parameter in dumped["Parameters"]:
-        assert set(parameter) <= PARAMETER_GROUP_API_PARAMETER_KEYS
+    assert dumped["Parameters"] == [
+        {
+            "id": "PRM4",
+            "category": "Special",
+            "shortName": "Substrate Consumable",
+            "validation": [],
+        }
+    ]
 
 
 def test_parameter_value_special_type_not_in_json_schema():
-    """Test that specialType is hidden from the JSON schema the agent tools are built from."""
+    """Test that specialType is hidden from the model schema."""
     assert "specialType" not in ParameterValue.model_json_schema(by_alias=True)["properties"]
     assert "specialType" not in str(ParameterGroup.model_json_schema(by_alias=True))
