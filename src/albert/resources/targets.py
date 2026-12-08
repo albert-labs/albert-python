@@ -101,7 +101,7 @@ class TargetParameter(BaseAlbertModel):
     special_type: SkipJsonSchema[SpecialParameterType | None] = Field(
         alias="specialType", default=None, exclude=True
     )
-    """The specific entity type for a ``Special`` parameter. ``None`` for ``Normal`` parameters. Parsed on read but never sent, because the targets API rejects ``specialType`` with a 400."""
+    """The specific entity type for a ``Special`` parameter. ``None`` for ``Normal`` parameters. Parsed on read and excluded when saving."""
 
     unit_id: UnitId | None = Field(default=None, alias="unitId")
     """The unit ID (format ``UNI...``) for this parameter's value."""

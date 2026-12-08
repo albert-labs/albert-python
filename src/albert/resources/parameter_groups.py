@@ -233,7 +233,7 @@ class ParameterValue(BaseAlbertModel):
     special_type: SkipJsonSchema[SpecialParameterType | None] = Field(
         alias="specialType", default=None, exclude=True
     )
-    """The specific entity type for a ``Special`` parameter. ``None`` for ``Normal`` parameters. Parsed on read but never sent, because the parameter-group API rejects ``specialType`` with a 400. No platform API returns it either, so it is ``None`` unless set locally."""
+    """The specific entity type for a ``Special`` parameter. ``None`` for ``Normal`` parameters. Parsed on read and excluded when saving. The platform does not return it, so it is ``None`` unless set locally."""
 
     short_name: str | None = Field(alias="shortName", default=None)
     """A short name for the parameter value. Serialized as ``shortName``."""

@@ -18,9 +18,8 @@ class SpecialParameterType(str, Enum):
     The platform returns the kind on parameter-group reads as ``categoryName``,
     which the SDK does not map yet; Zeus reports RET48/RET52 also carry it.
     [`ParameterValue`][albert.resources.parameter_groups.ParameterValue] and
-    [`TargetParameter`][albert.resources.targets.TargetParameter] accept
-    ``special_type`` on read but never send it: the parameter-group and targets
-    APIs reject ``specialType`` with a 400.
+    [`TargetParameter`][albert.resources.targets.TargetParameter] parse
+    ``special_type`` on read and exclude it when saving.
 
     Each member implies an id-namespace for the value column in experiment reports
     (RET48/RET52): ``RAW_MATERIALS`` values carry ``INVA...`` ids, ``CONSUMABLES``
