@@ -24,7 +24,7 @@ from albert.core.shared.identifiers import (
     UserId,
 )
 from albert.core.shared.models.patch import PatchOperation
-from albert.core.utils import ensure_list, find_stack_level
+from albert.core.utils import ensure_list, find_stack_level, with_required_fields
 from albert.exceptions import AlbertException, AlbertHTTPError, NotFoundError
 from albert.resources.property_data import (
     BulkPropertyData,
@@ -1918,7 +1918,8 @@ class PropertyDataCollection(BaseCollection):
         search_field : list[str], optional
             Restrict which fields the text query searches.
         source_field : list[str], optional
-            Restrict which fields are returned in the response.
+            Limit the fields filled in on each result. The fields every result needs
+            (such as its ID, category and result) are always included.
         facet_list : list[str], optional
             Fields to include in search facets.
         return_fields : str or list[str], optional
@@ -1983,7 +1984,7 @@ class PropertyDataCollection(BaseCollection):
             # void-status search.
             "void": void,
             "searchField": search_field,
-            "sourceField": source_field,
+            "sourceField": with_required_fields(source_field, model=PropertyDataSearchItem),
             "facetList": facet_list,
         }
 
