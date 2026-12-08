@@ -73,6 +73,7 @@ from albert.collections.worksheets import WorksheetCollection
 from albert.core.async_session import AsyncAlbertSession
 from albert.core.auth.credentials import AlbertClientCredentials
 from albert.core.auth.sso import DEFAULT_LOGIN_TIMEOUT, AlbertSSOClient
+from albert.core.proxy import ProxyResolver
 from albert.core.session import DEFAULT_TIMEOUT, AlbertSession
 from albert.utils._auth import default_albert_base_url
 
@@ -95,7 +96,8 @@ class Albert:
         Defaults to the "ALBERT_TOKEN" environment variable.
     auth_manager : AlbertClientCredentials | AlbertSSOClient, optional
         An authentication manager for OAuth2-based authentication flows.
-        Ignored if `token` is provided.
+        Ignored if `token` is provided. Supplying either proxy option replaces
+        the manager's proxy configuration; omitting both preserves it.
     retries : int, optional
         Maximum number of retries for failed HTTP requests.
     timeout : float | tuple[float, float], optional
@@ -103,6 +105,17 @@ class Albert:
         float (applied to both connect and read) or a ``(connect, read)`` tuple.
         Defaults to ``DEFAULT_TIMEOUT`` (10 s connect, 300 s read). Pass ``None``
         for no timeout. Ignored if `session` is provided.
+    headers : Mapping[str, str], optional
+        Extra headers applied to every call. Ignored if `session` is provided.
+    proxies : Mapping[str, str], optional
+        Static proxy URLs keyed by scheme, for example
+        ``{"https": "http://proxy.company.com:8080"}``. Applied to every call,
+        including file uploads. Ignored if `session` is provided.
+    proxy_resolver : ProxyResolver, optional
+        A callable that decides, for each call, which proxy to use. Called
+        with the full destination URL and returns the proxy URL for that
+        call, or ``None`` for a direct connection. Applied to every call,
+        including file uploads. Ignored if `session` is provided.
     session : AlbertSession, optional
         A fully configured session instance. If provided, `base_url`, `token`, and `auth_manager`
         are all ignored.
@@ -136,6 +149,8 @@ class Albert:
         retries: int | None = None,
         timeout: float | tuple[float, float] | None = DEFAULT_TIMEOUT,
         headers: Mapping[str, str] | None = None,
+        proxies: Mapping[str, str] | None = None,
+        proxy_resolver: ProxyResolver | None = None,
         session: AlbertSession | None = None,
     ):
         if auth_manager and base_url and base_url != auth_manager.base_url:
@@ -154,6 +169,8 @@ class Albert:
             retries=retries,
             timeout=timeout,
             headers=headers,
+            proxies=proxies,
+            proxy_resolver=proxy_resolver,
         )
 
     @classmethod
@@ -164,9 +181,42 @@ class Albert:
         token: str,
         timeout: float | tuple[float, float] | None = DEFAULT_TIMEOUT,
         headers: Mapping[str, str] | None = None,
+        proxies: Mapping[str, str] | None = None,
+        proxy_resolver: ProxyResolver | None = None,
     ) -> Albert:
-        """Create an Albert client using a static token for authentication."""
-        return cls(base_url=base_url, token=token, timeout=timeout, headers=headers)
+        """Create an Albert client using a static token for authentication.
+
+        Parameters
+        ----------
+        base_url : str | None
+            The base URL of the Albert API. Defaults to the ``ALBERT_BASE_URL`` environment
+            variable or "https://app.albertinvent.com".
+        token : str
+            The static token used for authentication.
+        timeout : float | tuple[float, float] | None, optional
+            Default timeout in seconds applied to every call.
+        headers : Mapping[str, str] | None, optional
+            Extra headers applied to every call.
+        proxies : Mapping[str, str] | None, optional
+            Static proxy URLs keyed by scheme, applied to every call.
+        proxy_resolver : ProxyResolver | None, optional
+            A callable deciding, for each call, which proxy to use. Called with
+            the full destination URL and returns the proxy URL for that call,
+            or ``None`` for a direct connection.
+
+        Returns
+        -------
+        Albert
+            An authenticated Albert client.
+        """
+        return cls(
+            base_url=base_url,
+            token=token,
+            timeout=timeout,
+            headers=headers,
+            proxies=proxies,
+            proxy_resolver=proxy_resolver,
+        )
 
     @classmethod
     def from_sso(
@@ -179,6 +229,8 @@ class Albert:
         retries: int | None = None,
         timeout: float | tuple[float, float] | None = DEFAULT_TIMEOUT,
         headers: Mapping[str, str] | None = None,
+        proxies: Mapping[str, str] | None = None,
+        proxy_resolver: ProxyResolver | None = None,
         login_timeout: int = DEFAULT_LOGIN_TIMEOUT,
     ) -> Albert:
         """Create an Albert client using interactive OAuth2 SSO login.
@@ -201,6 +253,14 @@ class Albert:
             Does not affect the SSO login; use `login_timeout` for that.
         headers : Mapping[str, str] | None, optional
             Extra headers sent with every request.
+        proxies : Mapping[str, str] | None, optional
+            Static proxy URLs keyed by scheme, applied to every call, including
+            the SSO login and token refresh calls.
+        proxy_resolver : ProxyResolver | None, optional
+            A callable deciding, for each call, which proxy to use. Called with
+            the full destination URL and returns the proxy URL for that call,
+            or ``None`` for a direct connection. Applied to every call,
+            including the SSO login and token refresh calls.
         login_timeout : int, optional
             Seconds to wait for the user to complete the browser login (default is 120).
 
@@ -210,9 +270,18 @@ class Albert:
             An authenticated Albert client.
         """
         resolved_base_url = base_url or default_albert_base_url()
-        oauth = AlbertSSOClient(base_url=resolved_base_url, email=email)
+        oauth = AlbertSSOClient(
+            base_url=resolved_base_url, email=email, proxies=proxies, proxy_resolver=proxy_resolver
+        )
         oauth.authenticate(minimum_port=port, tenant_id=tenant_id, timeout=login_timeout)
-        return cls(auth_manager=oauth, retries=retries, timeout=timeout, headers=headers)
+        return cls(
+            auth_manager=oauth,
+            retries=retries,
+            timeout=timeout,
+            headers=headers,
+            proxies=proxies,
+            proxy_resolver=proxy_resolver,
+        )
 
     @classmethod
     def from_client_credentials(
@@ -224,15 +293,56 @@ class Albert:
         retries: int | None = None,
         timeout: float | tuple[float, float] | None = DEFAULT_TIMEOUT,
         headers: Mapping[str, str] | None = None,
+        proxies: Mapping[str, str] | None = None,
+        proxy_resolver: ProxyResolver | None = None,
     ) -> Albert:
-        """Create an Albert client using client credentials authentication."""
+        """Create an Albert client using client credentials authentication.
+
+        Parameters
+        ----------
+        base_url : str | None
+            The base URL of the Albert API. Defaults to the ``ALBERT_BASE_URL`` environment
+            variable or "https://app.albertinvent.com".
+        client_id : str
+            The client ID used for authentication.
+        client_secret : str
+            The client secret used for authentication.
+        retries : int | None, optional
+            Maximum number of retries for failed HTTP requests.
+        timeout : float | tuple[float, float] | None, optional
+            Default timeout in seconds applied to every call.
+        headers : Mapping[str, str] | None, optional
+            Extra headers applied to every call.
+        proxies : Mapping[str, str] | None, optional
+            Static proxy URLs keyed by scheme, applied to every call, including
+            token refresh calls.
+        proxy_resolver : ProxyResolver | None, optional
+            A callable deciding, for each call, which proxy to use. Called with
+            the full destination URL and returns the proxy URL for that call,
+            or ``None`` for a direct connection. Applied to every call,
+            including token refresh calls.
+
+        Returns
+        -------
+        Albert
+            An authenticated Albert client.
+        """
         resolved_base_url = base_url or default_albert_base_url()
         creds = AlbertClientCredentials(
             id=client_id,
             secret=SecretStr(client_secret),
             base_url=resolved_base_url,
+            proxies=proxies,
+            proxy_resolver=proxy_resolver,
         )
-        return cls(auth_manager=creds, retries=retries, timeout=timeout, headers=headers)
+        return cls(
+            auth_manager=creds,
+            retries=retries,
+            timeout=timeout,
+            headers=headers,
+            proxies=proxies,
+            proxy_resolver=proxy_resolver,
+        )
 
     @property
     def projects(self) -> ProjectCollection:
