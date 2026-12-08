@@ -427,7 +427,11 @@ def data_column_validation_patches(
     initial_data_column: DataColumnValue, updated_data_column: DataColumnValue
 ) -> DTPatchDatum | None:
     """Generate validation patches for a data column."""
-    if "validation" not in updated_data_column.model_fields_set:
+    # An unset validation list can still be appended to in place, so only skip it while empty.
+    if (
+        "validation" not in updated_data_column.model_fields_set
+        and not updated_data_column.validation
+    ):
         return None
     if initial_data_column.validation == updated_data_column.validation:
         return None
@@ -476,6 +480,8 @@ def data_column_curve_data_patches(
     initial_data_column: DataColumnValue, updated_data_column: DataColumnValue
 ) -> DTPatchDatum | None:
     """Generate curveData patches for a data column."""
+    if "curve_data" not in updated_data_column.model_fields_set:
+        return None
     initial_links = _normalize_curve_links(initial_data_column.curve_data)
     updated_links = _normalize_curve_links(updated_data_column.curve_data)
 

@@ -526,6 +526,19 @@ def test_data_column_validation_patches_unset_is_no_op():
     assert patch is None
 
 
+def test_data_column_validation_patches_in_place_append_emits_update():
+    """Test that validation appended in place on an unset list still emits a patch."""
+    validation = ValueValidation(datatype=DataType.NUMBER)
+    updated = _dc()
+    updated.validation.append(validation)
+
+    patch = data_column_validation_patches(_dc(), updated)
+
+    assert patch == DTPatchDatum(
+        operation="update", attribute="validation", oldValue=[], newValue=[validation]
+    )
+
+
 def test_data_column_validation_patches_none_to_list_emits_add():
     """Test that validation set from an explicit None emits an ADD with the full list."""
     validation = [ValueValidation(datatype=DataType.NUMBER)]
@@ -605,6 +618,13 @@ def test_data_column_curve_data_patches_reordered_only_is_no_op():
     updated = _dc(curve_data=[b, a])
 
     assert data_column_curve_data_patches(initial, updated) is None
+
+
+def test_data_column_curve_data_patches_unset_is_no_op():
+    """Test that unset curve data emits no patch."""
+    initial = _dc(curve_data=[CurveDataEntityLink(id="A", axis="X")])
+
+    assert data_column_curve_data_patches(initial, _dc()) is None
 
 
 def test_data_column_curve_data_patches_add_and_delete():
@@ -879,13 +899,14 @@ def test_generate_data_column_patches_unchanged_column_emits_nothing():
 
 
 def test_generate_data_column_patches_value_only_leaves_other_fields_untouched():
-    """Test that a value-only update leaves validation, calculation, and hidden unchanged."""
+    """Test that a value-only update leaves validation, calculation, hidden, and curve data unchanged."""
     initial = [
         _dc(
             value="10",
             validation=[ValueValidation(datatype=DataType.NUMBER)],
             calculation="A+B",
             hidden=True,
+            curve_data=[CurveDataEntityLink(id="A", axis="X")],
         )
     ]
     updated = [_dc(value="11")]
@@ -904,6 +925,30 @@ def test_generate_data_column_patches_value_only_leaves_other_fields_untouched()
                     "attribute": "value",
                     "oldValue": "10",
                     "newValue": "11",
+                }
+            ],
+        }
+    ]
+
+
+def test_generate_data_column_patches_explicit_none_validation_emits_delete():
+    """Test that a column built with validation=None removes the existing validation."""
+    initial = [_dc(validation=[ValueValidation(datatype=DataType.NUMBER)])]
+    updated = [DataColumnValue(data_column_id="DAC1", sequence="1", validation=None)]
+
+    patches, new_cols, enum_patches = generate_data_column_patches(initial, updated)
+
+    assert new_cols == []
+    assert enum_patches == {}
+    assert [p.model_dump(mode="json", by_alias=True, exclude_none=True) for p in patches] == [
+        {
+            "attribute": "datacolumn",
+            "colId": "1",
+            "actions": [
+                {
+                    "operation": "delete",
+                    "attribute": "validation",
+                    "oldValue": [{"datatype": "number"}],
                 }
             ],
         }
