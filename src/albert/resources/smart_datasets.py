@@ -450,7 +450,8 @@ class SmartDatasetTargetSummaryEntry(BaseAlbertModel):
     """The goal the target was evaluated against, or ``None`` when it has no goal."""
 
     data_type: Literal["numeric", "categorical"]
-    """``categorical`` for an ``in-set`` or text ``eq`` goal, else ``numeric``."""
+    """The experiments table variable type determines ``numeric`` versus ``categorical``.
+    An ``in-set`` or text ``eq`` goal is the fallback when variable metadata is unavailable."""
 
     num_samples: int
     """The samples with a value for this target."""
