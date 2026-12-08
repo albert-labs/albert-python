@@ -1260,6 +1260,52 @@ def test_delete_clears_design_level_grid_cache(offline_session, method, kwargs, 
 
 
 @responses.activate
+@pytest.mark.parametrize(
+    ("method", "kwargs", "expected_payload"),
+    [
+        (
+            "delete_row",
+            {"row_id": "ROW5", "design_id": "DES4"},
+            [{"rowId": "ROW5"}],
+        ),
+        (
+            "delete_rows",
+            {"row_ids": ["ROW5", "ROW6"], "design_id": "DES4"},
+            [{"rowId": "ROW5"}, {"rowId": "ROW6"}],
+        ),
+    ],
+)
+def test_delete_process_rows_use_process_design_path(
+    offline_session, method, kwargs, expected_payload
+):
+    """Test that Process Design row deletes use the Process Design path."""
+    url = f"{UNIT_BASE_URL}/api/v3/designs/DES4/rows"
+    responses.delete(url, status=204)
+    sheet = _process_sheet(offline_session)
+
+    getattr(sheet, method)(**kwargs)
+
+    assert len(responses.calls) == 1
+    assert responses.calls[0].request.url == url
+    assert json.loads(responses.calls[0].request.body) == expected_payload
+
+
+@responses.activate
+@pytest.mark.parametrize("design_id", ["DES1", "DES2"])
+def test_delete_rows_keep_worksheet_path_for_non_process_designs(offline_session, design_id):
+    """Test that Product Design and Results row deletes keep the worksheet path."""
+    url = f"{UNIT_BASE_URL}/api/v3/worksheet/design/{design_id}/rows"
+    responses.delete(url, status=204)
+    sheet = _process_sheet(offline_session)
+
+    sheet.delete_rows(row_ids=["ROW5"], design_id=design_id)
+
+    assert len(responses.calls) == 1
+    assert responses.calls[0].request.url == url
+    assert json.loads(responses.calls[0].request.body) == [{"rowId": "ROW5"}]
+
+
+@responses.activate
 def test_row_rename_allows_task_rows(offline_session):
     """Test that renaming a task row is allowed."""
     responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/design/DES2/rows", status=204)

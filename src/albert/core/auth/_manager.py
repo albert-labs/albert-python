@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pydantic import Field
 
 from albert.core.base import BaseAlbertModel
+from albert.core.proxy import resolve_proxies
 
 
 class OAuthTokenInfo(BaseAlbertModel):
@@ -26,6 +27,18 @@ class AuthManager(ABC):
     _refresh_time: datetime | None = None
     # Class-level lock: serializes token refresh across threads sharing a manager
     _refresh_lock: threading.Lock = threading.Lock()
+
+    def _proxies_for(self, url: str) -> dict[str, str | None] | None:
+        """Return the proxy configuration for a call to the given URL.
+
+        A configured proxy resolver decides per call; otherwise the manager's
+        static proxies apply.
+        """
+        resolver = getattr(self, "proxy_resolver", None)
+        if resolver is not None:
+            return resolve_proxies(resolver, url)
+        proxies = getattr(self, "proxies", None)
+        return dict(proxies) if proxies else None
 
     def _requires_refresh(self) -> bool:
         return (

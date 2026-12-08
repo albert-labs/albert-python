@@ -4819,6 +4819,11 @@ class Sheet(BaseSessionResource):  # noqa:F811
 
         self.grid = None
 
+    def _delete_rows_path(self, *, design_id: str) -> str:
+        if self.process_design is not None and design_id == self.process_design.id:
+            return f"/api/v3/designs/{design_id}/rows"
+        return f"/api/v3/worksheet/design/{design_id}/rows"
+
     def delete_row(self, *, row_id: str, design_id: str) -> None:
         """Delete a row from a Design section of this sheet.
 
@@ -4838,7 +4843,7 @@ class Sheet(BaseSessionResource):  # noqa:F811
         -------
         None
         """
-        endpoint = f"/api/v3/worksheet/design/{design_id}/rows"
+        endpoint = self._delete_rows_path(design_id=design_id)
         payload = [{"rowId": row_id}]
         self.session.delete(endpoint, json=payload)
 
@@ -4864,7 +4869,7 @@ class Sheet(BaseSessionResource):  # noqa:F811
         -------
         None
         """
-        endpoint = f"/api/v3/worksheet/design/{design_id}/rows"
+        endpoint = self._delete_rows_path(design_id=design_id)
         payload = [{"rowId": row_id} for row_id in row_ids]
         self.session.delete(endpoint, json=payload)
 

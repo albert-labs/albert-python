@@ -1123,7 +1123,22 @@ def create_data_columns_with_enums(
     for col in data_columns:
         ensure_new_row_unit_pair(col)
         ensure_data_column_validation(col)
-        d = col.model_dump(mode="json", by_alias=True, exclude_none=True)
+        d = col.model_dump(
+            mode="json",
+            by_alias=True,
+            exclude_none=True,
+            exclude={
+                "created",
+                "csv_mapping",
+                "curve_data",
+                "job",
+                "name",
+                "script",
+                "sequence",
+                "status",
+                "updated",
+            },
+        )
         if (
             col.data_column_id is not None
             and col.validation

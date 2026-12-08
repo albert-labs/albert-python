@@ -57,12 +57,8 @@ def test_apply_adds_a_label_and_a_label_constraint(
         assert stored.constraints[constraint_key].max_fraction == 0.3
         assert "labels/local:sdkTest" in stored.component_index[member]
 
-        by_ingredient = client.design_spaces.get_references(
-            id=space.id, component=f"ingredients/{member}"
-        )
-        by_label = client.design_spaces.get_references(
-            id=space.id, component="labels/local:sdkTest"
-        )
+        by_ingredient = client.design_spaces.get_references(id=space.id, key=member)
+        by_label = client.design_spaces.get_references(id=space.id, key="local:sdkTest")
         assert by_ingredient.references == ["labels/local:sdkTest"]
         assert by_label.references == [f"constraints/{constraint_key}"]
     finally:
