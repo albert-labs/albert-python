@@ -210,6 +210,9 @@ class SmartDatasetRecordIdentifier(BaseAlbertModel):
     property_data_id: str | None = Field(default=None)
     """The property data ID, if applicable."""
 
+    project_id: ProjectId | None = Field(default=None)
+    """The ID of the project the record belongs to, if applicable."""
+
 
 class _BaseVariable(BaseAlbertModel):
     key: str

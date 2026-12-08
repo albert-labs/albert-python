@@ -176,6 +176,17 @@ def test_target_summary_parses_sample_values_by_kind():
     }
 
 
+def test_target_summary_keeps_every_identifier_field():
+    """Test that each sample's identifiers keep every platform field, project_id included."""
+    (entry,) = SmartDatasetTargetSummary.model_validate(SUMMARY).meets_all_targets
+
+    assert entry.identifiers.project_id == "PRO1"
+    assert (
+        entry.identifiers.model_dump(mode="json", exclude_none=True)
+        == SUMMARY["meets_all_targets"][0]["identifiers"]
+    )
+
+
 def test_target_summary_parses_empty_sample_lists():
     """Test that a summary with no sample meeting or missing every goal parses."""
     raw = {
