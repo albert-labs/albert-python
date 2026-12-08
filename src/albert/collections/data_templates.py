@@ -634,11 +634,13 @@ class DataTemplateCollection(BaseCollection):
 
         Notes
         -----
-        The following fields can be updated: ``name``, ``description``,
-        ``metadata``, and ``tags`` on the template itself, and per-parameter ``value``, ``unit``,
-        ``unit_family``, ``required``, and ``validation``. Data column ``unit_family`` can also
-        be updated. Data columns and parameters are removed by leaving them out of the list,
-        unless ``remove_omitted_rows=False``.
+        The following fields can be updated: ``name``, ``description``, ``metadata``, and
+        ``tags`` on the template itself; per-parameter ``value``, ``unit``, ``unit_family``,
+        ``required``, and ``validation``; and per-data-column ``value``, ``unit``,
+        ``unit_family``, ``calculation``, ``hidden``, ``validation``, and ``curve_data``. Data
+        column fields that are left unset keep their current values. Data columns and
+        parameters are removed by leaving them out of the list, unless
+        ``remove_omitted_rows=False``.
 
         Any tags that do not yet exist in Albert are created automatically.
 
