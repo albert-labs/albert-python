@@ -16,6 +16,7 @@ from albert.resources.parameter_groups import (
     PGType,
     ValueValidation,
 )
+from albert.resources.parameters import SpecialParameterType
 from albert.resources.tags import Tag
 from albert.resources.units import Unit
 from tests.utils.wait import poll_until
@@ -575,6 +576,72 @@ def test_update_keeps_repeated_parameter_rows(
 
         assert updated.name == f"{seed_prefix} - Repeated Rows PG renamed"
         assert sorted((p.sequence, p.short_name) for p in updated.parameters) == before
+    finally:
+        with suppress(NotFoundError):
+            client.parameter_groups.delete(id=pg.id)
+
+
+def test_create_with_special_type_saves_special_parameter(
+    client: Albert, seed_prefix: str, static_consumeable_parameter
+):
+    """Test that creating a group with a special_type parameter saves that parameter (AI-3305)."""
+    pg = client.parameter_groups.create(
+        parameter_group=ParameterGroup(
+            name=f"{seed_prefix} - Special Type Create PG",
+            type=PGType.GENERAL,
+            parameters=[
+                ParameterValue(
+                    parameter=static_consumeable_parameter,
+                    category=ParameterCategory.SPECIAL,
+                    special_type=SpecialParameterType.CONSUMABLES,
+                    short_name="Substrate",
+                )
+            ],
+        )
+    )
+    try:
+        fetched = client.parameter_groups.get_by_id(id=pg.id)
+
+        assert [(p.id, p.category, p.short_name) for p in fetched.parameters] == [
+            (static_consumeable_parameter.id, ParameterCategory.SPECIAL, "Substrate")
+        ]
+    finally:
+        with suppress(NotFoundError):
+            client.parameter_groups.delete(id=pg.id)
+
+
+def test_update_appends_special_parameter_with_special_type(
+    client: Albert, seed_prefix: str, static_consumeable_parameter
+):
+    """Test that appending a special_type parameter on update saves it (AI-3305)."""
+    pg = client.parameter_groups.create(
+        parameter_group=ParameterGroup(
+            name=f"{seed_prefix} - Special Type Append PG",
+            type=PGType.GENERAL,
+            parameters=[
+                ParameterValue(
+                    parameter=static_consumeable_parameter,
+                    category=ParameterCategory.SPECIAL,
+                    short_name="Mold",
+                )
+            ],
+        )
+    )
+    try:
+        fetched = client.parameter_groups.get_by_id(id=pg.id)
+        fetched.parameters.append(
+            ParameterValue(
+                id=static_consumeable_parameter.id,
+                category=ParameterCategory.SPECIAL,
+                special_type=SpecialParameterType.CONSUMABLES,
+                short_name="Substrate",
+            )
+        )
+
+        client.parameter_groups.update(parameter_group=fetched)
+
+        reread = client.parameter_groups.get_by_id(id=pg.id)
+        assert sorted(p.short_name for p in reread.parameters) == ["Mold", "Substrate"]
     finally:
         with suppress(NotFoundError):
             client.parameter_groups.delete(id=pg.id)

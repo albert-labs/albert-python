@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import BeforeValidator, ConfigDict, Field, field_validator
 
 from albert.core.base import BaseAlbertModel
 from albert.core.shared.identifiers import (
@@ -11,6 +11,8 @@ from albert.core.shared.identifiers import (
     WorksheetId,
 )
 from albert.core.shared.models.base import BaseResource
+from albert.resources.design_model_configs import ResolvedFeature
+from albert.resources.targets import ComparisonOperator, NumericRange
 from albert.utils.dataframes import OrientTightDataFrame
 
 
@@ -208,6 +210,9 @@ class SmartDatasetRecordIdentifier(BaseAlbertModel):
     property_data_id: str | None = Field(default=None)
     """The property data ID, if applicable."""
 
+    project_id: ProjectId | None = Field(default=None)
+    """The ID of the project the record belongs to, if applicable."""
+
 
 class _BaseVariable(BaseAlbertModel):
     key: str
@@ -290,3 +295,351 @@ class SmartDatasetData(BaseAlbertModel):
 
     counts: OrientTightDataFrame | None = Field(default=None)
     """The associated observation counts, if available."""
+
+
+def _aggregate_by_from_platform_name(value: object) -> object:
+    """Map a platform aggregation name (``workflow``) to its member; pass anything else on."""
+    if isinstance(value, str) and not isinstance(value, SmartDatasetAggregateBy):
+        try:
+            return SmartDatasetAggregateBy.from_api_value(value)
+        except KeyError:
+            return value
+    return value
+
+
+_ReportedAggregateBy = Annotated[
+    SmartDatasetAggregateBy, BeforeValidator(_aggregate_by_from_platform_name)
+]
+
+_ObjectiveValue = NumericRange | float | str | list[float | str]
+
+
+class SmartDatasetObjective(BaseAlbertModel):
+    """A goal override for one target, used in place of the target's stored goal.
+
+    ``gt`` and ``gte`` both mean "at least" the value; ``lt`` and ``lte`` both mean
+    "at most". A text ``eq`` matches like a one-value ``in-set``. Enum option IDs and
+    option text match each other.
+
+    !!! example
+        ```python
+        from albert.resources.smart_datasets import SmartDatasetObjective
+        from albert.resources.targets import ComparisonOperator, NumericRange
+
+        at_least = SmartDatasetObjective(
+            target_id="TAR123", operator=ComparisonOperator.GTE, value=85
+        )
+        in_range = SmartDatasetObjective(
+            target_id="TAR456",
+            operator=ComparisonOperator.BETWEEN,
+            value=NumericRange(min=1, max=4),
+        )
+        ```
+    """
+
+    target_id: TargetId
+    """The target the goal applies to (format ``TAR...``). It must be in the dataset's scope."""
+
+    operator: ComparisonOperator
+    """How a sample's value is compared against ``value``."""
+
+    value: _ObjectiveValue
+    """The goal value: a ``NumericRange`` for ``between``, a non-empty list of numbers or text
+    for ``in-set``, and a single number (or text for ``eq``) for the other operators."""
+
+
+class SmartDatasetObjectiveSource(str, Enum):
+    """Where the goal a target was evaluated against comes from.
+
+    Attributes
+    ----------
+    TARGET : str
+        The target's stored goal.
+    OVERRIDE : str
+        A goal override given with the query.
+    """
+
+    TARGET = "target"
+    OVERRIDE = "override"
+
+
+class SmartDatasetEvaluatedObjective(BaseAlbertModel):
+    """The goal a target was evaluated against, and where it comes from."""
+
+    operator: ComparisonOperator
+    """How a sample's value is compared against ``value``."""
+
+    value: _ObjectiveValue | None
+    """The goal value. ``None`` for a stored goal that has an operator but no value."""
+
+    source: SmartDatasetObjectiveSource | str = Field(union_mode="left_to_right")
+    """``target`` for the stored goal, ``override`` for a query override. A source this
+    version does not know yet is kept as plain text."""
+
+
+class SmartDatasetNumericValue(BaseAlbertModel):
+    """A numeric target's value for one sample: the mean of its measurements."""
+
+    type: Literal["mean"] = "mean"
+    """The value kind; always ``mean``."""
+
+    mean: float
+    """The mean of the sample's measurements."""
+
+    std: float | None = Field(default=None)
+    """The standard deviation of the measurements, if known."""
+
+    count: int
+    """The number of measurements."""
+
+
+class SmartDatasetCategoricalValue(BaseAlbertModel):
+    """A categorical target's value for one sample: its most frequent category."""
+
+    type: Literal["mode"] = "mode"
+    """The value kind; always ``mode``."""
+
+    mode: str
+    """The most frequent category, as recorded (an enum option ID or text)."""
+
+    frequency: float | None = Field(default=None)
+    """The share of measurements with that category, if known."""
+
+    count: int
+    """The number of measurements."""
+
+
+_SmartDatasetTargetValue = Annotated[
+    SmartDatasetNumericValue | SmartDatasetCategoricalValue, Field(discriminator="type")
+]
+
+
+class SmartDatasetTargetStats(BaseAlbertModel):
+    """Statistics over a numeric target's per-sample means."""
+
+    min: float
+    """The smallest sample mean."""
+
+    max: float
+    """The largest sample mean."""
+
+    mean: float
+    """The mean of the sample means."""
+
+    std: float
+    """The population standard deviation of the sample means."""
+
+    range: float
+    """``max - min``."""
+
+
+class SmartDatasetTargetBest(BaseAlbertModel):
+    """The sample closest to (or furthest past) a numeric goal."""
+
+    identifier: str
+    """The sample's record identifier key."""
+
+    value: float
+    """The sample's mean value."""
+
+
+class SmartDatasetTargetSummaryEntry(BaseAlbertModel):
+    """How one target's samples compare to its goal."""
+
+    objective: SmartDatasetEvaluatedObjective | None = Field(default=None)
+    """The goal the target was evaluated against, or ``None`` when it has no goal."""
+
+    data_type: Literal["numeric", "categorical"]
+    """The experiments table variable type determines ``numeric`` versus ``categorical``.
+    An ``in-set`` or text ``eq`` goal is the fallback when variable metadata is unavailable."""
+
+    num_samples: int
+    """The samples with a value for this target."""
+
+    num_meets_target: int
+    """The samples that meet the goal."""
+
+    stats: SmartDatasetTargetStats | None = Field(default=None)
+    """Statistics over the sample means. ``None`` for a categorical target or when no
+    sample has a finite mean."""
+
+    value_counts: dict[str, int] | None = Field(default=None)
+    """The number of samples per category, as recorded (enum option IDs or text).
+    Categorical targets only; ``None`` otherwise."""
+
+    best: SmartDatasetTargetBest | None = Field(default=None)
+    """The sample with the smallest signed gap to the goal (ties go to the smaller key).
+    ``None`` for a categorical target, a target without a goal, a goal value that is not a
+    number, or when no sample has a finite mean."""
+
+    gap: float | None = Field(default=None)
+    """The best sample's signed gap to the goal; negative when the value beats the goal.
+    ``None`` when ``best`` is ``None``."""
+
+    relative_gap: float | None = Field(default=None)
+    """``gap`` divided by ``stats.range``. ``None`` when the range is 0 or ``gap`` is ``None``."""
+
+
+class SmartDatasetMeetsAllTargets(BaseAlbertModel):
+    """A sample that meets every requested target that has a goal."""
+
+    identifiers: SmartDatasetRecordIdentifier
+    """The sample's record identifier."""
+
+    targets: dict[str, _SmartDatasetTargetValue]
+    """Target ID to the sample's value for that target."""
+
+
+class SmartDatasetTargetSummary(BaseAlbertModel):
+    """How a smart dataset's samples compare to each target's goal (🧪 Beta).
+
+    Categorical values (``value_counts``, ``mode``, ``in-set`` goal values) are kept as
+    recorded: enum option IDs or text."""
+
+    schema_version: int
+    """The version of this summary's shape."""
+
+    aggregate_by: _ReportedAggregateBy
+    """The aggregation level of the samples."""
+
+    num_samples: int
+    """The distinct samples across the requested targets."""
+
+    targets: dict[str, SmartDatasetTargetSummaryEntry]
+    """Target ID to its summary."""
+
+    num_meets_all_targets: int
+    """The number of samples in ``meets_all_targets``."""
+
+    meets_all_targets: list[SmartDatasetMeetsAllTargets] = Field(default_factory=list)
+    """The samples that have a value for, and meet, every requested target with a goal,
+    sorted by key. Empty when no target has a goal."""
+
+    num_does_not_meet_all_targets: int
+    """The number of samples in ``does_not_meet_all_targets``."""
+
+    does_not_meet_all_targets: list[str] = Field(default_factory=list)
+    """Keys of the samples that have a value for every requested target with a goal but miss
+    at least one goal, sorted. A sample missing one of those targets is in neither list."""
+
+
+class SmartDatasetTargetAssociation(BaseAlbertModel):
+    """One feature's association with a target's goal."""
+
+    model_config = ConfigDict(extra="allow")
+
+    feature: ResolvedFeature
+    """The feature."""
+
+    association: float
+    """From -1 to 1; positive values move the target toward its goal."""
+
+    q_value: float
+    """The adjusted p-value (Benjamini-Hochberg), from 0 to 1."""
+
+    correlated_with: list[str] = Field(default_factory=list)
+    """Keys of the features folded into this one because they correlate with it."""
+
+    conflicts_with: list[str] = Field(default_factory=list)
+    """Other target IDs this feature significantly moves away from their goal."""
+
+
+class SmartDatasetTargetRanking(BaseAlbertModel):
+    """The features ranked for one target, strongest first."""
+
+    num_samples: int | None = Field(default=None)
+    """The samples with a value for the target. ``None`` for a target without a goal."""
+
+    low_confidence: bool
+    """Whether fewer than 10 samples back the ranking."""
+
+    skipped_reason: str | None = Field(default=None)
+    """Why the target has no ranking; ``None`` when it has one."""
+
+    dimensions: list[SmartDatasetTargetAssociation] = Field(default_factory=list)
+    """The ranked features, strongest first. Empty when the target was skipped."""
+
+    objective: SmartDatasetEvaluatedObjective | None = Field(default=None)
+    """The goal the target was ranked against, or ``None`` when it has no goal."""
+
+
+class SmartDatasetTargetAssociations(BaseAlbertModel):
+    """The features that move each target toward its goal (🧪 Beta)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    schema_version: int
+    """The version of this ranking's shape."""
+
+    aggregate_by: _ReportedAggregateBy
+    """The aggregation level of the samples."""
+
+    targets: dict[str, SmartDatasetTargetRanking]
+    """Target ID to its ranking."""
+
+
+class SmartDatasetGroupStatistics(BaseAlbertModel):
+    """A feature's values in one sample group."""
+
+    mean: float | None = Field(default=None)
+    """The mean value in the group, if any."""
+
+    min: float | None = Field(default=None)
+    """The smallest value in the group, if any."""
+
+    max: float | None = Field(default=None)
+    """The largest value in the group, if any."""
+
+    num_present: int
+    """The samples in the group where the feature is not zero."""
+
+
+class SmartDatasetContrastDimension(BaseAlbertModel):
+    """How well one feature tells the primary group from the reference group."""
+
+    model_config = ConfigDict(extra="allow")
+
+    feature: ResolvedFeature
+    """The feature."""
+
+    separation: float
+    """From -1 to 1; positive values are higher in the primary group."""
+
+    effect_size: float | None = Field(default=None)
+    """Hedges' g, primary minus reference. ``None`` when both groups are constant."""
+
+    q_value: float
+    """The adjusted p-value (Benjamini-Hochberg), from 0 to 1."""
+
+    primary: SmartDatasetGroupStatistics
+    """The feature's values in the primary group."""
+
+    reference: SmartDatasetGroupStatistics
+    """The feature's values in the reference group."""
+
+    correlated_with: list[str] = Field(default_factory=list)
+    """Keys of the features folded into this one because they correlate with it."""
+
+
+class SmartDatasetContrast(BaseAlbertModel):
+    """The features that tell one group of samples from another, strongest first (🧪 Beta)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    schema_version: int
+    """The version of this contrast's shape."""
+
+    aggregate_by: _ReportedAggregateBy
+    """The aggregation level of the samples."""
+
+    num_primary_samples: int
+    """The samples in the primary group."""
+
+    num_reference_samples: int
+    """The samples in the reference group."""
+
+    low_confidence: bool
+    """Whether the smaller group has fewer than 3 samples."""
+
+    dimensions: list[SmartDatasetContrastDimension] = Field(default_factory=list)
+    """The ranked features, strongest first."""

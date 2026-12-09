@@ -131,3 +131,50 @@ def test_parameter_value_accepts_date_validation_operators(datatype, operator, v
     assert parsed.validation[0].operator == Operator(operator)
     dumped = parsed.validation[0].model_dump(by_alias=True, mode="json", exclude_none=True)
     assert dumped == rule
+
+
+def test_parameter_value_special_type_parses_but_is_not_serialized():
+    """Test that special_type is read from a payload but excluded when saving (AI-3305)."""
+    value = ParameterValue.model_validate(
+        {"id": "PRM4", "category": "Special", "specialType": "Consumables"}
+    )
+
+    assert value.special_type == "Consumables"
+    assert value.model_dump(by_alias=True, exclude_none=True, mode="json") == {
+        "id": "PRM4",
+        "category": "Special",
+        "validation": [],
+    }
+
+
+def test_parameter_group_with_special_type_dumps_without_it():
+    """Test that a group with a special_type parameter dumps the parameter without it."""
+    group = ParameterGroup(
+        name="Coating",
+        type="batch",
+        Parameters=[
+            ParameterValue(
+                id="PRM4",
+                category="Special",
+                special_type="Consumables",
+                short_name="Substrate Consumable",
+            )
+        ],
+    )
+
+    dumped = group.model_dump(by_alias=True, exclude_none=True, mode="json")
+
+    assert dumped["Parameters"] == [
+        {
+            "id": "PRM4",
+            "category": "Special",
+            "shortName": "Substrate Consumable",
+            "validation": [],
+        }
+    ]
+
+
+def test_parameter_value_special_type_not_in_json_schema():
+    """Test that specialType is hidden from the model schema."""
+    assert "specialType" not in ParameterValue.model_json_schema(by_alias=True)["properties"]
+    assert "specialType" not in str(ParameterGroup.model_json_schema(by_alias=True))

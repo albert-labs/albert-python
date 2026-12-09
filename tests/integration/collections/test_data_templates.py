@@ -24,10 +24,11 @@ from albert.resources.parameter_groups import (
     DataType,
     EnumValidationValue,
     Operator,
+    ParameterCategory,
     ParameterValue,
     ValueValidation,
 )
-from albert.resources.parameters import Parameter
+from albert.resources.parameters import Parameter, SpecialParameterType
 from albert.resources.tags import Tag
 from albert.resources.units import Unit
 from albert.resources.units_v4 import UnitV4, UnitV4Origin
@@ -475,6 +476,42 @@ def test_update_delete_data_column(
         assert seeded_data_columns[0].id in [
             x.data_column_id for x in updated_dt.data_column_values
         ]
+    finally:
+        with suppress(NotFoundError):
+            client.data_templates.delete(id=dt.id)
+
+
+def test_update_with_existing_and_new_data_columns(
+    client: Albert, seeded_data_columns: list[DataColumn], seed_prefix: str
+):
+    """Test that an update keeps an existing column and adds a new numeric column."""
+    existing_column = seeded_data_columns[0]
+    new_column = seeded_data_columns[1]
+    dt = client.data_templates.create(
+        data_template=DataTemplate(
+            name=f"{seed_prefix} - Existing and New Column Test",
+            data_column_values=[DataColumnValue(data_column=existing_column)],
+        )
+    )
+    try:
+        assert new_column.id not in [x.data_column_id for x in dt.data_column_values]
+        dt.data_column_values.append(
+            DataColumnValue(
+                data_column_id=new_column.id,
+                name=new_column.name,
+                sequence="COL999",
+            )
+        )
+
+        updated_dt = client.data_templates.update(data_template=dt)
+
+        assert existing_column.id in [x.data_column_id for x in updated_dt.data_column_values]
+        added_column = next(
+            x for x in updated_dt.data_column_values if x.data_column_id == new_column.id
+        )
+        assert added_column.sequence is not None
+        assert added_column.sequence != "COL999"
+        assert added_column.validation == [ValueValidation(datatype=DataType.NUMBER)]
     finally:
         with suppress(NotFoundError):
             client.data_templates.delete(id=dt.id)
@@ -1255,3 +1292,32 @@ def test_get_curve_example_round_trip(client: Albert, seed_prefix: str):
             # fixed.
             with suppress(NotFoundError, InternalServerError):
                 client.data_columns.delete(id=dc_id)
+
+
+def test_add_parameters_with_special_type_saves_special_parameter(
+    client: Albert, seed_prefix: str, static_consumeable_parameter: Parameter
+):
+    """Test that adding a special_type parameter to a data template saves it (AI-3305)."""
+    dt = client.data_templates.create(
+        data_template=DataTemplate(name=f"{seed_prefix} - Special Type DT {uuid4().hex[:8]}")
+    )
+    try:
+        client.data_templates.add_parameters(
+            data_template_id=dt.id,
+            parameters=[
+                ParameterValue(
+                    parameter=static_consumeable_parameter,
+                    category=ParameterCategory.SPECIAL,
+                    special_type=SpecialParameterType.CONSUMABLES,
+                    short_name="Substrate",
+                )
+            ],
+        )
+
+        fetched = client.data_templates.get_by_id(id=dt.id)
+        assert [(p.id, p.category, p.short_name) for p in fetched.parameter_values] == [
+            (static_consumeable_parameter.id, ParameterCategory.SPECIAL, "Substrate")
+        ]
+    finally:
+        with suppress(NotFoundError):
+            client.data_templates.delete(id=dt.id)
