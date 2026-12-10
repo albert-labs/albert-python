@@ -202,7 +202,7 @@ def get_by_id(self, *, id: str) -> Cas:
 **Do not** use a bare ` ```python ` fence inside an `Examples` numpy section -- it loses the box styling entirely.
 
 - Instantiate the client zero-arg: `client = Albert()`. Show it once in the class-level example and reuse `client` afterward.
-- Async collections use `async with AsyncAlbert() as client:` and `await`.
+- `AsyncAlbert` has no collections; its examples use `async with AsyncAlbert() as client:` and `await client.session...`.
 - Show returned values as `# comment` lines.
 
 #### Wording conventions
