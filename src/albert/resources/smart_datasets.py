@@ -643,3 +643,215 @@ class SmartDatasetContrast(BaseAlbertModel):
 
     dimensions: list[SmartDatasetContrastDimension] = Field(default_factory=list)
     """The ranked features, strongest first."""
+
+
+class SmartDatasetMeasureOption(BaseAlbertModel):
+    """A measure or grouping option for comparing a smart dataset's experiments (🧪 Beta).
+
+    One entry from the option lists returned by
+    [`get_measure_options`][albert.collections.smart_datasets.SmartDatasetCollection.get_measure_options]
+    and
+    [`get_compare_across_options`][albert.collections.smart_datasets.SmartDatasetCollection.get_compare_across_options].
+    Pass it back unchanged as the ``measure`` or ``compare_across`` of
+    [`compare_experiments`][albert.collections.smart_datasets.SmartDatasetCollection.compare_experiments]."""
+
+    model_config = ConfigDict(extra="allow")
+
+    type: str
+    """The option kind (e.g. ``property``, ``material_amount``, ``parameter``, ``target_met``, ``targets_met_count``)."""
+
+    data_type: SmartDatasetVariableDataType
+    """The value type of the option."""
+
+    name: str | None = Field(default=None)
+    """The display name. Not set for target statistics and target-met flags."""
+
+    key: str | None = Field(default=None)
+    """The key identifying the underlying variable or statistic."""
+
+
+class SmartDatasetMeasureOptions(BaseAlbertModel):
+    """The measures available as the measured value when comparing a smart dataset's
+    experiments (🧪 Beta)."""
+
+    numeric_targets: list[SmartDatasetMeasureOption] = Field(default_factory=list)
+    """Numeric measured properties (targets)."""
+
+    inventory_amounts: list[SmartDatasetMeasureOption] = Field(default_factory=list)
+    """Material amount variables."""
+
+    numeric_parameters: list[SmartDatasetMeasureOption] = Field(default_factory=list)
+    """Numeric experiment parameters."""
+
+    target_statistics: list[SmartDatasetMeasureOption] = Field(default_factory=list)
+    """Target statistics (targets-met count and fraction)."""
+
+
+class SmartDatasetCompareAcrossOptionSet(BaseAlbertModel):
+    """One group of dimensions a smart dataset's experiments can be split by (🧪 Beta)."""
+
+    options: list[SmartDatasetMeasureOption | _ReportedAggregateBy] = Field(default_factory=list)
+    """The options in the group: measure options, or aggregation levels for ``indices``."""
+
+    data_type: SmartDatasetVariableDataType | None = Field(default=None)
+    """The value type shared by the group's options. ``None`` for an empty group and for ``indices``."""
+
+
+class SmartDatasetCompareAcrossOptions(BaseAlbertModel):
+    """The dimensions available to split a smart dataset's experiments by when comparing
+    them (🧪 Beta)."""
+
+    indices: SmartDatasetCompareAcrossOptionSet
+    """The aggregation index the comparison can split on."""
+
+    numeric_targets: SmartDatasetCompareAcrossOptionSet
+    """Numeric measured properties (targets)."""
+
+    categorical_targets: SmartDatasetCompareAcrossOptionSet
+    """Categorical measured properties (targets)."""
+
+    inventory_amounts: SmartDatasetCompareAcrossOptionSet
+    """Material amount variables."""
+
+    numeric_parameters: SmartDatasetCompareAcrossOptionSet
+    """Numeric experiment parameters."""
+
+    categorical_parameters: SmartDatasetCompareAcrossOptionSet
+    """Categorical experiment parameters."""
+
+    targets_met: SmartDatasetCompareAcrossOptionSet
+    """Per-target met flags (whether each sample meets the target's goal)."""
+
+    target_statistics: SmartDatasetCompareAcrossOptionSet
+    """Target statistics (targets-met count and fraction)."""
+
+
+class SmartDatasetCategoricalBinLabel(BaseAlbertModel):
+    """A discrete comparison bin grouping the samples in one category (🧪 Beta)."""
+
+    type: Literal["categorical_value"] = "categorical_value"
+    """The bin kind; always ``categorical_value``."""
+
+    data_type: Literal[SmartDatasetVariableDataType.CATEGORICAL] = (
+        SmartDatasetVariableDataType.CATEGORICAL
+    )
+    """The value type of the binned variable; always ``CATEGORICAL``."""
+
+    key: str
+    """The computed identifier of the bin (``<variable key>#<category>``)."""
+
+    variable: SmartDatasetMeasureOption | None = Field(default=None)
+    """The categorical variable the bin splits on."""
+
+    value: str | None = Field(default=None)
+    """The category this bin groups."""
+
+
+class SmartDatasetBooleanBinLabel(BaseAlbertModel):
+    """A discrete comparison bin grouping the samples with one boolean value (🧪 Beta)."""
+
+    type: Literal["boolean_value"] = "boolean_value"
+    """The bin kind; always ``boolean_value``."""
+
+    data_type: Literal[SmartDatasetVariableDataType.BOOLEAN] = SmartDatasetVariableDataType.BOOLEAN
+    """The value type of the binned variable; always ``BOOLEAN``."""
+
+    key: str
+    """The computed identifier of the bin (``<variable key>#True``/``False``)."""
+
+    variable: SmartDatasetMeasureOption | None = Field(default=None)
+    """The boolean variable the bin splits on."""
+
+    value: bool | None = Field(default=None)
+    """The boolean value this bin groups."""
+
+
+class SmartDatasetIndexBinLabel(BaseAlbertModel):
+    """A discrete comparison bin grouping the samples under one record of the aggregation
+    index (🧪 Beta)."""
+
+    type: Literal["index_value"] = "index_value"
+    """The bin kind; always ``index_value``."""
+
+    data_type: Literal[SmartDatasetVariableDataType.CATEGORICAL] = (
+        SmartDatasetVariableDataType.CATEGORICAL
+    )
+    """The value type reported for index bins; always ``CATEGORICAL``."""
+
+    key: str
+    """The record identifier key this bin groups."""
+
+    aggregate_by: _ReportedAggregateBy | None = Field(default=None)
+    """The aggregation level of the index."""
+
+    identifiers: SmartDatasetRecordIdentifier | None = Field(default=None)
+    """The record identifiers that define the bin."""
+
+
+SmartDatasetBinLabel = Annotated[
+    SmartDatasetCategoricalBinLabel | SmartDatasetBooleanBinLabel | SmartDatasetIndexBinLabel,
+    Field(discriminator="type"),
+]
+
+
+class SmartDatasetDiscreteComparison(BaseAlbertModel):
+    """A measure compared across the bins of an index or a categorical/boolean variable
+    (🧪 Beta)."""
+
+    type: Literal["discrete"] = "discrete"
+    """The comparison kind; always ``discrete``."""
+
+    measure: SmartDatasetMeasureOption
+    """The measured value (y-axis)."""
+
+    compare_across: SmartDatasetMeasureOption | _ReportedAggregateBy
+    """The dimension the samples are split by: an aggregation level or a variable option."""
+
+    aggregate_by: _ReportedAggregateBy
+    """The aggregation level of the compared samples."""
+
+    labels: list[SmartDatasetBinLabel]
+    """The bin labels, aligned with ``data``."""
+
+    data: list[float]
+    """The mean (or representative) measure value per bin."""
+
+    uncertainties: list[float | None]
+    """The uncertainty (standard deviation) per bin. Entries are ``None`` when unavailable."""
+
+    counts: list[int]
+    """The number of observations per bin."""
+
+
+class SmartDatasetContinuousComparison(BaseAlbertModel):
+    """A measure compared against a numeric variable, as value pairs per record (🧪 Beta)."""
+
+    type: Literal["continuous"] = "continuous"
+    """The comparison kind; always ``continuous``."""
+
+    measure: SmartDatasetMeasureOption
+    """The measured value (y-axis)."""
+
+    compare_across: SmartDatasetMeasureOption | _ReportedAggregateBy
+    """The numeric variable the measure is plotted against (x-axis)."""
+
+    aggregate_by: _ReportedAggregateBy
+    """The aggregation level of the compared samples."""
+
+    labels: list[SmartDatasetRecordIdentifier]
+    """The record identifiers, aligned with ``data``."""
+
+    data: list[tuple[float | None, float | None]]
+    """The ``(compare-across, measure)`` value pair per record. Either element is ``None`` when no data is available."""
+
+    uncertainties: list[tuple[float | None, float | None]]
+    """The ``(compare-across, measure)`` uncertainty pair per record. Either element is ``None`` when unavailable."""
+
+    counts: list[tuple[float | None, float | None]]
+    """The ``(compare-across, measure)`` observation count pair per record. Either element is ``None`` when unavailable."""
+
+
+SmartDatasetComparison = Annotated[
+    SmartDatasetDiscreteComparison | SmartDatasetContinuousComparison,
+    Field(discriminator="type"),
+]

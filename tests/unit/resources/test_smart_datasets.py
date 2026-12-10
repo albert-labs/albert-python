@@ -1,5 +1,5 @@
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from albert.resources.design_operands import (
     IngredientAmountOperand,
@@ -8,13 +8,23 @@ from albert.resources.design_operands import (
 )
 from albert.resources.smart_datasets import (
     SmartDatasetAggregateBy,
+    SmartDatasetBooleanBinLabel,
+    SmartDatasetCategoricalBinLabel,
     SmartDatasetCategoricalValue,
+    SmartDatasetCompareAcrossOptions,
+    SmartDatasetComparison,
+    SmartDatasetContinuousComparison,
     SmartDatasetContrast,
+    SmartDatasetDiscreteComparison,
+    SmartDatasetIndexBinLabel,
+    SmartDatasetMeasureOption,
+    SmartDatasetMeasureOptions,
     SmartDatasetNumericValue,
     SmartDatasetObjectiveSource,
     SmartDatasetScope,
     SmartDatasetTargetAssociations,
     SmartDatasetTargetSummary,
+    SmartDatasetVariableDataType,
 )
 from albert.resources.targets import ComparisonOperator, NumericRange
 
@@ -392,3 +402,269 @@ def test_contrast_dimension_parses_an_empty_group_without_an_effect_size():
         "max": None,
         "num_present": 0,
     }
+
+
+MEASURE_OPTIONS = {
+    "numeric_targets": [
+        {
+            "data_type": "numeric",
+            "type": "property",
+            "name": "TAR1",
+            "key": "PropertyVariable#TAR1",
+        }
+    ],
+    "inventory_amounts": [
+        {
+            "data_type": "numeric",
+            "type": "material_amount",
+            "name": "INV1",
+            "key": "MaterialAmountVariable#INV1",
+        }
+    ],
+    "numeric_parameters": [
+        {
+            "data_type": "numeric",
+            "type": "parameter",
+            "name": "PRG1#PRM1",
+            "sources": ["property"],
+            "key": "ParameterVariable#PRG1#PRM1",
+        }
+    ],
+    "target_statistics": [
+        {"data_type": "numeric", "type": "targets_met_count", "key": "TargetsMetCount"},
+        {"data_type": "numeric", "type": "targets_met_fraction", "key": "TargetsMetFraction"},
+    ],
+}
+
+
+def test_measure_options_parse_by_group():
+    """Test that measure options parse grouped by kind, statistics without a name."""
+    options = SmartDatasetMeasureOptions.model_validate(MEASURE_OPTIONS)
+
+    assert options.numeric_targets[0].key == "PropertyVariable#TAR1"
+    assert options.target_statistics[0].name is None
+    assert options.target_statistics[1].type == "targets_met_fraction"
+
+
+def test_measure_option_keeps_extra_keys_on_the_wire_round_trip():
+    """Test that an option's extra keys (e.g. sources) survive a wire round trip."""
+    raw = MEASURE_OPTIONS["numeric_parameters"][0]
+
+    option = SmartDatasetMeasureOption.model_validate(raw)
+
+    assert option.model_dump(by_alias=True, mode="json", exclude_none=True) == raw
+
+
+COMPARE_ACROSS_OPTIONS = {
+    "indices": {"options": ["inventory"], "data_type": None},
+    "numeric_targets": {
+        "options": [MEASURE_OPTIONS["numeric_targets"][0]],
+        "data_type": "numeric",
+    },
+    "categorical_targets": {"options": [], "data_type": None},
+    "inventory_amounts": {
+        "options": [MEASURE_OPTIONS["inventory_amounts"][0]],
+        "data_type": "numeric",
+    },
+    "numeric_parameters": {
+        "options": [MEASURE_OPTIONS["numeric_parameters"][0]],
+        "data_type": "numeric",
+    },
+    "categorical_parameters": {
+        "options": [
+            {
+                "data_type": "categorical",
+                "type": "parameter",
+                "name": "PRG1#PRM2",
+                "sources": ["property"],
+                "key": "ParameterVariable#PRG1#PRM2",
+            }
+        ],
+        "data_type": "categorical",
+    },
+    "targets_met": {
+        "options": [
+            {
+                "type": "target_met",
+                "data_type": "boolean",
+                "target": "TAR1",
+                "key": "TargetMet#TAR1",
+            }
+        ],
+        "data_type": "boolean",
+    },
+    "target_statistics": {
+        "options": [MEASURE_OPTIONS["target_statistics"][0]],
+        "data_type": "numeric",
+    },
+}
+
+
+def test_compare_across_options_parse_index_levels_as_aggregation_members():
+    """Test that index options parse as aggregation levels, not plain text."""
+    options = SmartDatasetCompareAcrossOptions.model_validate(COMPARE_ACROSS_OPTIONS)
+
+    assert options.indices.options == [SmartDatasetAggregateBy.INV]
+    assert options.indices.data_type is None
+
+
+def test_compare_across_options_parse_variable_options():
+    """Test that variable options parse as measure options, target-met flags included."""
+    options = SmartDatasetCompareAcrossOptions.model_validate(COMPARE_ACROSS_OPTIONS)
+
+    assert (
+        options.categorical_parameters.options[0].data_type
+        is SmartDatasetVariableDataType.CATEGORICAL
+    )
+    assert options.targets_met.options[0].model_dump(mode="json")["target"] == "TAR1"
+    assert options.categorical_targets.options == []
+
+
+COMPARE_DISCRETE = {
+    "type": "discrete",
+    "measure": MEASURE_OPTIONS["numeric_targets"][0],
+    "compare_across": "inventory",
+    "aggregate_by": "inventory",
+    "labels": [
+        {
+            "type": "index_value",
+            "data_type": "categorical",
+            "aggregate_by": "inventory",
+            "identifiers": {
+                "type": "albert_inventory",
+                "key": "INV1-001",
+                "inventory_id": "INV1-001",
+            },
+            "key": "INV1-001",
+        },
+        {
+            "type": "index_value",
+            "data_type": "categorical",
+            "aggregate_by": "inventory",
+            "identifiers": {
+                "type": "albert_inventory",
+                "key": "INV1-002",
+                "inventory_id": "INV1-002",
+            },
+            "key": "INV1-002",
+        },
+    ],
+    "data": [1.25, 2.75],
+    "uncertainties": [0.12, None],
+    "counts": [5, 1],
+}
+
+COMPARE_DISCRETE_OVER_VARIABLE = {
+    **COMPARE_DISCRETE,
+    "compare_across": {
+        "data_type": "categorical",
+        "type": "property",
+        "name": "TAR2",
+        "key": "PropertyVariable#TAR2",
+    },
+    "labels": [
+        {
+            "type": "categorical_value",
+            "data_type": "categorical",
+            "variable": {
+                "type": "property",
+                "data_type": "categorical",
+                "name": "TAR2",
+                "key": "PropertyVariable#TAR2",
+            },
+            "value": "A",
+            "key": "PropertyVariable#TAR2#A",
+        },
+        {
+            "type": "boolean_value",
+            "data_type": "boolean",
+            "variable": {
+                "type": "target_met",
+                "data_type": "boolean",
+                "target": "TAR1",
+                "key": "TargetMet#TAR1",
+            },
+            "value": True,
+            "key": "TargetMet#TAR1#True",
+        },
+    ],
+}
+
+COMPARE_CONTINUOUS = {
+    "type": "continuous",
+    "measure": MEASURE_OPTIONS["numeric_targets"][0],
+    "compare_across": MEASURE_OPTIONS["inventory_amounts"][0],
+    "aggregate_by": "workflow",
+    "labels": [
+        {"type": "albert_inventory", "key": "INV1-001", "inventory_id": "INV1-001"},
+        {"type": "albert_inventory", "key": "INV1-002", "inventory_id": "INV1-002"},
+        {"type": "albert_inventory", "key": "INV1-003", "inventory_id": "INV1-003"},
+    ],
+    "data": [[0.8, 1.25], [2.1, 2.75], [None, 0.98]],
+    "uncertainties": [[0.05, 0.12], [None, 0.3], [None, None]],
+    "counts": [[3.0, 5.0], [None, 1.0], [None, 3.0]],
+}
+
+
+def test_compare_parses_a_discrete_comparison_over_the_index():
+    """Test that a discrete comparison over the index parses its bins and series."""
+    comparison = TypeAdapter(SmartDatasetComparison).validate_python(COMPARE_DISCRETE)
+
+    assert isinstance(comparison, SmartDatasetDiscreteComparison)
+    assert comparison.compare_across == SmartDatasetAggregateBy.INV
+    assert comparison.aggregate_by == SmartDatasetAggregateBy.INV
+    assert [label.key for label in comparison.labels] == ["INV1-001", "INV1-002"]
+    assert isinstance(comparison.labels[0], SmartDatasetIndexBinLabel)
+    assert comparison.labels[0].identifiers.inventory_id == "INV1-001"
+    assert (comparison.data, comparison.uncertainties, comparison.counts) == (
+        [1.25, 2.75],
+        [0.12, None],
+        [5, 1],
+    )
+
+
+def test_compare_parses_discrete_bin_labels_by_kind():
+    """Test that categorical and boolean bins parse by their kind with their value."""
+    comparison = TypeAdapter(SmartDatasetComparison).validate_python(
+        COMPARE_DISCRETE_OVER_VARIABLE
+    )
+
+    category, flag = comparison.labels
+    assert isinstance(category, SmartDatasetCategoricalBinLabel)
+    assert (category.value, category.variable.key) == ("A", "PropertyVariable#TAR2")
+    assert isinstance(flag, SmartDatasetBooleanBinLabel)
+    assert (flag.value, flag.variable.type) == (True, "target_met")
+    assert comparison.compare_across.key == "PropertyVariable#TAR2"
+
+
+def test_compare_parses_a_continuous_comparison():
+    """Test that a continuous comparison parses its identifier labels and value pairs."""
+    comparison = TypeAdapter(SmartDatasetComparison).validate_python(COMPARE_CONTINUOUS)
+
+    assert isinstance(comparison, SmartDatasetContinuousComparison)
+    assert comparison.aggregate_by == SmartDatasetAggregateBy.WFL
+    assert comparison.labels[0].key == "INV1-001"
+    assert comparison.data == [(0.8, 1.25), (2.1, 2.75), (None, 0.98)]
+    assert comparison.uncertainties[2] == (None, None)
+    assert comparison.counts[0] == (3.0, 5.0)
+
+
+def test_compare_discrete_wire_round_trip():
+    """Test that a discrete comparison serializes back to its wire shape."""
+    comparison = TypeAdapter(SmartDatasetComparison).validate_python(
+        COMPARE_DISCRETE_OVER_VARIABLE
+    )
+
+    dumped = comparison.model_dump(by_alias=True, mode="json", exclude_none=True)
+
+    assert dumped["type"] == "discrete"
+    assert dumped["compare_across"] == COMPARE_DISCRETE_OVER_VARIABLE["compare_across"]
+    assert dumped["labels"] == COMPARE_DISCRETE_OVER_VARIABLE["labels"]
+
+
+def test_compare_rejects_an_unknown_comparison_kind():
+    """Test that a comparison of a kind this version does not know fails to parse."""
+    with pytest.raises(ValidationError):
+        TypeAdapter(SmartDatasetComparison).validate_python(
+            {**COMPARE_DISCRETE, "type": "unknown"}
+        )
