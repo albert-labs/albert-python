@@ -21,6 +21,7 @@ from albert.resources.workflows import (
     WorkflowParameterSet,
     WorkflowSearchItem,
 )
+from albert.utils.interval_combinations import _resolve_enum_interval_value
 
 _SEARCH_PAGE_SIZE = 100  # maximum page size accepted by the workflow search endpoint
 
@@ -262,15 +263,54 @@ class WorkflowCollection(BaseCollection):
                 params = group.parameters or []
 
             if pg_setpoint.parameter_setpoints:
-                # User supplied explicit setpoints, only fill in missing sequences.
-                sequence_by_param_id = {pv.id: pv.sequence for pv in params if pv.id}
-                for sp in pg_setpoint.parameter_setpoints:
-                    if sp.sequence is None and sp.parameter_id in sequence_by_param_id:
-                        sp.sequence = sequence_by_param_id[sp.parameter_id]
+                self._hydrate_explicit_setpoints(
+                    setpoints=pg_setpoint.parameter_setpoints, parameters=params
+                )
             else:
                 pg_setpoint.parameter_setpoints = [
                     self._parameter_value_to_setpoint(pv) for pv in params
                 ]
+
+    @staticmethod
+    def _hydrate_explicit_setpoints(
+        *, setpoints: list[ParameterSetpoint], parameters: list[ParameterValue]
+    ) -> None:
+        """Populate explicit setpoints from their matching parameter group rows."""
+        rows_by_id: dict[str, list[ParameterValue]] = {}
+        for parameter in parameters:
+            if parameter.id:
+                rows_by_id.setdefault(parameter.id, []).append(parameter)
+
+        matched: list[ParameterValue | None] = [None] * len(setpoints)
+        remaining_rows = {parameter_id: list(rows) for parameter_id, rows in rows_by_id.items()}
+        for index, setpoint in enumerate(setpoints):
+            if setpoint.sequence is None or setpoint.parameter_id is None:
+                continue
+            rows = remaining_rows.get(setpoint.parameter_id, [])
+            parameter_index = next(
+                (i for i, row in enumerate(rows) if row.sequence == setpoint.sequence), None
+            )
+            if parameter_index is not None:
+                matched[index] = rows.pop(parameter_index)
+
+        for index, setpoint in enumerate(setpoints):
+            parameter = matched[index]
+            if (
+                parameter is None
+                and setpoint.sequence is None
+                and setpoint.parameter_id is not None
+            ):
+                rows = remaining_rows.get(setpoint.parameter_id, [])
+                if rows:
+                    parameter = rows.pop(0)
+
+            if parameter is None:
+                continue
+
+            setpoint.sequence = parameter.sequence
+            setpoint.validation = parameter.validation
+            for interval in setpoint.intervals or []:
+                interval.value = _resolve_enum_interval_value(interval.value, setpoint)
 
     @staticmethod
     def _parameter_value_to_setpoint(parameter_value: ParameterValue) -> ParameterSetpoint:

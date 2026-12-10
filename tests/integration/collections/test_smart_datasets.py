@@ -2,14 +2,17 @@ import pytest
 
 from albert.client import Albert
 from albert.core.shared.models.base import Status
-from albert.exceptions import NotFoundError
+from albert.exceptions import BadRequestError, NotFoundError
 from albert.resources.projects import Project
 from albert.resources.smart_datasets import (
     SmartDataset,
     SmartDatasetAggregateBy,
     SmartDatasetBuildState,
+    SmartDatasetContrast,
     SmartDatasetData,
     SmartDatasetScope,
+    SmartDatasetTargetAssociations,
+    SmartDatasetTargetSummary,
 )
 from albert.resources.targets import Target
 from tests.integration.seeding import generate_smart_dataset_seed
@@ -170,3 +173,59 @@ def test_smart_dataset_get_data_with_filters(
         assert {i.key for i in filtered.identifiers} <= set(identifier_keys)
     if variable_keys:
         assert {v.key for v in filtered.variables} <= set(variable_keys)
+
+
+@ignore_in_ten0
+def test_smart_dataset_get_target_summary(
+    client: Albert, seeded_built_smart_dataset: SmartDataset
+):
+    """Test summarizing each scope target against its goal, per experiment by default."""
+    summary = client.smart_datasets.get_target_summary(id=seeded_built_smart_dataset.id)
+
+    assert isinstance(summary, SmartDatasetTargetSummary)
+    assert summary.aggregate_by == SmartDatasetAggregateBy.WFL
+    assert set(summary.targets) <= set(seeded_built_smart_dataset.scope.target_ids)
+
+
+@ignore_in_ten0
+def test_smart_dataset_get_target_associations(
+    client: Albert, seeded_built_smart_dataset: SmartDataset
+):
+    """Test ranking the features that move each scope target toward its goal."""
+    rankings = client.smart_datasets.get_target_associations(
+        id=seeded_built_smart_dataset.id, max_dimensions=2
+    )
+
+    assert isinstance(rankings, SmartDatasetTargetAssociations)
+    assert rankings.aggregate_by == SmartDatasetAggregateBy.WFL
+    assert all(len(ranking.dimensions) <= 2 for ranking in rankings.targets.values())
+
+
+@ignore_in_ten0
+def test_smart_dataset_contrast_experiments(
+    client: Albert, seeded_built_smart_dataset: SmartDataset
+):
+    """Test contrasting two groups of experiments, and rejecting an empty group."""
+    data = client.smart_datasets.get_data(
+        id=seeded_built_smart_dataset.id, aggregate_by=SmartDatasetAggregateBy.WFL
+    )
+    keys = sorted({i.key for i in data.identifiers if i.key})
+    if len(keys) < 2:
+        with pytest.raises(BadRequestError):
+            client.smart_datasets.contrast_experiments(
+                id=seeded_built_smart_dataset.id, primary_samples=keys, reference_samples=[]
+            )
+        return
+
+    half = len(keys) // 2
+    contrast = client.smart_datasets.contrast_experiments(
+        id=seeded_built_smart_dataset.id,
+        primary_samples=keys[:half],
+        reference_samples=keys[half:],
+    )
+
+    assert isinstance(contrast, SmartDatasetContrast)
+    assert (contrast.num_primary_samples, contrast.num_reference_samples) == (
+        half,
+        len(keys) - half,
+    )
