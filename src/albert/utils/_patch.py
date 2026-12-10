@@ -310,6 +310,8 @@ def _data_column_calculation_patches(
     initial_data_column_value: DataColumnValue, updated_data_column_value: DataColumnValue
 ) -> DTPatchDatum | None:
     """Generate a Patch for a data column calculation."""
+    if "calculation" not in updated_data_column_value.model_fields_set:
+        return None
     if initial_data_column_value.calculation == updated_data_column_value.calculation:
         return None
     elif initial_data_column_value.calculation is None:
@@ -343,6 +345,8 @@ def _data_column_hidden_patch(
     initial_data_column_value: DataColumnValue, updated_data_column_value: DataColumnValue
 ) -> DTPatchDatum | None:
     """Generate a Patch for a data column's hidden flag."""
+    if "hidden" not in updated_data_column_value.model_fields_set:
+        return None
     if bool(initial_data_column_value.hidden) == bool(updated_data_column_value.hidden):
         return None
     return DTPatchDatum(
@@ -423,6 +427,12 @@ def data_column_validation_patches(
     initial_data_column: DataColumnValue, updated_data_column: DataColumnValue
 ) -> DTPatchDatum | None:
     """Generate validation patches for a data column."""
+    # An unset validation list can still be appended to in place, so only skip it while empty.
+    if (
+        "validation" not in updated_data_column.model_fields_set
+        and not updated_data_column.validation
+    ):
+        return None
     if initial_data_column.validation == updated_data_column.validation:
         return None
     elif initial_data_column.validation is None and updated_data_column.validation is not None:
