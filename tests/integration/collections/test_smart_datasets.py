@@ -8,8 +8,11 @@ from albert.resources.smart_datasets import (
     SmartDataset,
     SmartDatasetAggregateBy,
     SmartDatasetBuildState,
+    SmartDatasetCompareAcrossOptions,
     SmartDatasetContrast,
     SmartDatasetData,
+    SmartDatasetDiscreteComparison,
+    SmartDatasetMeasureOptions,
     SmartDatasetScope,
     SmartDatasetTargetAssociations,
     SmartDatasetTargetSummary,
@@ -229,3 +232,46 @@ def test_smart_dataset_contrast_experiments(
         half,
         len(keys) - half,
     )
+
+
+@ignore_in_ten0
+def test_smart_dataset_get_measure_options(
+    client: Albert, seeded_built_smart_dataset: SmartDataset
+):
+    """Test listing the measures available for comparing a smart dataset's experiments."""
+    options = client.smart_datasets.get_measure_options(id=seeded_built_smart_dataset.id)
+
+    assert isinstance(options, SmartDatasetMeasureOptions)
+    assert len(options.target_statistics) > 0
+
+
+@ignore_in_ten0
+def test_smart_dataset_get_compare_across_options(
+    client: Albert, seeded_built_smart_dataset: SmartDataset
+):
+    """Test listing the dimensions available to split a smart dataset's experiments by."""
+    options = client.smart_datasets.get_compare_across_options(
+        id=seeded_built_smart_dataset.id, aggregate_by=SmartDatasetAggregateBy.WFL
+    )
+
+    assert isinstance(options, SmartDatasetCompareAcrossOptions)
+    assert options.indices.options == [SmartDatasetAggregateBy.WFL]
+
+
+@ignore_in_ten0
+def test_smart_dataset_compare_experiments(
+    client: Albert, seeded_built_smart_dataset: SmartDataset
+):
+    """Test comparing a target statistic across the aggregation index."""
+    options = client.smart_datasets.get_measure_options(id=seeded_built_smart_dataset.id)
+
+    comparison = client.smart_datasets.compare_experiments(
+        id=seeded_built_smart_dataset.id,
+        measure=options.target_statistics[0],
+        compare_across=SmartDatasetAggregateBy.WFL,
+        aggregate_by=SmartDatasetAggregateBy.WFL,
+    )
+
+    assert isinstance(comparison, SmartDatasetDiscreteComparison)
+    assert comparison.aggregate_by == SmartDatasetAggregateBy.WFL
+    assert len(comparison.labels) == len(comparison.data) == len(comparison.counts)
