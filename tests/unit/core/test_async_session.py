@@ -4,6 +4,8 @@ Uses ``respx`` to intercept the underlying ``httpx.AsyncClient`` so the real
 request path (headers, error handling, raise_for_status) runs unmodified.
 """
 
+import json
+
 import httpx
 import pytest
 import respx
@@ -164,6 +166,22 @@ async def test_post_sends_post_request_with_json_body():
 
     assert route.called
     assert route.calls.last.request.method == "POST"
+    assert response.json() == {"id": "X1"}
+
+
+@respx.mock
+async def test_put_sends_put_request_with_json_body():
+    """Test that put() issues a PUT with the given JSON body."""
+    route = respx.put(f"{_BASE_URL}/api/v3/x/1").mock(
+        return_value=httpx.Response(200, json={"id": "X1"})
+    )
+
+    session = AsyncAlbertSession(base_url=_BASE_URL, token="t")
+    response = await session.put("/api/v3/x/1", json={"name": "updated"})
+
+    assert route.called
+    assert route.calls.last.request.method == "PUT"
+    assert json.loads(route.calls.last.request.content) == {"name": "updated"}
     assert response.json() == {"id": "X1"}
 
 
