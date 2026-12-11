@@ -5,9 +5,8 @@ or changes **Property** or **Batch** tasks, or reads or writes their results by 
 Everything here applies to both task types. General tasks have no blocks and are not affected.
 
 !!! abstract "What you need to do"
-    1. [Upgrade to SDK 1.81.0 or later.](#1-upgrade-the-sdk) It is the recommended minimum and
-       latest release, and preserves enum option IDs in interval combinations. Versions before
-       1.77.0 add blocks that stay on "Loading data" in Albert, with no error.
+    1. [Upgrade to SDK 1.81.0 or later.](#1-upgrade-the-sdk) SDK 1.81.0 is the minimum required
+       version, with support for increased intervals and the bug fix for enum interval values.
     2. [If you read results by interval, match on `interval_row_key`, not `interval_combination`.](#2-update-code-that-reads-results-by-interval)
        Reads now report intervals as child workflow IDs (`WFL...`), so code that compares
        them to ROW chains finds nothing.
@@ -60,10 +59,8 @@ Everything here applies to both task types. General tasks have no blocks and are
     ```
 
 !!! warning "Use SDK 1.81.0 or later"
-    Enabling increased intervals does not upgrade your SDK. SDK 1.81.0 is the recommended
-    minimum because it preserves enum option IDs in interval combinations. Versions before
-    1.77.0 save new blocks without generating their combinations: the block stays on
-    "Loading data" in Albert and no error is raised.
+    Enabling increased intervals does not upgrade your SDK. SDK 1.81.0 is the minimum required
+    version, with support for increased intervals and the bug fix for enum interval values.
 
 ### 2. Update code that reads results by interval
 
