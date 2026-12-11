@@ -4,6 +4,7 @@ from contextlib import suppress
 import pytest
 
 from albert.client import Albert
+from albert.core.shared.enums import OrderBy
 from albert.exceptions import NotFoundError, PreconditionFailedError
 from albert.resources.unit_families_v4 import (
     UnitFamilyV4,
@@ -181,15 +182,23 @@ def test_search_filters(client: Albert):
         assert all(isinstance(name, str) for name in family.same_si_basis_families)
 
 
-def test_search_pagination(client: Albert):
+def test_search_pagination(client: Albert, monkeypatch: pytest.MonkeyPatch):
     """Test that family search crosses a page boundary and retains result metadata."""
-    paginator = client.unit_families_v4.search(max_items=101)
+    monkeypatch.setattr("albert.collections.unit_families_v4._SEARCH_PAGE_SIZE", 10)
+
+    paginator = client.unit_families_v4.search(
+        origin=[UnitFamilyV4Origin.ALBERT_MANAGED],
+        sort_by="name",
+        order_by=OrderBy.ASCENDING,
+        max_items=11,
+    )
     results = list(paginator)
 
-    assert len(results) == 101
-    assert len({family.id for family in results}) == 101
+    assert paginator.json["limit"] == 10
+    assert len(results) == 11
+    assert len({family.id for family in results}) == 11
     assert all(isinstance(family, UnitFamilyV4SearchItem) for family in results)
-    assert paginator.total is not None and paginator.total > 100
+    assert paginator.total is not None and paginator.total > 10
     assert paginator.has_more is True
 
 
