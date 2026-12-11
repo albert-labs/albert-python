@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.81.2](https://github.com/albert-labs/albert-python/compare/v1.81.1...v1.81.2) (2026-12-11)
+
+
+### Documentation
+
+* **substance-v4:** remove beta labels ([#1038](https://github.com/albert-labs/albert-python/issues/1038)) ([a0a529c](https://github.com/albert-labs/albert-python/commit/a0a529c070d4235463e06a995b52712e0e1376cb))
+
 ## [1.81.1](https://github.com/albert-labs/albert-python/compare/v1.81.0...v1.81.1) (2026-12-11)
 
 
