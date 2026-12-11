@@ -19,7 +19,7 @@ from albert.resources.sds import (
 
 
 class SDSCollection(BaseCollection):
-    """Manage SDS generation for formula inventory items in the Albert platform (🧪 Beta).
+    """Manage SDS generation for formula inventory items in the Albert platform.
 
     Generate a GHS Safety Data Sheet (JSON plus PDF) for a **formula** inventory
     item. Lookups (jurisdictions, languages, physical states, products, legal
@@ -33,11 +33,6 @@ class SDSCollection(BaseCollection):
     not generate SDS for raw materials.
 
     This collection is accessed as ``client.sds``.
-
-    !!! warning "Beta Feature!"
-        Please do not use in production or without explicit guidance from Albert.
-        This feature currently falls outside of the Albert support contract, but
-        we'd love your feedback!
 
     Parameters
     ----------

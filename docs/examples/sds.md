@@ -1,11 +1,6 @@
-# SDS (🧪 Beta)
+# SDS
 
 Generate a GHS Safety Data Sheet for a **formula** inventory item. Lookups are tenant-specific; language and legal entity are also region-scoped. Always send lookup **values**, not display names.
-
-!!! warning "Beta Feature!"
-    Please do not use in production or without explicit guidance from Albert.
-    This feature currently falls outside of the Albert support contract, but
-    we'd love your feedback!
 
 !!! example "Generate an SDS from lookup codes"
     ```python
