@@ -232,7 +232,8 @@ class NotebookCollection(BaseCollection):
             Scope the search to notebooks in the given project (format ``PRO...``).
             The ``PRO`` prefix is stripped before the request is sent.
         sort_by : str, optional
-            Field to sort on.
+            Field to sort on. Supported values are ``"name"``, ``"createdAt"``, and
+            ``"updatedAt"``.
         order : OrderBy, optional
             Sort direction for ``sort_by``.
         max_items : int, optional
