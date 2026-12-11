@@ -11,10 +11,19 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 import requests
+from pydantic import Field
 
 from albert.core import utils
-from albert.core.utils import ensure_list, find_stack_level, unpack_bulk_created_items
+from albert.core.base import BaseAlbertModel
+from albert.core.utils import (
+    ensure_list,
+    find_stack_level,
+    unpack_bulk_created_items,
+    with_required_fields,
+)
 from albert.exceptions import AlbertPartialError
+from albert.resources.property_data import PropertyDataSearchItem
+from albert.resources.tasks import TaskSearchItem
 
 
 def _response(body, *, status_code: int = 200) -> requests.Response:
@@ -61,6 +70,102 @@ def test_ensure_list_wraps_a_scalar_string():
 def test_ensure_list_wraps_a_scalar_number():
     """Test that a bare number is wrapped in a single-item list."""
     assert ensure_list(5) == [5]
+
+
+# ---------------------------------------------------------------------------
+# with_required_fields
+# ---------------------------------------------------------------------------
+
+
+class _SearchHit(BaseAlbertModel):
+    id: str = Field(alias="albertId")
+    name: str
+    category: str | None = None
+
+
+def test_with_required_fields_returns_none_when_no_selection():
+    """Test that no field selection stays None, so every field is returned."""
+    assert with_required_fields(None, model=_SearchHit) is None
+
+
+def test_with_required_fields_keeps_an_empty_selection():
+    """Test that an empty selection is left empty rather than filled with required keys."""
+    assert with_required_fields([], model=_SearchHit) == []
+
+
+def test_with_required_fields_appends_missing_required_keys_by_alias():
+    """Test that required keys missing from the selection are appended under their aliases."""
+    assert with_required_fields(["category"], model=_SearchHit) == ["category", "albertId", "name"]
+
+
+def test_with_required_fields_keeps_a_complete_selection_unchanged():
+    """Test that a selection already holding every required key keeps its order, no duplicates."""
+    result = with_required_fields(["name", "category", "albertId"], model=_SearchHit)
+
+    assert result == ["name", "category", "albertId"]
+
+
+def test_with_required_fields_wraps_a_single_field():
+    """Test that a single field name is treated as a one-item selection."""
+    assert with_required_fields("category", model=_SearchHit) == ["category", "albertId", "name"]
+
+
+def test_with_required_fields_does_not_modify_the_caller_list():
+    """Test that the caller's selection list is left untouched."""
+    selection = ["category"]
+
+    with_required_fields(selection, model=_SearchHit)
+
+    assert selection == ["category"]
+
+
+@pytest.mark.parametrize(
+    ("model", "selection", "expected"),
+    [
+        pytest.param(
+            TaskSearchItem,
+            ["albertId"],
+            ["albertId", "name", "category"],
+            id="task-id-only",
+        ),
+        pytest.param(
+            TaskSearchItem,
+            ["albertId", "name", "assignedTo"],
+            ["albertId", "name", "assignedTo", "category"],
+            id="task-without-category",
+        ),
+        pytest.param(
+            TaskSearchItem,
+            ["name"],
+            ["name", "albertId", "category"],
+            id="task-without-id",
+        ),
+        pytest.param(
+            PropertyDataSearchItem,
+            ["dataTemplateName", "taskId"],
+            [
+                "dataTemplateName",
+                "taskId",
+                "id",
+                "category",
+                "result",
+                "parentId",
+                "createdBy",
+                "inventoryId",
+            ],
+            id="property-data-template-and-task",
+        ),
+        pytest.param(
+            PropertyDataSearchItem,
+            ["result", "taskId"],
+            ["result", "taskId", "id", "category", "parentId", "createdBy", "inventoryId"],
+            id="property-data-result-and-task",
+        ),
+    ],
+)
+def test_with_required_fields_covers_narrow_search_selections(model, selection, expected):
+    """Test that narrow selections seen in practice gain every key the search item needs."""
+    assert with_required_fields(selection, model=model) == expected
 
 
 # ---------------------------------------------------------------------------

@@ -20,7 +20,7 @@ from albert.core.shared.identifiers import (
     UserId,
 )
 from albert.core.shared.models.patch import PatchDatum, PatchOperation, PatchPayload
-from albert.core.utils import ensure_list, find_stack_level
+from albert.core.utils import ensure_list, find_stack_level, with_required_fields
 from albert.exceptions import AlbertPartialError
 from albert.resources.inventory import InventoryCategory
 from albert.resources.lots import InventoryOnHandFilter, Lot, LotAdjustmentAction, LotSearchItem
@@ -494,7 +494,8 @@ class LotCollection(BaseCollection):
         search_field : str or list[str], optional
             Restrict which fields the ``text`` query searches.
         source_field : str or list[str], optional
-            Restrict which fields are returned in the response.
+            Limit the fields filled in on each result. The fields every result needs
+            (such as its ID) are always included.
         additional_field : str or list[str], optional
             Request additional columns from the search index.
         contains_field : list[str], optional
@@ -562,7 +563,7 @@ class LotCollection(BaseCollection):
             "category": ensure_list(category),
             "externalBarcodeId": ensure_list(external_barcode_id),
             "searchField": ensure_list(search_field),
-            "sourceField": ensure_list(source_field),
+            "sourceField": with_required_fields(source_field, model=LotSearchItem),
             "additionalField": ensure_list(additional_field),
             "fromOnHand": from_on_hand,
         }

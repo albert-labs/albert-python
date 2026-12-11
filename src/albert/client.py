@@ -13,10 +13,6 @@ from albert.collections.btdataset import BTDatasetCollection
 from albert.collections.btinsight import BTInsightCollection
 from albert.collections.btmodel import BTModelCollection, BTModelSessionCollection
 from albert.collections.cas import CasCollection
-from albert.collections.chat_flags import ChatFlagCollection
-from albert.collections.chat_folders import ChatFolderCollection
-from albert.collections.chat_messages import ChatMessageCollection
-from albert.collections.chat_sessions import ChatSessionCollection
 from albert.collections.companies import CompanyCollection
 from albert.collections.custom_fields import CustomFieldCollection
 from albert.collections.custom_templates import CustomTemplatesCollection
@@ -604,7 +600,7 @@ class Albert:
 
 class AsyncAlbert:
     """
-    Async client for interacting with the Albert chat API (🧪 Beta).
+    Async client for the Albert API (🧪 Beta).
 
     !!! warning "Beta Feature!"
         Please do not use in production or without explicit guidance from Albert. You might otherwise have a bad experience.
@@ -633,14 +629,6 @@ class AsyncAlbert:
     ----------
     session : AsyncAlbertSession
         The internal async session used for authenticated requests.
-    chat_sessions : ChatSessionCollection
-        Access to chat session API methods.
-    chat_messages : ChatMessageCollection
-        Access to chat message API methods.
-    chat_folders : ChatFolderCollection
-        Access to chat folder API methods.
-    chat_flags : ChatFlagCollection
-        Access to chat flag API methods.
 
     Examples
     --------
@@ -648,7 +636,7 @@ class AsyncAlbert:
 
     ```python
     async with AsyncAlbert(base_url=..., token=...) as client:
-        sessions = [s async for s in client.chat_sessions.get_all()]
+        response = await client.session.get("/api/v3/...")
     ```
 
     Long-lived client via FastAPI lifespan:
@@ -755,22 +743,6 @@ class AsyncAlbert:
             base_url=resolved_base_url,
         )
         return cls(auth_manager=creds, headers=headers)
-
-    @property
-    def chat_sessions(self) -> ChatSessionCollection:
-        return ChatSessionCollection(session=self.session)
-
-    @property
-    def chat_messages(self) -> ChatMessageCollection:
-        return ChatMessageCollection(session=self.session)
-
-    @property
-    def chat_folders(self) -> ChatFolderCollection:
-        return ChatFolderCollection(session=self.session)
-
-    @property
-    def chat_flags(self) -> ChatFlagCollection:
-        return ChatFlagCollection(session=self.session)
 
     async def aclose(self) -> None:
         """Close the underlying HTTP client."""

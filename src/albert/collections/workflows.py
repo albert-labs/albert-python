@@ -10,7 +10,7 @@ from albert.core.pagination import AlbertPaginator
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import OrderBy, PaginationMode, Status
 from albert.core.shared.identifiers import WorkflowId
-from albert.core.utils import ensure_list, unpack_bulk_created_items
+from albert.core.utils import ensure_list, unpack_bulk_created_items, with_required_fields
 from albert.exceptions import AlbertException
 from albert.resources.facet import FacetItem
 from albert.resources.parameter_groups import DataType, ParameterValue
@@ -528,7 +528,8 @@ class WorkflowCollection(BaseCollection):
         search_field : list[str], optional
             Restrict which fields the text query searches.
         source_field : list[str], optional
-            Restrict which fields are returned in search results.
+            Limit the fields filled in on each result. The fields every result needs
+            (such as its ID) are always included.
         from_created_at : str, optional
             Only include workflows created on or after this date (ISO 8601).
         to_created_at : str, optional
@@ -566,7 +567,7 @@ class WorkflowCollection(BaseCollection):
             "containsField": ensure_list(contains_field),
             "containsText": ensure_list(contains_text),
             "searchField": ensure_list(search_field),
-            "sourceField": ensure_list(source_field),
+            "sourceField": with_required_fields(source_field, model=WorkflowSearchItem),
             "fromCreatedAt": from_created_at,
             "toCreatedAt": to_created_at,
             "sortBy": sort_by,

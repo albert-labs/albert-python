@@ -100,6 +100,21 @@ def test_hydrate_user(client: Albert, static_user: User):
             assert search_role.roleName == hydrated_roles[search_role.roleId]
 
 
+def test_user_search_with_source_field_keeps_results_readable(client: Albert, static_user: User):
+    """Test that a field selection of only the ID still returns the user with their name."""
+    users = poll_until(
+        lambda: [
+            user
+            for user in client.users.search(
+                user_id=[static_user.id], source_field=["albertId"], max_items=1
+            )
+            if user.id == static_user.id
+        ]
+    )
+
+    assert [user.name for user in users] == [static_user.name]
+
+
 def test_user_update_no_changes(client: Albert, static_user: User):
     """Test that updating a user without changes returns the current user."""
     updated = client.users.update(user=static_user)

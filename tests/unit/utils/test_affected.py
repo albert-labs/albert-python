@@ -324,7 +324,7 @@ def test_real_repo_attr_map_resolves_to_existing_files():
     """Test the attr map built from the real client covers known attrs and valid files."""
     attr_map = collection_attr_map(REPO_ROOT / "src/albert/client.py")
 
-    assert {"inventory", "tasks", "chat_sessions"} <= attr_map.keys()
+    assert {"inventory", "tasks", "projects"} <= attr_map.keys()
     assert [p for p in attr_map.values() if not (REPO_ROOT / p).is_file()] == []
 
 

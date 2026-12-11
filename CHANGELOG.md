@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.81.1](https://github.com/albert-labs/albert-python/compare/v1.81.0...v1.81.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **chat:** remove chat collections from the SDK ([#1031](https://github.com/albert-labs/albert-python/issues/1031)) ([b991bbb](https://github.com/albert-labs/albert-python/commit/b991bbb82a91f567dda4a03bc4be9397791dcb28))
+* **data-templates:** preserve unset column fields ([#1018](https://github.com/albert-labs/albert-python/issues/1018)) ([e5bcef1](https://github.com/albert-labs/albert-python/commit/e5bcef1b929009604795fab96c97ec1020075101))
+* **search:** keep results readable when source_field is set ([#969](https://github.com/albert-labs/albert-python/issues/969)) ([94ed6ff](https://github.com/albert-labs/albert-python/commit/94ed6ff42553a331ff2dc95ca13c4fc32e2fc697))
+
+
+### Documentation
+
+* **migration:** require SDK 1.81.0 for increased intervals ([#1037](https://github.com/albert-labs/albert-python/issues/1037)) ([3bd4119](https://github.com/albert-labs/albert-python/commit/3bd4119e9f2bca7fcfa381d53729eee1880ffdec))
+
 ## [1.81.0](https://github.com/albert-labs/albert-python/compare/v1.80.0...v1.81.0) (2026-12-09)
 
 
