@@ -166,6 +166,26 @@ def test_parameter_group_search(
     assert results[0].id == pg.id
 
 
+def test_parameter_group_search_with_source_field_keeps_results_readable(
+    client: Albert, seed_prefix: str, seeded_parameter_groups: list[ParameterGroup]
+):
+    """Test that a field selection without the name still returns each group with its name."""
+    seeded = {pg.id: pg for pg in seeded_parameter_groups}
+    hits = poll_until(
+        lambda: [
+            hit
+            for hit in client.parameter_groups.search(
+                text=seed_prefix, source_field=["albertId"], max_items=50
+            )
+            if hit.id in seeded
+        ]
+    )
+    assert hits, "Expected seeded parameter groups in the narrowed search results"
+
+    for hit in hits:
+        assert hit.name == seeded[hit.id].name
+
+
 def test_hydrate_pg(client: Albert, seed_prefix: str, seeded_parameter_groups):
     # Filter to this worker's seeds: text search is fuzzy (tokenized) and can rank
     # unrelated or deleted parameter groups

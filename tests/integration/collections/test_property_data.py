@@ -151,6 +151,16 @@ def test_search_property_data(client: Albert, seed_prefix: str, seeded_tasks: li
     # moves to a more real-time dynamic update we can complete this test.
 
 
+def test_search_property_data_with_source_field_keeps_results_readable(client: Albert):
+    """Test that a narrow field selection still returns readable property data results."""
+    results = client.property_data.search(source_field=["dataTemplateName", "taskId"], max_items=5)
+
+    items = list(results)
+
+    assert items, "Expected property data in the narrowed search results"
+    assert results.skipped_items == 0
+
+
 def test_get_properties_on_inventory(
     client: Albert,
     seeded_inventory: list[BaseTask],

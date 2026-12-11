@@ -128,6 +128,52 @@ def test_task_get_all_with_pagination(client: Albert, seed_prefix: str, seeded_t
         assert isinstance(task.category, str) and task.category
 
 
+@pytest.mark.parametrize(
+    "source_field",
+    [
+        pytest.param(["albertId"], id="id-only"),
+        pytest.param(["albertId", "name", "assignedTo"], id="without-category"),
+        pytest.param(["name"], id="without-id"),
+    ],
+)
+def test_task_search_with_source_field_keeps_results_readable(
+    client: Albert, seed_prefix: str, seeded_tasks, source_field: list[str]
+):
+    """Test that a narrow field selection still returns each task with its ID, name and category."""
+    seeded = {t.id: t for t in seeded_tasks}
+    results = poll_until(
+        lambda: [
+            t
+            for t in client.tasks.search(text=seed_prefix, source_field=source_field, max_items=50)
+            if t.id in seeded
+        ]
+    )
+    assert results, "Expected seeded tasks in the narrowed search results"
+
+    for task in results:
+        assert task.name == seeded[task.id].name
+        assert task.category == seeded[task.id].category.value
+
+
+def test_task_get_all_with_source_field_returns_full_tasks(
+    client: Albert, seed_prefix: str, seeded_tasks
+):
+    """Test that get_all returns fully populated tasks when the field selection omits the ID."""
+    seeded = {t.id: t for t in seeded_tasks}
+    tasks = poll_until(
+        lambda: [
+            t
+            for t in client.tasks.get_all(text=seed_prefix, source_field=["name"], max_items=10)
+            if t.id in seeded
+        ]
+    )
+    assert tasks, "Expected seeded tasks from get_all"
+
+    for task in tasks:
+        assert isinstance(task, BaseTask)
+        assert task.name == seeded[task.id].name
+
+
 def test_hydrated_task(client: Albert, seed_prefix: str, seeded_tasks):
     # Scope the search to this worker's live seeds: unscoped results race other
     # workers' teardown, and the search index can still hold already-deleted tasks

@@ -188,6 +188,26 @@ def test_inventory_hydration_from_search(client: Albert, seed_prefix: str, seede
         assert hydrated.name == partial.name
 
 
+def test_inventory_search_with_source_field_keeps_results_readable(
+    client: Albert, seed_prefix: str, seeded_inventory
+):
+    """Test that a field selection without the ID still returns each item with its ID."""
+    seeded = {i.id: i for i in seeded_inventory}
+    hits = poll_until(
+        lambda: [
+            p
+            for p in client.inventory.search(
+                text=seed_prefix, source_field=["name"], max_items=100
+            )
+            if f"INV{p.id}" in seeded
+        ]
+    )
+    assert hits, "Expected seeded inventory in the narrowed search results"
+
+    for p in hits:
+        assert p.name == seeded[f"INV{p.id}"].name
+
+
 def test_inventory_search_with_name_only_storage_location_filter(
     client: Albert,
     seed_prefix: str,

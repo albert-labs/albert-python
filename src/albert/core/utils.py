@@ -71,6 +71,37 @@ def ensure_list(value: T | Iterable[T] | None) -> list[T] | None:
     return [value]
 
 
+def with_required_fields(
+    source_field: str | Iterable[str] | None, *, model: type[pydantic.BaseModel]
+) -> list[str] | None:
+    """Add the fields ``model`` requires to a search's field selection.
+
+    A search limited to a few fields returns results without the other fields, and a
+    result missing a required field of ``model`` cannot be read and is skipped. Adding
+    the required fields keeps every result readable.
+
+    Parameters
+    ----------
+    source_field : str or Iterable[str], optional
+        The caller's field selection, using the platform's field names.
+    model : type[pydantic.BaseModel]
+        The model each search result is read into.
+
+    Returns
+    -------
+    list[str] or None
+        The selection followed by any required fields it lacked, under their aliases.
+        ``None`` or an empty selection is returned unchanged, since it limits nothing.
+    """
+    fields = ensure_list(source_field)
+    if not fields:
+        return fields
+    required = [
+        info.alias or name for name, info in model.model_fields.items() if info.is_required()
+    ]
+    return [*fields, *(key for key in required if key not in fields)]
+
+
 def unpack_bulk_created_items(response: requests.Response) -> list[dict[str, Any]]:
     """Unpack the created items from a bulk-operation response.
 

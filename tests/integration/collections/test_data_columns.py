@@ -128,6 +128,26 @@ def test_data_column_search(
     assert hydrated.id == hit.id
 
 
+def test_data_column_search_with_source_field_keeps_results_readable(
+    client: Albert, seed_prefix: str, seeded_data_columns: list[DataColumn]
+):
+    """Test that a field selection without the ID still returns each data column with its ID."""
+    seeded = {dc.id: dc for dc in seeded_data_columns}
+    hits = poll_until(
+        lambda: [
+            item
+            for item in client.data_columns.search(
+                text=seed_prefix, source_field=["name"], max_items=50
+            )
+            if item.id in seeded
+        ]
+    )
+    assert hits, "Expected seeded data columns in the narrowed search results"
+
+    for item in hits:
+        assert item.name == seeded[item.id].name
+
+
 def test_get_by_name(client: Albert, seeded_data_columns: list[DataColumn]):
     name = seeded_data_columns[0].name
     dc = client.data_columns.get_by_name(name=name)
