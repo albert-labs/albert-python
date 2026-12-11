@@ -6148,8 +6148,8 @@ Everything here applies to both task types. General tasks have no blocks and are
 <div class="admonition abstract">
 <p class="admonition-title">What you need to do</p>
 <ol>
-<li><a href="#1-upgrade-the-sdk">Upgrade to SDK 1.77.0 or later.</a> Older versions add blocks that
-   stay on "Loading data" in Albert, with no error.</li>
+<li><a href="#1-upgrade-the-sdk">Upgrade to SDK 1.81.0 or later.</a> SDK 1.81.0 is the minimum required
+   version, with support for increased intervals and the bug fix for enum interval values.</li>
 <li><a href="#2-update-code-that-reads-results-by-interval">If you read results by interval, match on <code>interval_row_key</code>, not <code>interval_combination</code>.</a>
    Reads now report intervals as child workflow IDs (<code>WFL...</code>), so code that compares
    them to ROW chains finds nothing.</li>
@@ -6248,20 +6248,19 @@ Everything here applies to both task types. General tasks have no blocks and are
 <div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">pip</label><label for="__tabbed_1_2">uv</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>--upgrade<span class="w"> </span><span class="s2">"albert&gt;=1.77.0"</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>--upgrade<span class="w"> </span><span class="s2">"albert&gt;=1.81.0"</span>
 </span></code></pre></div>
 </div>
 <div class="tabbed-block">
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>uv<span class="w"> </span>add<span class="w"> </span><span class="s2">"albert&gt;=1.77.0"</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>uv<span class="w"> </span>add<span class="w"> </span><span class="s2">"albert&gt;=1.81.0"</span>
 </span></code></pre></div>
 </div>
 </div>
 </div>
 <div class="admonition warning">
-<p class="admonition-title">Older SDK versions fail silently</p>
-<p>Enabling increased intervals does not upgrade your SDK. Versions before 1.77.0 save new
-blocks without generating their combinations: the block stays on "Loading data" in
-Albert and no error is raised.</p>
+<p class="admonition-title">Use SDK 1.81.0 or later</p>
+<p>Enabling increased intervals does not upgrade your SDK. SDK 1.81.0 is the minimum required
+version, with support for increased intervals and the bug fix for enum interval values.</p>
 </div>
 <h3 id="2-update-code-that-reads-results-by-interval">2. Update code that reads results by interval</h3>
 <p>Albert now stores each result under its combination's child workflow ID. All three reads
