@@ -1,6 +1,6 @@
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from albert.core.base import BaseAlbertModel
 from albert.core.shared.identifiers import InventoryId
@@ -136,7 +136,10 @@ class UnpackedInventoryListItem(BaseAlbertModel):
     """The amount contributed by this entry."""
 
     function_value: list[Any] | None = Field(default=None, alias="functionValue")
-    """Function values associated with this formula cell, when present."""
+    """Function values associated with this formula cell, when present.
+
+    The platform may send a single value instead of a list for a formula cell; a
+    single value is wrapped into a one-item list."""
 
     column_id: str | None = Field(default=None, alias="colId")
     """The identifier of the formula column this entry belongs to."""
@@ -149,6 +152,13 @@ class UnpackedInventoryListItem(BaseAlbertModel):
 
     row_id: str | None = Field(default=None, alias="rowId")
     """The identifier of the row this entry belongs to."""
+
+    @field_validator("function_value", mode="before")
+    @classmethod
+    def _wrap_single_function_value(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            return [v]
+        return v
 
 
 class UnpackedInventory(UnpackedInventoryListItem):
