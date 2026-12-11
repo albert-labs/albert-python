@@ -694,7 +694,7 @@ class SmartDatasetCompareAcrossOptionSet(BaseAlbertModel):
     """The options in the group: measure options, or aggregation levels for ``indices``."""
 
     data_type: SmartDatasetVariableDataType | None = Field(default=None)
-    """The value type shared by the group's options. ``None`` for an empty group and for ``indices``."""
+    """The value type shared by the group's options. ``None`` only when the group is empty; the platform reports index groups as ``CATEGORICAL``."""
 
 
 class SmartDatasetCompareAcrossOptions(BaseAlbertModel):

@@ -456,7 +456,7 @@ def test_measure_option_keeps_extra_keys_on_the_wire_round_trip():
 
 
 COMPARE_ACROSS_OPTIONS = {
-    "indices": {"options": ["inventory"], "data_type": None},
+    "indices": {"options": ["inventory"], "data_type": "categorical"},
     "numeric_targets": {
         "options": [MEASURE_OPTIONS["numeric_targets"][0]],
         "data_type": "numeric",
@@ -501,11 +501,11 @@ COMPARE_ACROSS_OPTIONS = {
 
 
 def test_compare_across_options_parse_index_levels_as_aggregation_members():
-    """Test that index options parse as aggregation levels, not plain text."""
+    """Test that index options parse as aggregation levels, reported as categorical."""
     options = SmartDatasetCompareAcrossOptions.model_validate(COMPARE_ACROSS_OPTIONS)
 
     assert options.indices.options == [SmartDatasetAggregateBy.INV]
-    assert options.indices.data_type is None
+    assert options.indices.data_type is SmartDatasetVariableDataType.CATEGORICAL
 
 
 def test_compare_across_options_parse_variable_options():
@@ -649,8 +649,8 @@ def test_compare_parses_a_continuous_comparison():
     assert comparison.counts[0] == (3.0, 5.0)
 
 
-def test_compare_discrete_wire_round_trip():
-    """Test that a discrete comparison serializes back to its wire shape."""
+def test_compare_discrete_over_a_variable_wire_round_trip():
+    """Test that a comparison over a variable serializes its option and bin labels back to their wire shape."""
     comparison = TypeAdapter(SmartDatasetComparison).validate_python(
         COMPARE_DISCRETE_OVER_VARIABLE
     )
