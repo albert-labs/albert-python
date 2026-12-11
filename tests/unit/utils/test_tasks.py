@@ -31,6 +31,7 @@ from albert.resources.tasks import (
     TaskInventoryInformation,
     TaskLotAllocation,
     TaskParameterAllocation,
+    TaskPatchPayload,
     TaskState,
 )
 from albert.resources.worker_jobs import WorkerJob, WorkerJobState
@@ -519,6 +520,84 @@ def test_inventory_information_unchanged_is_no_op(offline_session):
     items = [TaskInventoryInformation(inventory_id="INV1", lot_id="LOT1")]
     existing = GeneralTask(id="TAS1", name="Task", inventory_information=list(items))
     updated = GeneralTask(id="TAS1", name="Task", inventory_information=list(items))
+
+    payload = _payload(offline_session, existing=existing, updated=updated)
+
+    assert payload.data == []
+
+
+def _batch_size_tasks(*, new_item: TaskInventoryInformation) -> tuple[GeneralTask, GeneralTask]:
+    existing = GeneralTask(
+        id="TAS1",
+        name="Task",
+        inventory_information=[
+            TaskInventoryInformation(
+                inventory_id="INV1",
+                lot_id="LOT1",
+                batch_size=1.0,
+                inv_lot_unique_id="INV1#LOT1#1",
+            )
+        ],
+    )
+    updated = GeneralTask(id="TAS1", name="Task", inventory_information=[new_item])
+    return existing, updated
+
+
+def test_inventory_information_changed_batch_size_emits_update(offline_session):
+    """Test that a new batch size on a kept inventory item updates that item's batch size."""
+    existing, updated = _batch_size_tasks(
+        new_item=TaskInventoryInformation(inventory_id="INV1", lot_id="LOT1", batch_size=5.0)
+    )
+
+    payload = _payload(offline_session, existing=existing, updated=updated)
+
+    assert payload.data == [
+        {
+            "operation": PatchOperation.UPDATE,
+            "attribute": "batchSize",
+            "invLotUniqueId": "INV1#LOT1#1",
+            "oldValue": 1.0,
+            "newValue": 5.0,
+        }
+    ]
+
+
+def test_batch_size_update_keeps_inv_lot_unique_id_when_sent(offline_session):
+    """Test that a batch size update keeps the item's invLotUniqueId in the sent body."""
+    existing, updated = _batch_size_tasks(
+        new_item=TaskInventoryInformation(inventory_id="INV1", lot_id="LOT1", batch_size=5.0)
+    )
+    [datum] = _payload(offline_session, existing=existing, updated=updated).data
+
+    body = TaskPatchPayload(data=[datum], id="TAS1").model_dump(
+        mode="json", by_alias=True, exclude_none=True
+    )
+
+    assert body == {
+        "data": [
+            {
+                "operation": "update",
+                "attribute": "batchSize",
+                "invLotUniqueId": "INV1#LOT1#1",
+                "oldValue": 1.0,
+                "newValue": 5.0,
+            }
+        ],
+        "id": "TAS1",
+    }
+
+
+@pytest.mark.parametrize(
+    "new_item",
+    [
+        TaskInventoryInformation(inventory_id="INV1", lot_id="LOT1", batch_size=1.0),
+        TaskInventoryInformation(inventory_id="INV1", lot_id="LOT1"),
+    ],
+    ids=["unchanged", "unset"],
+)
+def test_inventory_information_batch_size_unchanged_or_unset_is_no_op(offline_session, new_item):
+    """Test that an equal or omitted batch size on a kept inventory item emits no operations."""
+    existing, updated = _batch_size_tasks(new_item=new_item)
 
     payload = _payload(offline_session, existing=existing, updated=updated)
 
