@@ -8,7 +8,7 @@ from albert.core.utils import find_stack_level
 
 __all__ = ["Albert", "AsyncAlbert", "AlbertClientCredentials", "AlbertSSOClient"]
 
-__version__ = "1.81.0"
+__version__ = "1.81.1"
 
 if sys.version_info[:2] == (3, 10):
     warnings.warn(
