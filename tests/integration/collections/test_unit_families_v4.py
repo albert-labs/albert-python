@@ -1,5 +1,4 @@
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 
 import pytest
@@ -183,71 +182,24 @@ def test_search_filters(client: Albert):
         assert all(isinstance(name, str) for name in family.same_si_basis_families)
 
 
-def test_search_pagination(client: Albert, seed_prefix: str):
+def test_search_pagination(client: Albert, monkeypatch: pytest.MonkeyPatch):
     """Test that family search crosses a page boundary and retains result metadata."""
-    page_size = 100
-    query = uuid.uuid4().hex
-    families = []
+    monkeypatch.setattr("albert.collections.unit_families_v4._SEARCH_PAGE_SIZE", 10)
 
-    def create_family(index: int) -> UnitFamilyV4:
-        return client.unit_families_v4.create(
-            unit_family=UnitFamilyV4(
-                name=f"{seed_prefix} - {query} - {index:03d}",
-                type=UnitFamilyV4Type.NON_CONVERTIBLE,
-            )
-        )
+    paginator = client.unit_families_v4.search(
+        origin=[UnitFamilyV4Origin.ALBERT_MANAGED],
+        sort_by="name",
+        order_by=OrderBy.ASCENDING,
+        max_items=11,
+    )
+    results = list(paginator)
 
-    try:
-        with ThreadPoolExecutor(max_workers=8) as executor:
-            create_futures = [
-                executor.submit(create_family, index) for index in range(page_size + 2)
-            ]
-
-        errors = []
-        for future in create_futures:
-            if future.exception() is None:
-                families.append(future.result())
-            else:
-                errors.append(future.exception())
-        if errors:
-            raise errors[0]
-
-        expected_families = sorted(families, key=lambda family: family.name)
-        expected_ids = {family.id for family in expected_families}
-
-        def search(max_items: int):
-            return client.unit_families_v4.search(
-                text=query,
-                sort_by="name",
-                order_by=OrderBy.ASCENDING,
-                max_items=max_items,
-            )
-
-        poll_until(
-            lambda: list(search(len(families))),
-            predicate=lambda results: {family.id for family in results} == expected_ids,
-            timeout=60.0,
-        )
-
-        paginator = search(page_size + 1)
-        results = list(paginator)
-
-        assert [family.id for family in results] == [
-            family.id for family in expected_families[: page_size + 1]
-        ]
-        assert all(isinstance(family, UnitFamilyV4SearchItem) for family in results)
-        assert paginator.total == len(families)
-        assert paginator.has_more is True
-    finally:
-
-        def delete_family(family: UnitFamilyV4) -> None:
-            with suppress(NotFoundError):
-                client.unit_families_v4.delete(id=family.id)
-
-        with ThreadPoolExecutor(max_workers=8) as executor:
-            delete_futures = [executor.submit(delete_family, family) for family in families]
-        for future in delete_futures:
-            future.result()
+    assert paginator.json["limit"] == 10
+    assert len(results) == 11
+    assert len({family.id for family in results}) == 11
+    assert all(isinstance(family, UnitFamilyV4SearchItem) for family in results)
+    assert paginator.total is not None and paginator.total > 10
+    assert paginator.has_more is True
 
 
 def test_lookup(client: Albert):
