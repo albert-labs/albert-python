@@ -630,6 +630,26 @@ def generate_adv_patch_payload(
                     }
                 )
 
+            # A kept item (same inventory and lot) whose batch size changed is updated in
+            # place; the platform rescales the batch amounts to match.
+            for key, item in updated_unique.items():
+                old_item = existing_unique.get(key)
+                if (
+                    old_item is None
+                    or "batch_size" not in item.model_fields_set
+                    or item.batch_size == old_item.batch_size
+                ):
+                    continue
+                base_payload.data.append(
+                    {
+                        "operation": PatchOperation.UPDATE,
+                        "attribute": "batchSize",
+                        "invLotUniqueId": old_item.inv_lot_unique_id,
+                        "oldValue": old_item.batch_size,
+                        "newValue": item.batch_size,
+                    }
+                )
+
             if inv_to_remove:
                 base_payload.data.append(
                     {

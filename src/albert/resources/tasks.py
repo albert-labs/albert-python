@@ -744,8 +744,17 @@ class TaskHistory(BaseAlbertModel):
     """The history events, each describing one change (its action, timestamp, acting user, and old/new values)."""
 
 
+class TaskPatchDatum(PatchDatum):
+    """One task change that targets a single inventory item, such as its batch size."""
+
+    inv_lot_unique_id: str | None = Field(default=None, alias="invLotUniqueId")
+    """The inventory item the change applies to (format ``INV...#LOT...#1``)."""
+
+
 class TaskPatchPayload(PatchPayload):
     """A payload for a PATCH request to update a Task."""
+
+    data: list[PatchDatum | TaskPatchDatum]
 
     id: str
     """The id of the Task to be updated."""
