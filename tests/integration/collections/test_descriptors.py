@@ -2,7 +2,12 @@ import pytest
 
 from albert.client import Albert
 from albert.exceptions import BadRequestError
-from albert.resources.descriptors import DescriptorFamily, NumericListDescriptorValue
+from albert.resources.descriptors import (
+    DescriptorFamily,
+    MixtureComponent,
+    MixtureInput,
+    NumericListDescriptorValue,
+)
 
 
 def test_list_descriptor_info_includes_families_and_units(client: Albert) -> None:
@@ -68,3 +73,43 @@ def test_calculate_unknown_name_is_rejected(client: Albert) -> None:
     """An unknown descriptor name is a 400 from the service."""
     with pytest.raises(BadRequestError):
         client.descriptors.calculate(smiles=["CCO"], names=["NotADescriptor"])
+
+
+@pytest.mark.xfail(
+    reason="Mixture averaging rolls out with the platform's next descriptor-service release (ML-2298)",
+    strict=False,
+)
+def test_calculate_mixtures_averages_over_composition(client: Albert) -> None:
+    """Test that a mixture's descriptors are averaged over its constituents."""
+    results = client.descriptors.calculate_mixtures(
+        mixtures=[
+            MixtureInput(
+                id="blend",
+                composition=[
+                    MixtureComponent(smiles="CCO", weight=70),
+                    MixtureComponent(smiles="O", weight=30),
+                ],
+            ),
+            MixtureInput(composition=[MixtureComponent(smiles="CCO", weight=100)]),
+        ],
+        names=["MolecularWeight"],
+    )
+    assert [r.id for r in results] == ["blend", None]
+    blend, pure = results
+    assert blend.basis.value == "mass"
+    assert len(blend.fractions) == 2
+    assert sum(blend.fractions) == pytest.approx(1.0)
+    assert pure.fractions == [1.0]
+    ethanol = client.descriptors.calculate(smiles=["CCO"], names=["MolecularWeight"])
+    assert pure.descriptors[0].value.value == pytest.approx(ethanol[0].descriptors[0].value.value)
+
+
+@pytest.mark.xfail(
+    reason="Preset membership on the descriptor catalog rolls out with the next descriptor-service release (ML-2298)",
+    strict=False,
+)
+def test_list_descriptor_info_includes_presets(client: Albert) -> None:
+    """Test that catalog entries carry their application preset tags."""
+    items = {item.name: item for item in client.descriptors.list_info(all=True)}
+    assert set(items["PrimaryAmineCount"].presets) == {"nitrogen_aminosilane", "surface_asd"}
+    assert items["MolecularWeight"].presets == []
