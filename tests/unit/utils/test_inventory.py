@@ -5,6 +5,8 @@ diff behavior in ``_build_cas_patch_operations`` and ``_split_bulk_patch_operati
 with no I/O to fake.
 """
 
+import warnings
+
 import pytest
 
 from albert.core.shared.enums import SecurityClass
@@ -34,6 +36,7 @@ from albert.utils.inventory import (
     _offset_bulk_result_indices,
     _split_bulk_create_results,
     _split_bulk_patch_operations,
+    _warn_unclassified_cas,
 )
 
 # ---------------------------------------------------------------------------
@@ -774,7 +777,7 @@ def test_build_bulk_create_item_payload_drops_formula_and_server_fields():
 
 
 def test_build_bulk_create_item_payload_slims_cas_entries():
-    """Test that CAS entries carry only id, min, and max."""
+    """Test that CAS entries use the supported slim shape."""
     item = InventoryItem(
         name="Hydrochloric Acid",
         category=InventoryCategory.RAW_MATERIALS,
@@ -786,13 +789,24 @@ def test_build_bulk_create_item_payload_slims_cas_entries():
                 max=0.6,
                 target=0.45,
                 cas_category="trade_secret",
-                classification_type="Harmonised C&L",
+                type="Notified C&L",
+                classification_type="Notified C&L",
                 substance_id="SUB1",
-            )
+            ),
+            CasAmount(id="CAS2", min=0.1, max=0.2),
         ],
     )
 
-    assert _build_bulk_create_item_payload(item)["Cas"] == [{"id": "CAS1", "min": 0.3, "max": 0.6}]
+    assert _build_bulk_create_item_payload(item)["Cas"] == [
+        {
+            "id": "CAS1",
+            "min": 0.3,
+            "max": 0.6,
+            "type": "Notified C&L",
+            "classificationType": "Notified C&L",
+        },
+        {"id": "CAS2", "min": 0.1, "max": 0.2},
+    ]
 
 
 def test_build_bulk_create_item_payload_omits_empty_child_lists():
@@ -888,3 +902,89 @@ def test_split_bulk_create_results_unwraps_wrapped_partial():
 
     assert created == [{"index": 0, "albertId": "INVA1"}]
     assert failed == [{"index": 1, "name": "Bad", "message": "Failed"}]
+
+
+# ---------------------------------------------------------------------------
+# _warn_unclassified_cas
+# ---------------------------------------------------------------------------
+
+
+def test_warn_unclassified_cas_names_item_cas_and_missing_fields():
+    """Test that an unclassified CAS entry warns with the item, CAS, and fields to set."""
+    results = [
+        {
+            "albertId": "INVA1",
+            "warnings": [
+                {"label": "Cas", "casId": "CAS1", "fields": ["type", "classificationType"]}
+            ],
+        }
+    ]
+
+    with pytest.warns(UserWarning) as record:
+        _warn_unclassified_cas(results)
+
+    assert len(record) == 1
+    assert str(record[0].message) == (
+        "Some CAS entries were saved without a classification: "
+        "item INVA1, CAS CAS1 (missing type and classification_type). "
+        "Set type and classification_type on each CasAmount to the values "
+        "on the chosen CAS record."
+    )
+    assert record[0].filename == __file__
+
+
+def test_warn_unclassified_cas_lists_every_entry_in_one_warning():
+    """Test that unclassified CAS entries across several items share one warning."""
+    results = [
+        {
+            "albertId": "INVA1",
+            "warnings": [{"label": "Cas", "casId": "CAS1", "fields": ["classificationType"]}],
+        },
+        {"albertId": "INVA2"},
+        {
+            "albertId": "INVA3",
+            "warnings": [{"label": "Cas", "casId": "CAS3", "fields": ["type"]}],
+        },
+    ]
+
+    with pytest.warns(UserWarning) as record:
+        _warn_unclassified_cas(results)
+
+    assert len(record) == 1
+    assert str(record[0].message) == (
+        "Some CAS entries were saved without a classification: "
+        "item INVA1, CAS CAS1 (missing classification_type); "
+        "item INVA3, CAS CAS3 (missing type). "
+        "Set type and classification_type on each CasAmount to the values "
+        "on the chosen CAS record."
+    )
+
+
+def test_warn_unclassified_cas_reads_item_id_from_id_key():
+    """Test that an item identified by ``id`` instead of ``albertId`` is named."""
+    results = [
+        {
+            "id": "INVA1",
+            "warnings": [{"label": "Cas", "casId": "CAS1", "fields": ["type"]}],
+        }
+    ]
+
+    with pytest.warns(UserWarning, match=r"item INVA1, CAS CAS1 \(missing type\)"):
+        _warn_unclassified_cas(results)
+
+
+@pytest.mark.parametrize(
+    "results",
+    [
+        pytest.param([], id="no-results"),
+        pytest.param([{"albertId": "INVA1"}], id="no-warnings-key"),
+        pytest.param([{"albertId": "INVA1", "warnings": []}], id="empty-warnings"),
+        pytest.param([{"albertId": "INVA1", "warnings": None}], id="null-warnings"),
+    ],
+)
+def test_warn_unclassified_cas_silent_when_nothing_unclassified(results):
+    """Test that no warning is raised when every CAS entry was saved with a classification."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+
+        _warn_unclassified_cas(results)

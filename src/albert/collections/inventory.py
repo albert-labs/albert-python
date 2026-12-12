@@ -58,6 +58,7 @@ from albert.utils.inventory import (
     _offset_bulk_result_indices,
     _split_bulk_create_results,
     _split_bulk_patch_operations,
+    _warn_unclassified_cas,
 )
 from albert.utils.tags import resolve_tags, unique_tags
 
@@ -385,9 +386,10 @@ class InventoryCollection(BaseCollection):
         inventory_item : InventoryItem
             The item to create. ``name`` and ``category`` are required. For raw
             materials, set ``company`` to the manufacturing Company and ``cas`` to
-            the relevant CAS numbers. Volume items (``unit_category="volume"``)
-            require a positive ``density`` at creation. Formula items require
-            ``project_id``.
+            the relevant CAS numbers, each with ``type`` and
+            ``classification_type`` set from the chosen CAS record. Volume items
+            (``unit_category="volume"``) require a positive ``density`` at
+            creation. Formula items require ``project_id``.
         avoid_duplicates : bool, optional
             When True (default), if an item with the same name and company already
             exists, that existing item is returned instead of creating a duplicate.
@@ -398,6 +400,17 @@ class InventoryCollection(BaseCollection):
         -------
         InventoryItem
             The newly created item, populated with its assigned Inventory ID.
+
+        Raises
+        ------
+        BadRequestError
+            If a CAS entry's ``type`` or ``classification_type`` is not a
+            supported value.
+
+        Warns
+        -----
+        UserWarning
+            If a CAS entry was saved without ``type`` or ``classification_type``.
         """
         if inventory_item.tags:
             inventory_item.tags = resolve_tags(session=self.session, tags=inventory_item.tags)
@@ -418,9 +431,11 @@ class InventoryCollection(BaseCollection):
             self.base_path,
             json=inventory_item.model_dump(by_alias=True, exclude_none=True, mode="json"),
         )
+        created = response.json()
+        _warn_unclassified_cas([created])
 
         # ACL is populated after the create response is sent by the API.
-        return self.get_by_id(id=response.json()["albertId"])
+        return self.get_by_id(id=created["albertId"])
 
     def _resolve_bulk_create_entities(self, *, inventory_items: list[InventoryItem]) -> None:
         """Resolve tags and companies on every item to saved entities carrying ids.
@@ -504,7 +519,14 @@ class InventoryCollection(BaseCollection):
             each entry's ``index`` is the item's position in
             ``inventory_items``. A failed entry with ``needsCleanup`` set may
             have left a partially created record under its ``id``; delete it
-            before retrying that item.
+            before retrying that item. An item fails if a CAS entry's ``type``
+            or ``classification_type`` is not a supported value.
+
+        Warns
+        -----
+        UserWarning
+            If a CAS entry of a created item was saved without ``type`` or
+            ``classification_type``.
 
         Notes
         -----
@@ -543,6 +565,7 @@ class InventoryCollection(BaseCollection):
             failed_items.extend(_offset_bulk_result_indices(chunk_failed, start))
         created_items.sort(key=lambda entry: entry["index"])
         failed_items.sort(key=lambda entry: entry["index"])
+        _warn_unclassified_cas(created_items)
         if failed_items:
             raise AlbertPartialError(
                 f"Bulk inventory create completed with item failures: "
