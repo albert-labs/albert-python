@@ -3,6 +3,7 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import Any, Literal
 
+from pydantic import ValidationError
 from requests.exceptions import RequestException
 
 from albert.collections.attachments import AttachmentCollection
@@ -291,8 +292,13 @@ def build_task_metadata(
                     wf_resp = None
 
                 if wf_resp is not None and wf_resp.status_code == 200:
-                    workflow_id = wf_id
-                    parameter_groups = _fixed_parameter_groups(workflow=wf_resp.json())
+                    try:
+                        parameter_groups = _fixed_parameter_groups(workflow=wf_resp.json())
+                        workflow_id = wf_id
+                    except (ValidationError, AttributeError, TypeError, ValueError) as e:
+                        logger.warning(
+                            "Could not map fixed parameters for workflow %s: %s", wf_id, e
+                        )
 
                 row_key_to_values: dict[str, list[str | None]] = {}
                 try:

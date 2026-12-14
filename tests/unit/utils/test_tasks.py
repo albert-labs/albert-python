@@ -1339,6 +1339,42 @@ def test_build_task_metadata_v2_failed_workflow_fetch_omits_fields():
     assert payload["dataTemplateName"] == "Tensile"
 
 
+def test_build_task_metadata_v2_keeps_numeric_and_bool_values_as_is():
+    """Test that int, float and bool values are not coerced to strings."""
+    workflow = {
+        "ParameterGroups": [
+            {
+                "id": "PRG1",
+                "name": "G",
+                "Parameters": [
+                    {"id": "P1", "name": "a", "rowId": "ROW1", "value": 25.0},
+                    {"id": "P2", "name": "b", "rowId": "ROW2", "value": 7},
+                    {"id": "P3", "name": "c", "rowId": "ROW3", "value": True},
+                ],
+            }
+        ]
+    }
+    payload = build_task_metadata(
+        task=_v2_task(), block_id="BLK3", filename=None, session=_FixedParamSession(workflow)
+    ).to_payload_dict()
+
+    values = [p["value"] for p in payload["parameterGroups"][0]["parameters"]]
+    assert values == [25.0, 7, True]
+    assert [type(v) for v in values] == [float, int, bool]
+
+
+def test_build_task_metadata_v2_malformed_workflow_omits_fields():
+    """Test that an unexpected workflow shape omits workflowId and parameterGroups."""
+    workflow = {"ParameterGroups": [{"name": "no id", "Parameters": "not a list"}]}
+    payload = build_task_metadata(
+        task=_v2_task(), block_id="BLK3", filename=None, session=_FixedParamSession(workflow)
+    ).to_payload_dict()
+
+    assert "workflowId" not in payload
+    assert "parameterGroups" not in payload
+    assert payload["dataTemplateName"] == "Tensile"
+
+
 def test_build_task_metadata_v1_payload_has_no_v2_parameter_fields():
     """Test that the v1 payload does not carry the new v2 fields."""
     block = Block(

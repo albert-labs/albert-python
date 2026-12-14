@@ -1073,8 +1073,10 @@ class TaskMetadataFixedParameter(BaseAlbertModel):
     row_id: str | None = Field(default=None, alias="rowId")
     short_name: str | None = Field(default=None, alias="shortName")
     category: str | None = None
-    value: str | TaskMetadataValueItem | None = None
-    """Passed through unchanged: a string, an ``{id, name}`` object for Special parameters, or None."""
+    value: str | int | float | bool | TaskMetadataValueItem | None = Field(
+        default=None, union_mode="smart"
+    )
+    """Passed through unchanged: a string, a number or bool, an ``{id, name}`` object for Special parameters, or None."""
 
 
 class TaskMetadataFixedParameterGroup(BaseAlbertModel):
