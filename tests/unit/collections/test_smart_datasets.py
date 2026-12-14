@@ -14,7 +14,9 @@ from albert.resources.smart_datasets import (
     SmartDataset,
     SmartDatasetAggregateBy,
     SmartDatasetBuildState,
+    SmartDatasetMeasureOption,
     SmartDatasetObjective,
+    SmartDatasetVariableDataType,
 )
 from albert.resources.targets import ComparisonOperator, NumericRange
 
@@ -189,3 +191,92 @@ def test_query_body_keeps_an_empty_list():
     )
 
     assert body == {"aggregate_by": "workflow", "primary_samples": [], "reference_samples": ["K1"]}
+
+
+def _measure() -> SmartDatasetMeasureOption:
+    return SmartDatasetMeasureOption(
+        type="property",
+        data_type=SmartDatasetVariableDataType.NUMERIC,
+        name="TAR1",
+        key="PropertyVariable#TAR1",
+    )
+
+
+def test_compare_body_serializes_a_variable_option_by_its_key_shape():
+    """Test that a variable compare-across option is sent in its wire shape."""
+    body = SmartDatasetCollection._compare_body(
+        measure=_measure(),
+        compare_across=SmartDatasetMeasureOption(
+            type="parameter",
+            data_type=SmartDatasetVariableDataType.CATEGORICAL,
+            name="PRG1#PRM2",
+            key="ParameterVariable#PRG1#PRM2",
+        ),
+        aggregate_by=SmartDatasetAggregateBy.WFL,
+    )
+
+    assert body == {
+        "measure": {
+            "type": "property",
+            "data_type": "numeric",
+            "name": "TAR1",
+            "key": "PropertyVariable#TAR1",
+        },
+        "compare_across": {
+            "type": "parameter",
+            "data_type": "categorical",
+            "name": "PRG1#PRM2",
+            "key": "ParameterVariable#PRG1#PRM2",
+        },
+        "aggregate_by": "workflow",
+    }
+
+
+def test_compare_body_sends_an_aggregation_level_by_its_platform_name():
+    """Test that an aggregation level compare-across is sent as its platform name."""
+    body = SmartDatasetCollection._compare_body(
+        measure=_measure(),
+        compare_across=SmartDatasetAggregateBy.INV,
+        aggregate_by=SmartDatasetAggregateBy.LOT,
+    )
+
+    assert body["compare_across"] == "inventory"
+    assert body["aggregate_by"] == "lot"
+
+
+def test_compare_body_preserves_extra_option_keys():
+    """Test that extra option keys (e.g. a target-met flag's target) are kept."""
+    body = SmartDatasetCollection._compare_body(
+        measure=_measure(),
+        compare_across=SmartDatasetMeasureOption.model_validate(
+            {
+                "type": "target_met",
+                "data_type": "boolean",
+                "target": "TAR1",
+                "key": "TargetMet#TAR1",
+            }
+        ),
+        aggregate_by=SmartDatasetAggregateBy.WFL,
+    )
+
+    assert body["compare_across"]["target"] == "TAR1"
+
+
+@pytest.mark.parametrize(
+    "parent_id, expected",
+    [
+        ("PRO1", {"parentId": "PRO1"}),
+        (None, {}),
+    ],
+)
+def test_compare_body_sends_the_parent_id_only_when_set(parent_id, expected):
+    """Test that the parent project ID is sent as parentId, and left out when unset."""
+    body = SmartDatasetCollection._compare_body(
+        measure=_measure(),
+        compare_across=SmartDatasetAggregateBy.WFL,
+        aggregate_by=SmartDatasetAggregateBy.WFL,
+        parent_id=parent_id,
+    )
+
+    assert body.items() >= expected.items()
+    assert ("parentId" in body) is (parent_id is not None)
