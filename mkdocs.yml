@@ -295,6 +295,7 @@ nav:
       - Projects: examples/projects.md
       - SDS: examples/sds.md
       - Tasks: examples/tasks.md
+      - Task Templates: examples/task_templates.md
       - Teams: examples/teams.md
 
 validation:
