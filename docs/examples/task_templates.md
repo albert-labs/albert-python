@@ -2,7 +2,7 @@
 
 Custom task templates store reusable defaults for Property, Batch, and General tasks. Creating a task from one involves reading the template, mapping its settings into a new task, and then creating that task.
 
-A task template is different from a data template. A task template supplies task defaults such as the project, location, assignee, inventories, workflows, and data templates. A data template defines the columns of result data captured by a Property or Batch task block.
+A task template is different from a data template. A task template supplies task defaults such as the project, location, assignee, inventories, workflows, and data templates. A data template defines the columns of result data captured by a Property task block.
 
 !!! warning "Template lineage does not apply template settings"
     Setting `sources` on a task records which template the task came from. It does not copy the template's settings into the task. The examples below map those settings explicitly and then set `sources` to preserve the lineage.
@@ -75,6 +75,8 @@ The example uses `create_with_combinations` when the template contains increased
         raise TypeError(f"{TEMPLATE_ID} is not a Property task template.")
     if not data.blocks:
         raise ValueError("The Property task template has no blocks.")
+    if not data.inventories:
+        raise ValueError("The Property task template has no inventory entries.")
     if any(
         workflow.combination
         for template_block in data.blocks
@@ -117,7 +119,7 @@ The example uses `create_with_combinations` when the template contains increased
         due_date=data.due_date,
         notes=data.notes,
         tags=data.tags,
-        inventory_information=task_inventories(data.inventories) or None,
+        inventory_information=task_inventories(data.inventories),
         entity_type=entity_type,
         blocks=blocks,
         sources=[TaskSource(id=TEMPLATE_ID, type=TaskSourceType.TEMPLATE)],
