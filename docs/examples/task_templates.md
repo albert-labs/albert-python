@@ -90,9 +90,7 @@ The example uses `create_with_combinations` when the template contains increased
     blocks = []
     for template_block in data.blocks:
         if len(template_block.datatemplate or []) != 1 or not template_block.workflow:
-            raise ValueError(
-                "Each template block needs one data template and at least one workflow."
-            )
+            raise ValueError("Each template block needs one data template and at least one workflow.")
         blocks.append(
             TaskBlock(
                 data_template=[{"id": template_block.datatemplate[0].id}],
@@ -106,9 +104,7 @@ The example uses `create_with_combinations` when the template contains increased
     task_name = data.name or template.name
     parent_id = data.project.id if data.project else None
     entity_type = (
-        {"id": template.entity_type.id}
-        if template.entity_type and template.entity_type.id
-        else None
+        {"id": template.entity_type.id} if template.entity_type and template.entity_type.id else None
     )
     property_task = PropertyTask(
         name=task_name,
@@ -166,9 +162,7 @@ This example copies the template's inventories, batch size unit, and workflows. 
     task_name = data.name or template.name
     parent_id = data.project.id if data.project else None
     entity_type = (
-        {"id": template.entity_type.id}
-        if template.entity_type and template.entity_type.id
-        else None
+        {"id": template.entity_type.id} if template.entity_type and template.entity_type.id else None
     )
     batch_task = BatchTask(
         name=task_name,
@@ -181,9 +175,7 @@ This example copies the template's inventories, batch size unit, and workflows. 
         tags=data.tags,
         inventory_information=inventories,
         entity_type=entity_type,
-        batch_size_unit=(
-            BatchSizeUnit(data.batch_size_unit) if data.batch_size_unit else None
-        ),
+        batch_size_unit=(BatchSizeUnit(data.batch_size_unit) if data.batch_size_unit else None),
         workflows=workflows,
         sources=[TaskSource(id=TEMPLATE_ID, type=TaskSourceType.TEMPLATE)],
     )
@@ -212,9 +204,7 @@ This example also copies the General template's metadata and parent ID. A locati
     task_name = data.name or template.name
     parent_id = data.parent_id or (data.project.id if data.project else None)
     entity_type = (
-        {"id": template.entity_type.id}
-        if template.entity_type and template.entity_type.id
-        else None
+        {"id": template.entity_type.id} if template.entity_type and template.entity_type.id else None
     )
     general_task = GeneralTask(
         name=task_name,
