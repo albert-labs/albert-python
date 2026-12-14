@@ -4,6 +4,7 @@ from contextlib import suppress
 import pytest
 
 from albert import Albert
+from albert.core.shared.enums import OrderBy
 from albert.exceptions import AlbertException, NotFoundError
 from albert.resources.custom_templates import CustomTemplate, NotebookData, TemplateCategory
 from albert.resources.notebooks import (
@@ -95,14 +96,21 @@ def test_update_block_content_with_empty_text(client: Albert, seeded_notebook: N
     assert updated_notebook.blocks[-1].content.text is None
 
 
-def test_search(client: Albert, seed_prefix: str, seeded_notebooks: list[Notebook]):
-    """Test search finds seeded notebook block content scoped to the seed project."""
+@pytest.mark.parametrize("sort_by", [None, "name", "createdAt", "updatedAt"])
+def test_search(
+    client: Albert, seed_prefix: str, seeded_notebooks: list[Notebook], sort_by: str | None
+):
+    """Test search finds seeded notebook block content with and without sorting."""
     nb = seeded_notebooks[0]
     hits = poll_until(
         lambda: [
             hit
             for hit in client.notebooks.search(
-                text=seed_prefix, project_id=nb.parent_id, max_items=50
+                text=seed_prefix,
+                project_id=nb.parent_id,
+                sort_by=sort_by,
+                order=OrderBy.DESCENDING,
+                max_items=50,
             )
             if hit.notebook_id == nb.id and hit.block_id
         ]
