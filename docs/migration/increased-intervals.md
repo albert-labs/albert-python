@@ -235,6 +235,21 @@ it when you want to retry generation for the failed blocks.
     Albert representative if you have not received it. `import_results` does not support
     Batch tasks; use `batch_data` for those.
 
+    The newer metadata also carries three optional fields so scripts can check file values
+    against parameters set once on the block:
+
+    - `workflowId`: the block's FINAL workflow ID.
+    - `dataTemplateName`: the name of the block's data template.
+    - `parameterGroups`: the block's fixed parameters in workflow order, as
+      `{id, name, parameters: [{id, name, rowId, shortName, category, value}]}`. Intervalized
+      parameters are left out because they are already in `intervals`. `value` is passed
+      through as Albert returns it: a string such as `"25.0"`, an `{id, name}` object for
+      Special parameters, or `null`. Inactive groups are kept, and a group with no fixed
+      parameters has `parameters: []`.
+
+    If Albert cannot return the workflow, the SDK logs a warning and omits `workflowId` and
+    `parameterGroups`; `dataTemplateName` is still sent.
+
 ## Workflow changes and barcodes
 
 When you change a block's workflow with `update_block_workflow`:
