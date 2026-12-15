@@ -64,7 +64,7 @@ class ReportCollection(BaseCollection):
     Methods
     -------
     get_report(category, report_type_id, input_data=None) -> ReportInfo
-        Run a report of any category and return its results.
+        Run an analytics or datascience report and return its results.
     get_analytics_report(report_type_id, input_data=None) -> ReportInfo
         Run an analytics report and return its results.
     get_datascience_report(report_type_id, input_data=None) -> ReportInfo
@@ -304,10 +304,13 @@ class ReportCollection(BaseCollection):
             )
 
     @staticmethod
-    def _report_input_data(input_data: dict[str, Any] | None) -> dict[str, list[Any]] | None:
-        """Return filter values as lists, the form a saved report stores them in."""
+    def _report_input_data(input_data: dict[str, Any] | None) -> dict[str, list[Any]]:
+        """Return filter values as lists, the form a saved report stores them in.
+
+        No input becomes an empty mapping: a report saved without one is not run.
+        """
         if input_data is None:
-            return None
+            return {}
         return {
             key: ensure_list(value) or [] for key, value in input_data.items() if value is not None
         }

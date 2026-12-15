@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from albert.client import Albert
+from albert.exceptions import NotFoundError
 from albert.resources.inventory import InventoryItem
 from albert.resources.projects import Project
 from albert.resources.reports import (
@@ -78,7 +79,5 @@ def test_run_report_runs_a_qualified_reports_category_template(client: Albert):
 
     assert report.report_type_id == template.id
     assert isinstance(report.report, list)
-    saved = [
-        hit for hit in client.reports.search(report_type=template.name) if hit.id == report.id
-    ]
-    assert not saved, "run_report must not leave a saved report"
+    with pytest.raises(NotFoundError):
+        client.reports.get_full_report(report_id=report.id)

@@ -37,6 +37,6 @@ def test_report_input_data_drops_unset_filters():
     }
 
 
-def test_report_input_data_keeps_no_input_as_none():
-    """Test that no input stays None."""
-    assert ReportCollection._report_input_data(None) is None
+def test_report_input_data_turns_no_input_into_an_empty_mapping():
+    """Test that no input becomes an empty mapping, so the report still runs."""
+    assert ReportCollection._report_input_data(None) == {}
