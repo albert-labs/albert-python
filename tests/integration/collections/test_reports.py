@@ -55,3 +55,30 @@ def test_get_raw_dataframe(
     full_report = client.reports.get_full_report(id=seeded_reports[0].id)
     df = full_report.get_raw_dataframe()
     assert isinstance(df, pd.DataFrame)
+
+
+def test_run_report_runs_a_qualified_reports_category_template(client: Albert):
+    """Test run_report runs Inventory Minimums by its qualified ID and keeps no saved copy."""
+    template = next(
+        (
+            t
+            for t in client.report_templates.get_all()
+            if t.id and "#" in t.id and t.name == "Inventory Minimums"
+        ),
+        None,
+    )
+    location = next(iter(client.locations.get_all(max_items=1)), None)
+    if template is None or location is None:
+        pytest.skip("Inventory Minimums template or a location missing in testing environment")
+
+    report = client.reports.run_report(
+        report_type_id=template.id,
+        input_data={"location": [location.id], "minimumBelow": ["No"]},
+    )
+
+    assert report.report_type_id == template.id
+    assert isinstance(report.report, list)
+    saved = [
+        hit for hit in client.reports.search(report_type=template.name) if hit.id == report.id
+    ]
+    assert not saved, "run_report must not leave a saved report"

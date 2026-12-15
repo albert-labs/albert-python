@@ -1,5 +1,6 @@
 from albert.collections.base import BaseCollection
 from albert.core.session import AlbertSession
+from albert.exceptions import AlbertException
 from albert.resources.report_templates import (
     ReportTemplate,
     ReportTemplateCategory,
@@ -76,19 +77,36 @@ class ReportTemplateCollection(BaseCollection):
         Parameters
         ----------
         id : str
-            The ID of the report template to retrieve. Fully qualified IDs
-            (``ALB#RET40``) are normalized to the bare form automatically.
+            The ID of the report template to retrieve, bare (``RET22``) or qualified
+            (``ALB#RET25``). A qualified ID and its bare form are different templates.
 
         Returns
         -------
         ReportTemplate
             The fully populated report template.
+
+        Raises
+        ------
+        AlbertException
+            If no template has the qualified ID.
         """
-        # Fully qualified IDs (``ALB#RET40``) would truncate the URL path at ``#``.
-        id = id.rsplit("#", 1)[-1]
+        if "#" in id:
+            # A qualified ID cannot be addressed directly, and its bare form names a
+            # different template (ALB#RET25 is not RET25), so match it in the listing.
+            template = self._find_by_qualified_id(templates=self.get_all(), id=id)
+            if template is None:
+                raise AlbertException(f"No report template has the ID {id!r}.")
+            return template
         url = f"{self.base_path}/{id}"
         response = self.session.get(url)
         return ReportTemplate(**response.json())
+
+    @staticmethod
+    def _find_by_qualified_id(
+        *, templates: list[ReportTemplate], id: str
+    ) -> ReportTemplate | None:
+        """Return the template whose ID equals ``id`` exactly, or None."""
+        return next((template for template in templates if template.id == id), None)
 
     def get_all(
         self,
