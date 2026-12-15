@@ -2696,10 +2696,13 @@ class TaskCollection(BaseCollection):
         ``inventory_information``, ``metadata``, ``name``, ``priority``, ``project``,
         ``state``, ``tags``.
 
-        To change a batch task's batch size, keep the item's ``inventory_id`` and
-        ``lot_id`` in ``inventory_information`` and set a new ``batch_size``; the batch
-        amounts rescale to match. A batch size cannot change once the task is
-        ``Completed``, ``Closed`` or ``Cancelled``.
+        To change a [`BatchTask`][albert.resources.tasks.BatchTask]'s batch size, keep the
+        item's ``inventory_id`` and ``lot_id`` in ``inventory_information`` and set a new
+        ``batch_size``; the batch amounts rescale to match. A changed batch size raises
+        ``ValueError`` before anything is saved when it is ``None``, when the task is a
+        [`ReactionBatchTask`][albert.resources.tasks.ReactionBatchTask] or another
+        non-batch task, or when the task is (or is being moved to) ``Completed``,
+        ``Closed`` or ``Cancelled``.
 
         ``state`` and ``assigned_to`` are coupled: a task cannot be ``In Progress``
         (or any state beyond ``Not Started``) while unassigned, so moving an

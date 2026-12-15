@@ -22,6 +22,8 @@ from albert.resources.tasks import (
     PropertyTask,
     QuantityUsedEntry,
     QuantityUsedPatchDatum,
+    TaskCategory,
+    TaskInventoryInformation,
     TaskLotAllocation,
     TaskMetadata,
     TaskMetadataBlockdata,
@@ -517,6 +519,34 @@ def is_metadata_item_list(
     return isinstance(existing, list) or isinstance(updated, list)
 
 
+# The platform supports batch size changes on Batch tasks only; Reaction Batch tasks refuse them.
+_BATCH_SIZE_CATEGORIES = {TaskCategory.BATCH, TaskCategory.BATCH_WITH_QC}
+# The platform refuses batch size changes once a task reaches one of these states.
+_BATCH_SIZE_LOCKED_STATES = {TaskState.COMPLETED, TaskState.CLOSED, TaskState.CANCELLED}
+
+
+def _check_batch_size_change(
+    *, existing: BaseTask, updated: BaseTask, item: TaskInventoryInformation
+) -> None:
+    """Raise when the platform would refuse a batch size change on this task."""
+    if item.batch_size is None:
+        raise ValueError(
+            f"Inventory item '{item.inventory_id}' needs a batch size; it cannot be cleared."
+        )
+    category = getattr(existing, "category", None)
+    if category not in _BATCH_SIZE_CATEGORIES:
+        name = getattr(category, "value", category)
+        raise ValueError(f"Batch size can only be changed on a Batch task, not {name}.")
+    states = {existing.state}
+    if "state" in updated.model_fields_set:
+        states.add(updated.state)
+    locked = states & _BATCH_SIZE_LOCKED_STATES
+    if locked:
+        raise ValueError(
+            f"Batch size cannot be changed on a task that is {sorted(locked)[0].value}."
+        )
+
+
 def generate_task_patch_payload(
     *,
     collection: BaseCollection,
@@ -640,6 +670,9 @@ def generate_adv_patch_payload(
                     or item.batch_size == old_item.batch_size
                 ):
                     continue
+                # Refuse before anything is written: update() applies operations one by
+                # one, so a batch size the platform rejects would leave earlier ones saved.
+                _check_batch_size_change(existing=existing, updated=updated, item=item)
                 base_payload.data.append(
                     {
                         "operation": PatchOperation.UPDATE,
