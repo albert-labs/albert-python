@@ -639,9 +639,9 @@ class DesignSpaceCollection(BaseCollection):
         The inventory is what a rule can reference: the space's groups (the platform
         tags its ingredients carry, plus its local labels) with their member
         ingredients, the numeric properties its ingredients carry, and its price
-        columns, one per location plus the mean price. Groups, properties and prices
-        carry ``coverage`` where the space's ingredients only partly have them, and
-        ``names`` gives the display name of every key.
+        columns, one per location plus the mean price. Properties and prices carry
+        ``coverage``: how many of the space's ingredients have a value. ``names``
+        gives the display name of every key.
 
         !!! example
             ```python

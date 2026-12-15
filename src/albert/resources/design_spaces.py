@@ -752,9 +752,9 @@ class DesignSpaceInventory(BaseAlbertModel):
     """The effective inventory of a design space: its groups, properties and prices.
 
     Computed by the platform on every call from the live inventory table, so it matches
-    what feasibility checks and samples see. A rule can only reference what is listed
-    here: ``groups`` for label rules, ``properties`` for property rules and
-    ``prices`` for price rules.
+    what feasibility checks and samples see. These are the options a rule can draw on:
+    ``groups`` for label rules, ``properties`` for property rules and ``prices`` for
+    price rules.
     """
 
     groups: list[DesignSpaceInventoryGroup]
