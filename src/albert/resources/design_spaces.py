@@ -713,6 +713,66 @@ class DesignSpaceReferences(DesignReferences):
     """What references an ID in a design space. Powers safe removal."""
 
 
+class DesignSpaceInventoryGroup(BaseAlbertModel):
+    """A group of ingredients in a design space's effective inventory."""
+
+    key: str
+    """The group key: a platform tag (format ``TAG...``) or a local label
+    (``local:...``)."""
+
+    members: list[str]
+    """The group's member ingredients (format ``INV...``), limited to the space's own
+    ingredients. Empty for a tag a rule references but no ingredient in the space
+    carries."""
+
+
+class DesignSpaceInventoryProperty(BaseAlbertModel):
+    """A numeric property carried by a design space's ingredients."""
+
+    key: str
+    """The property's attribute ID (format ``ATR...``). Only numeric properties are
+    listed; a property rule cannot use a categorical one."""
+
+    coverage: int
+    """How many of the space's ingredients carry a value for the property."""
+
+
+class DesignSpaceInventoryPrice(BaseAlbertModel):
+    """A price column carried by a design space's ingredients."""
+
+    location: str | None = Field(default=None)
+    """The price location (format ``LOC...``). ``None`` is the location-independent
+    mean price."""
+
+    coverage: int
+    """How many of the space's ingredients carry a value for the price."""
+
+
+class DesignSpaceInventory(BaseAlbertModel):
+    """The effective inventory of a design space: its groups, properties and prices.
+
+    Computed by the platform on every call from the live inventory table, so it matches
+    what feasibility checks and samples see. A rule can only reference what is listed
+    here: ``groups`` for label rules, ``properties`` for property rules and
+    ``prices`` for price rules.
+    """
+
+    groups: list[DesignSpaceInventoryGroup]
+    """The space's groups: the platform tags its ingredients carry and its local
+    labels, each with its member ingredients."""
+
+    properties: list[DesignSpaceInventoryProperty]
+    """The numeric properties the space's ingredients carry, with coverage."""
+
+    prices: list[DesignSpaceInventoryPrice]
+    """The space's price columns, one per location plus the mean price, with
+    coverage."""
+
+    names: dict[str, str]
+    """The display name of every key in the inventory, keyed by id. A property's name
+    carries its unit."""
+
+
 class DesignSpaceApplyResponse(DesignSpaceDescriptions):
     """The result of applying builder operations to a draft design space, with the
     constraint descriptions and names of the result."""
