@@ -2,12 +2,15 @@
 Tests for the FullAnalyticalReport resource and related functionality.
 """
 
+from contextlib import suppress
+
 import pandas as pd
 import pytest
 
 from albert.client import Albert
-from albert.exceptions import NotFoundError
-from albert.resources.inventory import InventoryItem
+from albert.exceptions import BadRequestError, NotFoundError
+from albert.resources.inventory import InventoryCategory, InventoryItem, InventoryMinimum
+from albert.resources.locations import Location
 from albert.resources.projects import Project
 from albert.resources.reports import (
     FullAnalyticalReport,
@@ -58,8 +61,25 @@ def test_get_raw_dataframe(
     assert isinstance(df, pd.DataFrame)
 
 
-def test_run_report_runs_a_qualified_reports_category_template(client: Albert):
-    """Test run_report runs Inventory Minimums by its qualified ID and keeps no saved copy."""
+def _row_has(row: dict, value: object) -> bool:
+    """Return whether any cell in a report row equals ``value``, as text or as a number."""
+    for cell in row.values():
+        if cell == value or str(cell) == str(value):
+            return True
+        try:
+            if float(cell) == float(value):
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
+def test_run_report_lists_an_item_below_its_minimum(
+    client: Albert,
+    seed_prefix: str,
+    seeded_locations: list[Location],
+):
+    """Test run_report runs Inventory Minimums by its qualified ID and returns a below-minimum row."""
     template = next(
         (
             t
@@ -68,16 +88,44 @@ def test_run_report_runs_a_qualified_reports_category_template(client: Albert):
         ),
         None,
     )
-    location = next(iter(client.locations.get_all(max_items=1)), None)
-    if template is None or location is None:
-        pytest.skip("Inventory Minimums template or a location missing in testing environment")
-
-    report = client.reports.run_report(
-        report_type_id=template.id,
-        input_data={"location": [location.id], "minimumBelow": ["No"]},
+    if template is None:
+        pytest.skip("Inventory Minimums template missing in testing environment")
+    location = seeded_locations[0]
+    minimum = 10.0
+    # A new item has no stock, so it is below its minimum at this location.
+    item = client.inventory.create(
+        inventory_item=InventoryItem(
+            name=f"{seed_prefix} - below minimum",
+            category=InventoryCategory.RAW_MATERIALS,
+            company="SDK Reports Test Co",
+            minimum=[InventoryMinimum(minimum=minimum, id=location.id)],
+        )
     )
+    runs: list[FullAnalyticalReport] = []
 
-    assert report.report_type_id == template.id
-    assert isinstance(report.report, list)
-    with pytest.raises(NotFoundError):
-        client.reports.get_full_report(report_id=report.id)
+    def run() -> list[dict]:
+        runs.append(
+            client.reports.run_report(
+                report_type_id=template.id,
+                input_data={"location": [location.id], "minimumBelow": ["Yes"]},
+                name=f"{seed_prefix} - Inventory Minimums run",
+            )
+        )
+        return runs[-1].report or []
+
+    try:
+        rows = poll_until(
+            run,
+            predicate=lambda rows: any(
+                _row_has(row, item.id) or _row_has(row, item.name) for row in rows
+            ),
+        )
+        row = next(row for row in rows if _row_has(row, item.id) or _row_has(row, item.name))
+        assert _row_has(row, minimum), f"row has no minimum of {minimum}: {row}"
+        assert runs[-1].report_type_id == template.id
+        for report in runs:
+            with pytest.raises(NotFoundError):
+                client.reports.get_full_report(report_id=report.id)
+    finally:
+        with suppress(NotFoundError, BadRequestError):
+            client.inventory.delete(id=item.id)
