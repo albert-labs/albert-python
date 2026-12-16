@@ -607,7 +607,9 @@ class DesignSpace(_DesignRecord):
     the service on every edit; read only."""
 
     version: int | None = Field(default=None)
-    """Optimistic-concurrency counter, checked on every write."""
+    """Optimistic-concurrency counter, checked on every write. Pass it as ``version`` to
+    [`apply`][albert.collections.design_spaces.DesignSpaceCollection.apply] to refuse the
+    edit if the space has changed since it was read."""
 
     created: AuditFields | None = Field(default=None, alias="created", frozen=True)
     """Audit fields for the creation of the design space."""
@@ -972,3 +974,7 @@ class DesignSpaceOperationsRequest(BaseAlbertModel):
 
     dry_run: bool = Field(default=False, alias="dryRun")
     """Compute the would-be result without saving it."""
+
+    version: int | None = Field(default=None, ge=1)
+    """The ``version`` of the space the caller last read. When set, a space that has changed
+    since is refused and nothing is applied."""
