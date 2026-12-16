@@ -931,3 +931,15 @@ def test_an_inventory_tolerates_keys_this_version_does_not_model():
     )
 
     assert inventory.groups == [DesignSpaceInventoryGroup(key="TAG001", members=[])]
+
+
+def test_an_inventory_group_rejects_a_member_that_is_not_an_inventory_id():
+    """Test that a group member must be an inventory ID (format ``INV...``)."""
+    with pytest.raises(ValidationError):
+        DesignSpaceInventoryGroup(key="TAG001", members=["TAG001"])
+
+
+def test_an_inventory_property_rejects_a_key_that_is_not_an_attribute_id():
+    """Test that a property key must be an attribute ID (format ``ATR...``)."""
+    with pytest.raises(ValidationError):
+        DesignSpaceInventoryProperty(key="TAG001", coverage=1)

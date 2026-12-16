@@ -8,6 +8,7 @@ from pydantic import ConfigDict, Field, model_serializer, model_validator
 
 from albert.core.base import BaseAlbertModel
 from albert.core.shared.identifiers import (
+    AttributeId,
     DataTemplateId,
     DesignSpaceId,
     InventoryId,
@@ -720,7 +721,7 @@ class DesignSpaceInventoryGroup(BaseAlbertModel):
     """The group key: a platform tag (format ``TAG...``) or a local label
     (``local:...``)."""
 
-    members: list[str]
+    members: list[InventoryId]
     """The group's member ingredients (format ``INV...``), limited to the space's own
     ingredients. Empty for a tag a rule references but no ingredient in the space
     carries."""
@@ -729,7 +730,7 @@ class DesignSpaceInventoryGroup(BaseAlbertModel):
 class DesignSpaceInventoryProperty(BaseAlbertModel):
     """A numeric property carried by a design space's ingredients."""
 
-    key: str
+    key: AttributeId
     """The property's attribute ID (format ``ATR...``). Only numeric properties are
     listed; a property rule cannot use a categorical one."""
 
@@ -769,8 +770,9 @@ class DesignSpaceInventory(BaseAlbertModel):
     coverage."""
 
     names: dict[str, str]
-    """The display name of every key in the inventory, keyed by id. A property's name
-    carries its unit."""
+    """The display name of every key in the response and every id the document
+    references, including group members, keyed by id. A property's name carries its
+    unit."""
 
 
 class DesignSpaceApplyResponse(DesignSpaceDescriptions):
