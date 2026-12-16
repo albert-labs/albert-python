@@ -525,26 +525,51 @@ _BATCH_SIZE_CATEGORIES = {TaskCategory.BATCH, TaskCategory.BATCH_WITH_QC}
 _BATCH_SIZE_LOCKED_STATES = {TaskState.COMPLETED, TaskState.CLOSED, TaskState.CANCELLED}
 
 
-def _check_batch_size_change(
-    *, existing: BaseTask, updated: BaseTask, item: TaskInventoryInformation
-) -> None:
-    """Raise when the platform would refuse a batch size change on this task."""
-    if item.batch_size is None:
-        raise ValueError(
-            f"Inventory item '{item.inventory_id}' needs a batch size; it cannot be cleared."
-        )
-    category = getattr(existing, "category", None)
-    if category not in _BATCH_SIZE_CATEGORIES:
-        name = getattr(category, "value", category)
-        raise ValueError(f"Batch size can only be changed on a Batch task, not {name}.")
-    states = {existing.state}
-    if "state" in updated.model_fields_set:
-        states.add(updated.state)
-    locked = states & _BATCH_SIZE_LOCKED_STATES
-    if locked:
-        raise ValueError(
-            f"Batch size cannot be changed on a task that is {sorted(locked)[0].value}."
-        )
+def _changed_batch_sizes(
+    *, existing: BaseTask, updated: BaseTask
+) -> list[tuple[TaskInventoryInformation, TaskInventoryInformation]]:
+    """Pair each kept inventory item (same inventory and lot) whose batch size the caller changed."""
+    if "inventory_information" not in updated.model_fields_set:
+        return []
+    existing_unique = {
+        f"{x.inventory_id}#{x.lot_id}": x for x in existing.inventory_information or []
+    }
+    pairs = []
+    for item in updated.inventory_information or []:
+        old_item = existing_unique.get(f"{item.inventory_id}#{item.lot_id}")
+        if (
+            old_item is None
+            or "batch_size" not in item.model_fields_set
+            or item.batch_size == old_item.batch_size
+        ):
+            continue
+        pairs.append((old_item, item))
+    return pairs
+
+
+def check_batch_size_changes(*, existing: BaseTask, updated: BaseTask) -> None:
+    """Raise ``ValueError`` when the platform would refuse a batch size change in ``updated``."""
+    for _, item in _changed_batch_sizes(existing=existing, updated=updated):
+        if item.batch_size is None:
+            raise ValueError(
+                f"Inventory item '{item.inventory_id}' needs a batch size; it cannot be cleared."
+            )
+        if item.batch_size <= 0:
+            raise ValueError(
+                f"Batch size for inventory item '{item.inventory_id}' must be greater than 0."
+            )
+        category = getattr(existing, "category", None)
+        if category not in _BATCH_SIZE_CATEGORIES:
+            name = getattr(category, "value", category)
+            raise ValueError(f"Batch size can only be changed on a Batch task, not {name}.")
+        states = {existing.state}
+        if "state" in updated.model_fields_set:
+            states.add(updated.state)
+        locked = states & _BATCH_SIZE_LOCKED_STATES
+        if locked:
+            raise ValueError(
+                f"Batch size cannot be changed on a task that is {sorted(locked)[0].value}."
+            )
 
 
 def generate_task_patch_payload(
@@ -661,18 +686,11 @@ def generate_adv_patch_payload(
                 )
 
             # A kept item (same inventory and lot) whose batch size changed is updated in
-            # place; the platform rescales the batch amounts to match.
-            for key, item in updated_unique.items():
-                old_item = existing_unique.get(key)
-                if (
-                    old_item is None
-                    or "batch_size" not in item.model_fields_set
-                    or item.batch_size == old_item.batch_size
-                ):
-                    continue
-                # Refuse before anything is written: update() applies operations one by
-                # one, so a batch size the platform rejects would leave earlier ones saved.
-                _check_batch_size_change(existing=existing, updated=updated, item=item)
+            # place; the platform rescales the batch amounts to match. Refuse before anything
+            # is written: update() applies operations one by one, so a batch size the
+            # platform rejects would leave earlier ones saved.
+            check_batch_size_changes(existing=existing, updated=updated)
+            for old_item, item in _changed_batch_sizes(existing=existing, updated=updated):
                 base_payload.data.append(
                     {
                         "operation": PatchOperation.UPDATE,

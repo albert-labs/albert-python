@@ -834,11 +834,18 @@ def test_update_batch_size_rescales_amounts(
             client.tasks.delete(id=task.id)
 
 
+@pytest.mark.parametrize("batch_size", [None, 0.0], ids=["none", "zero"])
 def test_update_refused_batch_size_writes_nothing(
-    client: Albert, seed_prefix: str, seeded_products, seeded_projects, seeded_locations
+    client: Albert,
+    seed_prefix: str,
+    seeded_products,
+    seeded_projects,
+    seeded_locations,
+    batch_size: float | None,
 ):
-    """Test that a refused batch size change raises without saving an accompanying change."""
-    name = f"{seed_prefix} - Refused Batch Size"
+    """Test that a refused batch size raises without saving a name change or a new tag."""
+    name = f"{seed_prefix} - Refused Batch Size {batch_size}"
+    tag_name = f"{seed_prefix}-refused-batch-size-{batch_size}"
     task = _create_private_batch_task(
         client,
         name=name,
@@ -849,17 +856,22 @@ def test_update_refused_batch_size_writes_nothing(
     try:
         task = client.tasks.get_by_id(id=task.id)
         task.name = f"{name} renamed"
-        task.inventory_information[0].batch_size = None
+        task.tags = (task.tags or []) + [Tag(tag=tag_name)]
+        task.inventory_information[0].batch_size = batch_size
 
-        with pytest.raises(ValueError, match="cannot be cleared"):
+        with pytest.raises(ValueError):
             client.tasks.update(task=task)
 
         refetched = client.tasks.get_by_id(id=task.id)
         assert refetched.name == name
         assert refetched.inventory_information[0].batch_size == 50.0
+        assert client.tags.get_by_name(name=tag_name) is None
     finally:
         with suppress(NotFoundError, BadRequestError):
             client.tasks.delete(id=task.id)
+        created_tag = client.tags.get_by_name(name=tag_name)
+        if created_tag is not None:
+            client.tags.delete(id=created_tag.id)
 
 
 def test_remove_block_from_batch_task(client: Albert, seeded_tasks, seeded_workflows):

@@ -44,6 +44,7 @@ from albert.utils.tasks import (
     build_property_payload,
     build_quantity_used_data,
     build_task_metadata,
+    check_batch_size_changes,
     child_workflow_block_ids,
     determine_extension,
     extract_extensions_from_attachment,
@@ -633,19 +634,23 @@ def test_inventory_information_batch_size_unchanged_or_unset_is_no_op(offline_se
     assert payload.data == []
 
 
-@pytest.mark.parametrize(
-    ("task_cls", "fields", "match"),
+_REFUSED_BATCH_SIZE_CASES = pytest.mark.parametrize(
+    ("task_cls", "fields", "new_batch_size", "match"),
     [
-        (BatchTask, {}, "cannot be cleared"),
-        (ReactionBatchTask, {}, "not ReactionBatch"),
-        (GeneralTask, {}, "not General"),
-        (BatchTask, {"existing_state": TaskState.COMPLETED}, "Completed"),
-        (BatchTask, {"existing_state": TaskState.CLOSED}, "Closed"),
-        (BatchTask, {"existing_state": TaskState.CANCELLED}, "Cancelled"),
-        (BatchTask, {"state": TaskState.COMPLETED}, "Completed"),
+        (BatchTask, {}, None, "cannot be cleared"),
+        (BatchTask, {}, 0.0, "greater than 0"),
+        (BatchTask, {}, -5.0, "greater than 0"),
+        (ReactionBatchTask, {}, 5.0, "not ReactionBatch"),
+        (GeneralTask, {}, 5.0, "not General"),
+        (BatchTask, {"existing_state": TaskState.COMPLETED}, 5.0, "Completed"),
+        (BatchTask, {"existing_state": TaskState.CLOSED}, 5.0, "Closed"),
+        (BatchTask, {"existing_state": TaskState.CANCELLED}, 5.0, "Cancelled"),
+        (BatchTask, {"state": TaskState.COMPLETED}, 5.0, "Completed"),
     ],
     ids=[
         "explicit-none",
+        "zero",
+        "negative",
         "reaction-batch",
         "general",
         "completed",
@@ -654,11 +659,13 @@ def test_inventory_information_batch_size_unchanged_or_unset_is_no_op(offline_se
         "moving-to-completed",
     ],
 )
+
+
+@_REFUSED_BATCH_SIZE_CASES
 def test_refused_batch_size_change_raises_before_any_operation(
-    offline_session, task_cls, fields, match
+    offline_session, task_cls, fields, new_batch_size, match
 ):
     """Test that a batch size change the platform refuses raises, even alongside a name change."""
-    new_batch_size = None if match == "cannot be cleared" else 5.0
     existing, updated = _batch_size_tasks(
         new_items=[_item("INV1", new_batch_size), _item("INV2", 2.0)],
         task_cls=task_cls,
@@ -668,6 +675,28 @@ def test_refused_batch_size_change_raises_before_any_operation(
 
     with pytest.raises(ValueError, match=match):
         _payload(offline_session, existing=existing, updated=updated)
+
+
+@_REFUSED_BATCH_SIZE_CASES
+def test_check_batch_size_changes_raises_for_refused_change(
+    task_cls, fields, new_batch_size, match
+):
+    """Test that the standalone batch size check refuses the same changes, with no session."""
+    existing, updated = _batch_size_tasks(
+        new_items=[_item("INV1", new_batch_size), _item("INV2", 2.0)],
+        task_cls=task_cls,
+        **fields,
+    )
+
+    with pytest.raises(ValueError, match=match):
+        check_batch_size_changes(existing=existing, updated=updated)
+
+
+def test_check_batch_size_changes_ignores_unset_inventory():
+    """Test that the batch size check passes when the caller did not set inventory items."""
+    existing, _ = _batch_size_tasks(new_items=[], existing_state=TaskState.COMPLETED)
+
+    check_batch_size_changes(existing=existing, updated=BatchTask(id="TAS1", name="Renamed"))
 
 
 # ---------------------------------------------------------------------------
