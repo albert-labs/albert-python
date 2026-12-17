@@ -21,6 +21,10 @@ from albert.resources.design_spaces import (
     DesignSpace,
     DesignSpaceApplyResponse,
     DesignSpaceDescriptions,
+    DesignSpaceInventory,
+    DesignSpaceInventoryGroup,
+    DesignSpaceInventoryPrice,
+    DesignSpaceInventoryProperty,
     DesignSpaceOperationsRequest,
     DesignSpaceReferences,
     DesignSpaceSample,
@@ -873,3 +877,69 @@ def test_references_parse_key_presence_and_definition(model):
     assert references.present is True
     assert references.defined_at == ["ingredients/INV004"]
     assert references.references == ["labels/local:a"]
+
+
+_INVENTORY = {
+    "groups": [
+        {"key": "TAG001", "members": ["INV001", "INV004"]},
+        {"key": "local:solvents", "members": ["INV002"]},
+    ],
+    "properties": [{"key": "ATR101", "coverage": 3}],
+    "prices": [
+        {"location": "LOC001", "coverage": 2},
+        {"location": None, "coverage": 3},
+    ],
+    "names": {
+        "TAG001": "Solvents",
+        "local:solvents": "Solvents",
+        "ATR101": "Viscosity (cP)",
+        "LOC001": "Warehouse East",
+    },
+}
+
+
+def test_an_inventory_round_trips_its_wire_format():
+    """Test that a full inventory parses and re-serializes unchanged."""
+    inventory = DesignSpaceInventory.model_validate(_INVENTORY)
+
+    assert inventory == DesignSpaceInventory(
+        groups=[
+            DesignSpaceInventoryGroup(key="TAG001", members=["INV001", "INV004"]),
+            DesignSpaceInventoryGroup(key="local:solvents", members=["INV002"]),
+        ],
+        properties=[DesignSpaceInventoryProperty(key="ATR101", coverage=3)],
+        prices=[
+            DesignSpaceInventoryPrice(location="LOC001", coverage=2),
+            DesignSpaceInventoryPrice(location=None, coverage=3),
+        ],
+        names=_INVENTORY["names"],
+    )
+    assert inventory.model_dump(mode="json") == _INVENTORY
+
+
+def test_an_inventory_price_without_a_location_defaults_to_the_mean():
+    """Test that an omitted price location reads as the location-independent mean."""
+    inventory = DesignSpaceInventory.model_validate({**_INVENTORY, "prices": [{"coverage": 3}]})
+
+    assert inventory.prices == [DesignSpaceInventoryPrice(location=None, coverage=3)]
+
+
+def test_an_inventory_tolerates_keys_this_version_does_not_model():
+    """Test that unknown keys on an inventory parse instead of raising."""
+    inventory = DesignSpaceInventory.model_validate(
+        {**_INVENTORY, "newField": 1, "groups": [{"key": "TAG001", "members": [], "new": 2}]}
+    )
+
+    assert inventory.groups == [DesignSpaceInventoryGroup(key="TAG001", members=[])]
+
+
+def test_an_inventory_group_rejects_a_member_that_is_not_an_inventory_id():
+    """Test that a group member must be an inventory ID (format ``INV...``)."""
+    with pytest.raises(ValidationError):
+        DesignSpaceInventoryGroup(key="TAG001", members=["TAG001"])
+
+
+def test_an_inventory_property_rejects_a_key_that_is_not_an_attribute_id():
+    """Test that a property key must be an attribute ID (format ``ATR...``)."""
+    with pytest.raises(ValidationError):
+        DesignSpaceInventoryProperty(key="TAG001", coverage=1)
