@@ -11,10 +11,16 @@ from albert.core.shared.identifiers import (
     TargetId,
     WorksheetId,
 )
+from albert.core.shared.models.patch import PatchDatum, PatchOperation
 from albert.resources.smart_datasets import SmartDatasetScope
 
 if TYPE_CHECKING:
-    from albert.resources.projects import ReferenceFormulaType
+    from albert.resources.projects import Project, ReferenceFormulaType
+
+_PROJECT_TYPE_ATTRIBUTE = "projectType"
+_OBJECTIVE_CONTENT_ATTRIBUTE = "Objective.content"
+_OBJECTIVE_TYPES_ATTRIBUTE = "Objective.types"
+_OBJECTIVE_REFS_ATTRIBUTE = "Objective.refs"
 
 
 def reference_formula_path(
@@ -189,4 +195,149 @@ def build_default_smart_dataset_scope(
         target_ids=targets,
         sheet_ids=None,
         target_parent_ids={t: project_id for t in targets},
+    )
+
+
+def objective_patch_operations(*, existing: Project, updated: Project) -> list[PatchDatum]:
+    """Build the changes that turn a project's type and objective into the updated ones.
+
+    Only values the caller set on ``updated`` are compared. A project type or
+    objective part that was never set is left as it is. The platform cannot clear
+    a project type or the objective text, so asking for that raises.
+
+    The changes come in an order the platform accepts: removed objective types,
+    the project type, added objective types, the objective text, removed
+    references, then added references. A reference whose entity type or role
+    changed is removed and added again.
+
+    Parameters
+    ----------
+    existing : Project
+        The project as it is now.
+    updated : Project
+        The project carrying the desired values.
+
+    Returns
+    -------
+    list[PatchDatum]
+        The changes in the order to apply them. Empty when nothing changed.
+
+    Raises
+    ------
+    ValueError
+        If the update would clear the project type, the objective, or the
+        objective text.
+    """
+    project_type_ops: list[PatchDatum] = []
+    if "project_type" in updated.model_fields_set:
+        if updated.project_type is None:
+            if existing.project_type is not None:
+                raise ValueError(
+                    "A project type cannot be cleared. Leave project_type unset to keep it."
+                )
+        elif updated.project_type != existing.project_type:
+            project_type_ops.append(
+                _update_datum(_PROJECT_TYPE_ATTRIBUTE, existing.project_type, updated.project_type)
+            )
+
+    removed_types: list[PatchDatum] = []
+    added_types: list[PatchDatum] = []
+    content_ops: list[PatchDatum] = []
+    removed_refs: list[PatchDatum] = []
+    added_refs: list[PatchDatum] = []
+
+    if "objective" in updated.model_fields_set:
+        old = existing.objective
+        new = updated.objective
+        if new is None:
+            if old is not None and (old.content is not None or old.types or old.refs):
+                raise ValueError(
+                    "The objective cannot be cleared. Leave objective unset to keep it."
+                )
+        else:
+            if "content" in new.model_fields_set:
+                old_content = old.content if old is not None else None
+                if new.content is None:
+                    if old_content is not None:
+                        raise ValueError(
+                            "The objective text cannot be cleared. Leave content unset to keep it."
+                        )
+                elif new.content != old_content:
+                    content_ops.append(
+                        _update_datum(_OBJECTIVE_CONTENT_ATTRIBUTE, old_content, new.content)
+                    )
+
+            if "types" in new.model_fields_set:
+                old_types = old.types if old is not None else []
+                removed_types = [
+                    PatchDatum(
+                        attribute=_OBJECTIVE_TYPES_ATTRIBUTE,
+                        operation=PatchOperation.DELETE,
+                        new_value=type_key,
+                    )
+                    for type_key in dict.fromkeys(old_types)
+                    if type_key not in new.types
+                ]
+                added_types = [
+                    PatchDatum(
+                        attribute=_OBJECTIVE_TYPES_ATTRIBUTE,
+                        operation=PatchOperation.ADD,
+                        new_value=type_key,
+                    )
+                    for type_key in dict.fromkeys(new.types)
+                    if type_key not in old_types
+                ]
+
+            if "refs" in new.model_fields_set:
+                old_refs = {ref.id: ref for ref in (old.refs if old is not None else [])}
+                new_ids = {ref.id for ref in new.refs}
+                changed_ids = {
+                    ref.id
+                    for ref in new.refs
+                    if ref.id in old_refs
+                    and (
+                        ref.entity_type != old_refs[ref.id].entity_type
+                        or ("role" in ref.model_fields_set and ref.role != old_refs[ref.id].role)
+                    )
+                }
+                removed_refs = [
+                    PatchDatum(
+                        attribute=_OBJECTIVE_REFS_ATTRIBUTE,
+                        operation=PatchOperation.DELETE,
+                        new_value=ref_id,
+                    )
+                    for ref_id in old_refs
+                    if ref_id not in new_ids or ref_id in changed_ids
+                ]
+                added_refs = [
+                    PatchDatum(
+                        attribute=_OBJECTIVE_REFS_ATTRIBUTE,
+                        operation=PatchOperation.ADD,
+                        new_value=ref.model_dump(by_alias=True, exclude_none=True, mode="json"),
+                    )
+                    for ref in new.refs
+                    if ref.id not in old_refs or ref.id in changed_ids
+                ]
+
+    return [
+        *removed_types,
+        *project_type_ops,
+        *added_types,
+        *content_ops,
+        *removed_refs,
+        *added_refs,
+    ]
+
+
+def _update_datum(attribute: str, old_value: str | None, new_value: str) -> PatchDatum:
+    """Build an update change, leaving out the old value when none is set."""
+    if old_value is None:
+        return PatchDatum(
+            attribute=attribute, operation=PatchOperation.UPDATE, new_value=new_value
+        )
+    return PatchDatum(
+        attribute=attribute,
+        operation=PatchOperation.UPDATE,
+        old_value=old_value,
+        new_value=new_value,
     )

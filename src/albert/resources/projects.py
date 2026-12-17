@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from datetime import datetime
 from enum import Enum
 
 from pydantic import Field, PrivateAttr, field_validator
 
 from albert.core.base import BaseAlbertModel
 from albert.core.shared.identifiers import AttachmentId, InventoryId, ProjectId, WorksheetId
-from albert.core.shared.models.base import BaseSessionResource, EntityLinkWithName
+from albert.core.shared.models.base import AuditFields, BaseSessionResource, EntityLinkWithName
 from albert.core.shared.types import MetadataItem, SerializeAsEntityLink
 from albert.resources._mixins import HydrationMixin
 from albert.resources.acls import ACL
@@ -77,6 +78,168 @@ class GridDefault(str, Enum):
     WKS = "WKS"
 
 
+class ObjectiveRefEntityType(str, Enum):
+    """The kind of Albert record that an objective reference points to (🧪 Beta).
+
+    Attributes
+    ----------
+    INVENTORY : str
+        An inventory item (ID prefix ``INV``).
+    DATA_COLUMN : str
+        A data column (``DAC``).
+    PARAMETER : str
+        A parameter (``PRM``).
+    DATA_TEMPLATE : str
+        A data template (``DAT``).
+    PARAMETER_GROUP : str
+        A parameter group (``PRG``).
+    PROJECT : str
+        A project (``PRO``).
+    TASK : str
+        A task (``TAS``).
+    TARGET : str
+        A target (``TAR``).
+    ATTRIBUTE : str
+        An attribute (``ATR``).
+    """
+
+    INVENTORY = "inventory"
+    DATA_COLUMN = "dataColumn"
+    PARAMETER = "parameter"
+    DATA_TEMPLATE = "dataTemplate"
+    PARAMETER_GROUP = "parameterGroup"
+    PROJECT = "project"
+    TASK = "task"
+    TARGET = "target"
+    ATTRIBUTE = "attribute"
+
+
+class ObjectiveRefRole(str, Enum):
+    """The part a referenced record plays in an objective (🧪 Beta).
+
+    Attributes
+    ----------
+    INCLUDE : str
+        Use the record in the work.
+    EXCLUDE : str
+        Keep the record out of the work.
+    CHARACTERIZE : str
+        Study the record.
+    ACHIEVE : str
+        Reach the result that the record describes.
+    MAINTAIN : str
+        Keep the record's result as it is.
+    """
+
+    INCLUDE = "include"
+    EXCLUDE = "exclude"
+    CHARACTERIZE = "characterize"
+    ACHIEVE = "achieve"
+    MAINTAIN = "maintain"
+
+
+class ProjectObjectiveRef(BaseAlbertModel):
+    """An Albert record that a project objective refers to (🧪 Beta)."""
+
+    id: str
+    """The Albert ID of the record. It must start with the ID prefix of ``entity_type``, for example ``INV`` for an inventory item."""
+
+    entity_type: ObjectiveRefEntityType | str = Field(
+        alias="entityType", union_mode="left_to_right"
+    )
+    """The kind of record. Values outside [`ObjectiveRefEntityType`][albert.resources.projects.ObjectiveRefEntityType] parse as plain strings."""
+
+    role: ObjectiveRefRole | str | None = Field(default=None, union_mode="left_to_right")
+    """The part the record plays in the objective. Optional. Values outside [`ObjectiveRefRole`][albert.resources.projects.ObjectiveRefRole] parse as plain strings."""
+
+
+class ProjectObjective(BaseAlbertModel):
+    """What a project is for (🧪 Beta).
+
+    The ``types`` allowed depend on the project's ``project_type``, so a project
+    needs a ``project_type`` before it can hold ``types``.
+
+    !!! example
+        ```python
+        from albert.resources.projects import (
+            ObjectiveRefEntityType,
+            ObjectiveRefRole,
+            ProjectObjective,
+            ProjectObjectiveRef,
+        )
+
+        objective = ProjectObjective(
+            content="Cut the cost of the base formula without losing viscosity.",
+            types=["costOptimization"],
+            refs=[
+                ProjectObjectiveRef(
+                    id="INV123",
+                    entity_type=ObjectiveRefEntityType.INVENTORY,
+                    role=ObjectiveRefRole.INCLUDE,
+                )
+            ],
+        )
+        ```
+    """
+
+    content: str | None = None
+    """The objective in words, 1 to 5000 characters."""
+
+    types: list[str] = Field(default_factory=list)
+    """Objective type keys, for example ``costOptimization``. Each key must be allowed for the project's ``project_type``. Kept as plain strings because the allowed values can grow."""
+
+    refs: list[ProjectObjectiveRef] = Field(default_factory=list)
+    """Albert records the objective refers to. At most 50."""
+
+
+class ProvenanceOrigin(str, Enum):
+    """Who wrote a value on a project (🧪 Beta).
+
+    Attributes
+    ----------
+    AGENT : str
+        Ask Albert wrote it.
+    USER : str
+        A person wrote it.
+    """
+
+    AGENT = "agent"
+    USER = "user"
+
+
+class ProvenanceEntry(BaseAlbertModel):
+    """Who wrote one value on a project, and when a person did (🧪 Beta)."""
+
+    origin: ProvenanceOrigin
+    """Who wrote the value."""
+
+    confirmed_by: str | None = Field(default=None, alias="confirmedBy")
+    """The ID of the user who wrote the value. Only present when ``origin`` is ``user``."""
+
+    confirmed_at: datetime | None = Field(default=None, alias="confirmedAt")
+    """When the user wrote the value. Only present when ``origin`` is ``user``."""
+
+
+class ObjectiveProvenance(BaseAlbertModel):
+    """Who wrote each part of a project objective (🧪 Beta)."""
+
+    content: ProvenanceEntry | None = None
+    """Who wrote the objective text and its references."""
+
+    types: ProvenanceEntry | None = None
+    """Who wrote the objective types."""
+
+
+class ProjectProvenance(BaseAlbertModel):
+    """Who wrote the project type and each part of the objective (🧪 Beta). Read only."""
+
+    project_type: ProvenanceEntry | None = Field(default=None, alias="projectType")
+    """Who wrote the project type."""
+
+    objective: ObjectiveProvenance | None = Field(default=None, alias="Objective")
+    """Who wrote each part of the objective."""
+
+
 class Project(BaseSessionResource):
     """A project in Albert: the top-level container for a piece of R&D work.
 
@@ -140,9 +303,20 @@ class Project(BaseSessionResource):
 
     metadata: dict[str, MetadataItem] | None = Field(alias="Metadata", default=None)
     """Custom field values. Allowed keys and values are defined via the Custom Fields API. Optional."""
+    project_type: str | None = Field(default=None, alias="projectType")
+    """The kind of project, for example ``reformulation`` (🧪 Beta). Kept as a plain string because the allowed values can grow. Must be enabled for the tenant."""
+
+    objective: ProjectObjective | None = Field(default=None, alias="Objective")
+    """What the project is for (🧪 Beta). Must be enabled for the tenant."""
+
     # Read-only fields
     status: str | None = Field(default=None, exclude=True, frozen=True)
     """Read-only status string returned by Albert."""
+
+    provenance: ProjectProvenance | None = Field(
+        default=None, alias="Provenance", exclude=True, frozen=True
+    )
+    """Read-only record of who wrote the project type and each part of the objective (🧪 Beta)."""
 
     # Cannot be sent in a create POST, but can be referenced from a PATCH for update.
     state: State | str | None = Field(default=None, exclude=True, union_mode="left_to_right")
@@ -350,3 +524,54 @@ class ReferenceFormula(BaseAlbertModel):
 
     sheet_id: WorksheetId | None = Field(default=None, alias="worksheetId")
     """The worksheet sheet ID where an in-project formula is designated. None for cross-project linked formulas."""
+
+
+class ReferenceProjectOrigin(str, Enum):
+    """How a project came to reference another project (🧪 Beta).
+
+    Attributes
+    ----------
+    USER : str
+        A person added the reference.
+    AGENT : str
+        Ask Albert added the reference.
+    FORMULA : str
+        The project holds a reference formula from the other project. Remove it
+        with [`delete_reference_formula`][albert.collections.projects.ProjectCollection.delete_reference_formula].
+    """
+
+    USER = "user"
+    AGENT = "agent"
+    FORMULA = "formula"
+
+
+class ReferenceProject(BaseAlbertModel):
+    """A project that another project uses as a reference (🧪 Beta).
+
+    !!! example
+        ```python
+        from albert import Albert
+
+        client = Albert()
+        reference = client.projects.add_reference_project(
+            project_id="PRO123", ref_project_id="PRO456"
+        )
+        reference.origin
+        # <ReferenceProjectOrigin.USER: 'user'>
+        ```
+    """
+
+    project_id: ProjectId | None = Field(default=None, alias="projectId")
+    """The ID of the project that holds the reference."""
+
+    ref_project_id: ProjectId = Field(alias="refProjectId")
+    """The ID of the referenced project."""
+
+    origin: ReferenceProjectOrigin
+    """How the reference was added."""
+
+    status: str | None = None
+    """The status of the reference. Only present on a reference just added."""
+
+    created: AuditFields | None = Field(default=None, alias="Created", frozen=True)
+    """Who added the reference, and when."""
