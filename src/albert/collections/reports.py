@@ -1,3 +1,4 @@
+import warnings
 from collections.abc import Iterator
 from typing import Any
 
@@ -8,7 +9,8 @@ from albert.core.pagination import AlbertPaginator
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import OrderBy, PaginationMode
 from albert.core.shared.identifiers import ReportId, SearchProjectId
-from albert.core.utils import ensure_list
+from albert.core.utils import ensure_list, find_stack_level
+from albert.exceptions import AlbertHTTPError
 from albert.resources.reports import FullAnalyticalReport, ReportInfo, ReportSearchItem
 
 
@@ -17,17 +19,21 @@ class ReportCollection(BaseCollection):
 
     A Report runs a predefined server-side report type over the data you point it
     at and returns the computed results. Report types fall into categories such as
-    ``"analytics"`` and ``"datascience"``, and each is identified by a report type
-    ID (e.g. ``"RET22"`` or the fully qualified ``"ALB#RET51"``). The set of
-    available report types is defined by Report Templates (see
+    ``"analytics"``, ``"datascience"`` and ``"reports"``, and each is identified by a
+    report type ID (e.g. ``"RET22"`` or the qualified ``"ALB#RET25"``). A qualified ID
+    and its bare form name different report types: ``"ALB#RET25"`` is not ``"RET25"``.
+    The set of available report types is defined by Report Templates (see
     [`ReportTemplateCollection`][albert.collections.report_templates.ReportTemplateCollection]).
 
-    Two styles of access are provided:
+    Three styles of access are provided:
 
-    - Run a report on demand and read its results directly with
+    - Run an analytics or datascience report on demand and read its results directly with
       [`get_report`][albert.collections.reports.ReportCollection.get_report] (or the category-specific [`get_analytics_report`][albert.collections.reports.ReportCollection.get_analytics_report]
       and [`get_datascience_report`][albert.collections.reports.ReportCollection.get_datascience_report]). These take ``input_data`` describing
       what to run the report over (e.g. project or inventory IDs).
+    - Run a ``"reports"`` category report (qualified IDs such as ``"ALB#RET25"``) with
+      [`run_report`][albert.collections.reports.ReportCollection.run_report], passing the
+      template's filter values as ``input_data``.
     - Persist a report configuration as a [`FullAnalyticalReport`][albert.resources.reports.FullAnalyticalReport]
       with [`create_report`][albert.collections.reports.ReportCollection.create_report], then fetch it later by its Report ID (format
       ``REP...``) with [`get_full_report`][albert.collections.reports.ReportCollection.get_full_report].
@@ -58,11 +64,13 @@ class ReportCollection(BaseCollection):
     Methods
     -------
     get_report(category, report_type_id, input_data=None) -> ReportInfo
-        Run a report of any category and return its results.
+        Run an analytics or datascience report and return its results.
     get_analytics_report(report_type_id, input_data=None) -> ReportInfo
         Run an analytics report and return its results.
     get_datascience_report(report_type_id, input_data=None) -> ReportInfo
         Run a datascience report and return its results.
+    run_report(report_type_id, input_data=None, name=None) -> FullAnalyticalReport
+        Run a "reports" category report and return its rows.
     search(...) -> Iterator[ReportSearchItem]
         Search for saved reports matching the given filters.
     get_full_report(report_id) -> FullAnalyticalReport
@@ -89,13 +97,17 @@ class ReportCollection(BaseCollection):
     def get_report(
         self, *, category: str, report_type_id: str, input_data: dict[str, Any] | None = None
     ) -> ReportInfo:
-        """Run a report of a given category and return its results.
+        """Run an analytics or datascience report and return its results.
+
+        Reports in the ``"reports"`` category, and any qualified report type ID such as
+        ``"ALB#RET25"``, run with [`run_report`][albert.collections.reports.ReportCollection.run_report]
+        instead and raise ``ValueError`` here.
 
         !!! example
             ```python
             report = client.reports.get_report(
                 category="datascience",
-                report_type_id="ALB#RET51",
+                report_type_id="RET51",
                 input_data={"project": ["PRO123"]},
             )
             ```
@@ -103,11 +115,9 @@ class ReportCollection(BaseCollection):
         Parameters
         ----------
         category : str
-            The category of the report (e.g. ``"datascience"`` or ``"analytics"``).
+            The category of the report (``"datascience"`` or ``"analytics"``).
         report_type_id : str
-            The report type ID identifying which report to run (e.g. ``"RET51"``
-            or the fully qualified ``"ALB#RET51"``). Fully qualified IDs are
-            normalized to the bare form automatically.
+            The bare report type ID identifying which report to run (e.g. ``"RET51"``).
         input_data : dict[str, Any] | None
             Input describing what to run the report over, keyed by field name
             (e.g. project IDs, inventory IDs, or unique IDs). Optional.
@@ -116,9 +126,13 @@ class ReportCollection(BaseCollection):
         -------
         ReportInfo
             The report type metadata and computed result items.
+
+        Raises
+        ------
+        ValueError
+            If the category is ``"reports"`` or the report type ID is qualified.
         """
-        # Fully qualified IDs (``ALB#RET51``) would truncate the URL path at ``#``.
-        report_type_id = report_type_id.rsplit("#", 1)[-1]
+        self._check_on_demand_report(category=category, report_type_id=report_type_id)
         path = f"{self.base_path}/{category}/{report_type_id}"
 
         params = {}
@@ -151,9 +165,9 @@ class ReportCollection(BaseCollection):
         Parameters
         ----------
         report_type_id : str
-            The report type ID identifying which analytics report to run
-            (e.g. ``"RET22"`` or the fully qualified ``"ALB#RET22"``). Fully qualified
-            IDs are normalized to the bare form automatically.
+            The bare report type ID identifying which analytics report to run
+            (e.g. ``"RET22"``). Qualified IDs such as ``"ALB#RET25"`` run with
+            [`run_report`][albert.collections.reports.ReportCollection.run_report].
         input_data : dict[str, Any] | None
             Input describing what to run the report over, keyed by field name
             (e.g. inventory IDs). Optional.
@@ -194,9 +208,9 @@ class ReportCollection(BaseCollection):
         Parameters
         ----------
         report_type_id : str
-            The report type ID identifying which datascience report to run
-            (e.g. ``"RET51"`` or the fully qualified ``"ALB#RET51"``). Fully qualified
-            IDs are normalized to the bare form automatically.
+            The bare report type ID identifying which datascience report to run
+            (e.g. ``"RET51"``). Qualified IDs such as ``"ALB#RET25"`` run with
+            [`run_report`][albert.collections.reports.ReportCollection.run_report].
         input_data : dict[str, Any] | None
             Input describing what to run the report over, keyed by field name
             (e.g. project IDs and unique IDs). Optional.
@@ -211,6 +225,103 @@ class ReportCollection(BaseCollection):
             report_type_id=report_type_id,
             input_data=input_data,
         )
+
+    @validate_call
+    def run_report(
+        self,
+        *,
+        report_type_id: str,
+        input_data: dict[str, Any] | None = None,
+        name: str | None = None,
+    ) -> FullAnalyticalReport:
+        """Run a "reports" category report (such as Inventory Minimums) and return its rows.
+
+        Use this for report templates in the ``"reports"`` category, whose IDs are
+        qualified (e.g. ``"ALB#RET25"``). Pass the qualified ID exactly as the template
+        lists it: the bare ``"RET25"`` is a different report. ``input_data`` holds the
+        template's filter values keyed by filter name (the ``name`` of each entry in the
+        template's ``filter_options.filters``). The report is not kept in the saved
+        reports list.
+
+        !!! example
+            ```python
+            report = client.reports.run_report(
+                report_type_id="ALB#RET25",
+                input_data={
+                    "location": [
+                        {"id": "LOC18", "name": "Plant A"},
+                        {"id": "LOC20", "name": "Plant B"},
+                    ],
+                    "minimumBelow": ["Yes"],
+                },
+            )
+            rows = report.get_raw_dataframe()
+            ```
+
+        Parameters
+        ----------
+        report_type_id : str
+            The report type ID as the report template lists it (e.g. ``"ALB#RET25"``).
+        input_data : dict[str, Any] | None
+            Filter values keyed by filter name. A single value is treated as a
+            one-item list. A drop-down filter (such as ``location``) takes
+            ``{"id": ..., "name": ...}`` entries, as the app saves them; bare IDs
+            match nothing. Optional.
+        name : str | None
+            A name for the run. Defaults to the report type ID.
+
+        Returns
+        -------
+        FullAnalyticalReport
+            The report with its result rows in ``report``.
+        """
+        report = FullAnalyticalReport(
+            report_type_id=report_type_id,
+            name=name or report_type_id,
+            report_v2=True,
+            input_data=self._report_input_data(input_data),
+        )
+        created = self.create_report(report=report)
+        try:
+            return self.get_full_report(report_id=created.id)
+        finally:
+            try:
+                self.delete(id=created.id)
+            except AlbertHTTPError as exc:
+                warnings.warn(
+                    f"Report {created.id} ran but could not be removed from saved reports: "
+                    f"{exc.message}",
+                    stacklevel=find_stack_level(),
+                )
+
+    @staticmethod
+    def _check_on_demand_report(*, category: str, report_type_id: str) -> None:
+        """Raise when a report cannot run on demand and needs ``run_report``."""
+        if category == "reports":
+            raise ValueError(
+                f"Reports in the 'reports' category cannot run with get_report. Use "
+                f"run_report(report_type_id={report_type_id!r}, input_data=...) instead."
+            )
+        if "#" in report_type_id:
+            # The bare form names a different report type (ALB#RET25 is Inventory
+            # Minimums, RET25 is Parameter Group Sankey), so the ID is never shortened.
+            raise ValueError(
+                f"Report type ID {report_type_id!r} is qualified. Qualified report types "
+                f"run with run_report(report_type_id={report_type_id!r}, input_data=...); "
+                f"its bare form is a different report."
+            )
+
+    @staticmethod
+    def _report_input_data(input_data: dict[str, Any] | None) -> dict[str, list[Any]]:
+        """Return filter values as lists, the form a saved report stores them in.
+
+        No input becomes an empty mapping: a report saved without one is not run.
+        """
+        if input_data is None:
+            return {}
+        return {
+            key: ensure_list(value) or [] for key, value in input_data.items() if value is not None
+        }
 
     @validate_call
     def search(
