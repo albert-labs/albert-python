@@ -1,24 +1,41 @@
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 
 import pytest
 
 from albert.client import Albert
 from albert.core.shared.models.base import EntityLink
-from albert.exceptions import NotFoundError
+from albert.exceptions import BadRequestError, ConflictError, NotFoundError
 from albert.resources.acls import ACL, AccessControlLevel
 from albert.resources.attachments import Attachment
 from albert.resources.inventory import InventoryCategory, InventoryItem
 from albert.resources.locations import Location
 from albert.resources.projects import (
     DocumentSearchItem,
+    ObjectiveRefEntityType,
+    ObjectiveRefRole,
     Project,
+    ProjectObjective,
+    ProjectObjectiveRef,
     ProjectSearchItem,
+    ProvenanceOrigin,
     ReferenceFormula,
     ReferenceFormulaType,
+    ReferenceProjectOrigin,
 )
 from tests.utils.wait import poll_until
 
 pytestmark = pytest.mark.xdist_group("projects")
+
+
+@contextmanager
+def skip_when_project_intent_off():
+    """Skip the test when the tenant has not enabled project intent."""
+    try:
+        yield
+    except BadRequestError as e:
+        if "not enabled" in str(e):
+            pytest.skip(f"project intent is not enabled on this tenant: {e}")
+        raise
 
 
 def assert_valid_project_items(returned_list: list, entity_type: type = Project):
@@ -513,3 +530,160 @@ def test_star_get_starred_and_unstar_project(client: Albert, seeded_locations, s
             client.projects.unstar(id=project.id)
         with suppress(NotFoundError):
             client.projects.delete(id=project.id)
+
+
+def test_create_project_with_type_and_objective(
+    client: Albert, seeded_locations, seeded_projects: list[Project], seed_prefix: str
+):
+    """Test creating a project with a type and objective, and reading back its provenance."""
+    with skip_when_project_intent_off():
+        created = client.projects.create(
+            project=Project(
+                description=f"{seed_prefix} - Project With Objective",
+                locations=[EntityLink(id=seeded_locations[0].id)],
+                project_type="reformulation",
+                objective=ProjectObjective(
+                    content="Cut the cost of the base formula.",
+                    types=["costOptimization"],
+                    refs=[
+                        ProjectObjectiveRef(
+                            id=seeded_projects[0].id,
+                            entity_type=ObjectiveRefEntityType.PROJECT,
+                            role=ObjectiveRefRole.INCLUDE,
+                        )
+                    ],
+                ),
+            )
+        )
+    try:
+        fetched = client.projects.get_by_id(id=created.id)
+
+        assert fetched.project_type == "reformulation"
+        assert fetched.objective.content == "Cut the cost of the base formula."
+        assert fetched.objective.types == ["costOptimization"]
+        assert [(r.id, r.entity_type, r.role) for r in fetched.objective.refs] == [
+            (seeded_projects[0].id, ObjectiveRefEntityType.PROJECT, ObjectiveRefRole.INCLUDE)
+        ]
+        assert fetched.provenance.project_type.origin == ProvenanceOrigin.USER
+        assert fetched.provenance.objective.content.origin == ProvenanceOrigin.USER
+    finally:
+        with suppress(NotFoundError):
+            client.projects.delete(id=created.id)
+
+
+def test_update_project_type_and_objective(
+    client: Albert, seeded_locations, seeded_projects: list[Project], seed_prefix: str
+):
+    """Test changing each part of the project type and objective with update()."""
+    ref_id = seeded_projects[0].id
+    with skip_when_project_intent_off():
+        project = client.projects.create(
+            project=Project(
+                description=f"{seed_prefix} - Project To Update Objective",
+                locations=[EntityLink(id=seeded_locations[1].id)],
+                project_type="reformulation",
+                objective=ProjectObjective(
+                    content="Cut the cost of the base formula.",
+                    types=["costOptimization"],
+                ),
+            )
+        )
+    try:
+        # Content only: types stay as they are.
+        updated = client.projects.update(
+            project=Project(
+                id=project.id,
+                description=project.description,
+                objective=ProjectObjective(content="Cut the cost by 5%."),
+            )
+        )
+        assert updated.objective.content == "Cut the cost by 5%."
+        assert updated.objective.types == ["costOptimization"]
+
+        # Add a type and a reference.
+        updated = client.projects.update(
+            project=Project(
+                id=project.id,
+                description=project.description,
+                objective=ProjectObjective(
+                    types=["costOptimization", "sustainability"],
+                    refs=[ProjectObjectiveRef(id=ref_id, entity_type="project", role="include")],
+                ),
+            )
+        )
+        assert updated.objective.types == ["costOptimization", "sustainability"]
+        assert [(r.id, r.role) for r in updated.objective.refs] == [
+            (ref_id, ObjectiveRefRole.INCLUDE)
+        ]
+
+        # Change the role of the reference, and delete a type.
+        updated = client.projects.update(
+            project=Project(
+                id=project.id,
+                description=project.description,
+                objective=ProjectObjective(
+                    types=["sustainability"],
+                    refs=[ProjectObjectiveRef(id=ref_id, entity_type="project", role="exclude")],
+                ),
+            )
+        )
+        assert updated.objective.types == ["sustainability"]
+        assert [(r.id, r.role) for r in updated.objective.refs] == [
+            (ref_id, ObjectiveRefRole.EXCLUDE)
+        ]
+
+        # Change the project type together with the types it allows, then delete the reference.
+        updated = client.projects.update(
+            project=Project(
+                id=project.id,
+                description=project.description,
+                project_type="newProductDevelopment",
+                objective=ProjectObjective(types=["newMarket"], refs=[]),
+            )
+        )
+        assert updated.project_type == "newProductDevelopment"
+        assert updated.objective.types == ["newMarket"]
+        assert updated.objective.refs == []
+        assert updated.objective.content == "Cut the cost by 5%."
+    finally:
+        with suppress(NotFoundError):
+            client.projects.delete(id=project.id)
+
+
+def test_reference_projects_lifecycle(client: Albert, seeded_locations, seed_prefix: str):
+    """Test adding, listing and removing a reference project."""
+    host = client.projects.create(
+        project=Project(
+            description=f"{seed_prefix} - Reference Host Project",
+            locations=[EntityLink(id=seeded_locations[0].id)],
+        )
+    )
+    source = client.projects.create(
+        project=Project(
+            description=f"{seed_prefix} - Reference Source Project",
+            locations=[EntityLink(id=seeded_locations[0].id)],
+        )
+    )
+    try:
+        with skip_when_project_intent_off():
+            added = client.projects.add_reference_project(
+                project_id=host.id, ref_project_id=source.id
+            )
+        assert added.project_id == host.id
+        assert added.ref_project_id == source.id
+        assert added.origin == ReferenceProjectOrigin.USER
+
+        listed = client.projects.get_all_reference_projects(project_id=host.id)
+        assert [(r.ref_project_id, r.origin) for r in listed] == [
+            (source.id, ReferenceProjectOrigin.USER)
+        ]
+
+        with pytest.raises(ConflictError):
+            client.projects.add_reference_project(project_id=host.id, ref_project_id=source.id)
+
+        client.projects.delete_reference_project(project_id=host.id, ref_project_id=source.id)
+        assert client.projects.get_all_reference_projects(project_id=host.id) == []
+    finally:
+        for project in (host, source):
+            with suppress(NotFoundError):
+                client.projects.delete(id=project.id)
