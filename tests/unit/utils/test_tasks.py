@@ -26,6 +26,7 @@ from albert.resources.tags import Tag
 from albert.resources.tasks import (
     AllocatedLot,
     BaseTask,
+    BatchSizeUnit,
     BatchTask,
     Block,
     GeneralTask,
@@ -541,11 +542,17 @@ def _item(
 def _batch_size_tasks(
     *, new_items: list[TaskInventoryInformation], task_cls: type[BaseTask] = BatchTask, **fields
 ) -> tuple[BaseTask, BaseTask]:
-    """Build an existing task with two items at batch size 1.0 and 2.0, and its update."""
+    """Build an existing task (in Kg by default) with two items at 1.0 and 2.0, and its update."""
+    unit = fields.pop("existing_unit", BatchSizeUnit.KILOGRAMS)
+    if "batch_size_unit" in task_cls.model_fields:
+        fields_existing = {"batch_size_unit": unit}
+    else:
+        fields_existing = {}
     existing = task_cls(
         id="TAS1",
         name="Task",
         state=fields.pop("existing_state", TaskState.IN_PROGRESS),
+        **fields_existing,
         inventory_information=[
             _item("INV1", 1.0, inv_lot_unique_id="INV1#LOT1#1"),
             _item("INV2", 2.0, inv_lot_unique_id="INV2#LOT2#1"),
@@ -638,8 +645,22 @@ _REFUSED_BATCH_SIZE_CASES = pytest.mark.parametrize(
     ("task_cls", "fields", "new_batch_size", "match"),
     [
         (BatchTask, {}, None, "cannot be cleared"),
-        (BatchTask, {}, 0.0, "greater than 0"),
-        (BatchTask, {}, -5.0, "greater than 0"),
+        (BatchTask, {}, 0.0, "between 0.001 and 999999"),
+        (BatchTask, {}, -5.0, "between 0.001 and 999999"),
+        (BatchTask, {}, 0.0009, "between 0.001 and 999999 on a task in Kg"),
+        (BatchTask, {}, 999999.5, "between 0.001 and 999999 on a task in Kg"),
+        (BatchTask, {}, 1_000_000.0, "between 0.001 and 999999 on a task in Kg"),
+        (BatchTask, {"existing_unit": BatchSizeUnit.GRAMS}, 0.000009, "in g"),
+        (BatchTask, {"existing_unit": BatchSizeUnit.GRAMS}, 1_000_000.0, "in g"),
+        (BatchTask, {"existing_unit": BatchSizeUnit.POUNDS}, 0.0009, "in lbs"),
+        (BatchTask, {"existing_unit": BatchSizeUnit.POUNDS}, 1_000_000.0, "in lbs"),
+        (
+            BatchTask,
+            {"existing_unit": BatchSizeUnit.GRAMS, "batch_size_unit": BatchSizeUnit.KILOGRAMS},
+            0.0005,
+            "in Kg",
+        ),
+        (BatchTask, {"existing_unit": None}, 5.0, "without a batch size unit"),
         (ReactionBatchTask, {}, 5.0, "not ReactionBatch"),
         (GeneralTask, {}, 5.0, "not General"),
         (BatchTask, {"existing_state": TaskState.COMPLETED}, 5.0, "Completed"),
@@ -651,6 +672,15 @@ _REFUSED_BATCH_SIZE_CASES = pytest.mark.parametrize(
         "explicit-none",
         "zero",
         "negative",
+        "kg-below-min",
+        "kg-above-max",
+        "kg-one-million",
+        "g-below-min",
+        "g-above-max",
+        "lbs-below-min",
+        "lbs-above-max",
+        "unit-changed-to-kg-below-min",
+        "no-unit",
         "reaction-batch",
         "general",
         "completed",
@@ -659,6 +689,38 @@ _REFUSED_BATCH_SIZE_CASES = pytest.mark.parametrize(
         "moving-to-completed",
     ],
 )
+
+
+@pytest.mark.parametrize(
+    ("fields", "new_batch_size"),
+    [
+        ({}, 0.001),
+        ({}, 999999.0),
+        ({"existing_unit": BatchSizeUnit.GRAMS}, 0.00001),
+        ({"existing_unit": BatchSizeUnit.GRAMS}, 999999.0),
+        ({"existing_unit": BatchSizeUnit.POUNDS}, 0.001),
+        ({"existing_unit": BatchSizeUnit.POUNDS}, 999999.0),
+        ({"batch_size_unit": BatchSizeUnit.GRAMS}, 0.0005),
+    ],
+    ids=[
+        "kg-min",
+        "kg-max",
+        "g-min",
+        "g-max",
+        "lbs-min",
+        "lbs-max",
+        "unit-changed-to-g",
+    ],
+)
+def test_batch_size_at_accepted_bounds_emits_update(offline_session, fields, new_batch_size):
+    """Test that a batch size inside the accepted range for the task's unit is sent."""
+    existing, updated = _batch_size_tasks(
+        new_items=[_item("INV1", new_batch_size), _item("INV2", 2.0)], **fields
+    )
+
+    payload = _payload(offline_session, existing=existing, updated=updated)
+
+    assert _batch_size_op("INV1#LOT1#1", 1.0, new_batch_size) in payload.data
 
 
 @_REFUSED_BATCH_SIZE_CASES

@@ -18,6 +18,7 @@ from albert.resources.parameters import ParameterCategory
 from albert.resources.property_data import TaskDataColumn, TaskPropertyCreate
 from albert.resources.tasks import (
     BaseTask,
+    BatchSizeUnit,
     Block,
     PropertyTask,
     QuantityUsedEntry,
@@ -521,6 +522,13 @@ def is_metadata_item_list(
 
 # The platform supports batch size changes on Batch tasks only; Reaction Batch tasks refuse them.
 _BATCH_SIZE_CATEGORIES = {TaskCategory.BATCH, TaskCategory.BATCH_WITH_QC}
+# The batch size range the platform accepts for each task batch size unit; a task with no
+# unit accepts no batch size change.
+_BATCH_SIZE_RANGES = {
+    BatchSizeUnit.KILOGRAMS: (0.001, 999999),
+    BatchSizeUnit.GRAMS: (0.00001, 999999),
+    BatchSizeUnit.POUNDS: (0.001, 999999),
+}
 # The platform refuses batch size changes once a task reaches one of these states.
 _BATCH_SIZE_LOCKED_STATES = {TaskState.COMPLETED, TaskState.CLOSED, TaskState.CANCELLED}
 
@@ -554,14 +562,23 @@ def check_batch_size_changes(*, existing: BaseTask, updated: BaseTask) -> None:
             raise ValueError(
                 f"Inventory item '{item.inventory_id}' needs a batch size; it cannot be cleared."
             )
-        if item.batch_size <= 0:
-            raise ValueError(
-                f"Batch size for inventory item '{item.inventory_id}' must be greater than 0."
-            )
         category = getattr(existing, "category", None)
         if category not in _BATCH_SIZE_CATEGORIES:
             name = getattr(category, "value", category)
             raise ValueError(f"Batch size can only be changed on a Batch task, not {name}.")
+        unit = (
+            updated.batch_size_unit
+            if "batch_size_unit" in updated.model_fields_set
+            else existing.batch_size_unit
+        )
+        if unit not in _BATCH_SIZE_RANGES:
+            raise ValueError("Batch size cannot be changed on a task without a batch size unit.")
+        low, high = _BATCH_SIZE_RANGES[unit]
+        if not low <= item.batch_size <= high:
+            raise ValueError(
+                f"Batch size for inventory item '{item.inventory_id}' must be between "
+                f"{low:g} and {high:g} on a task in {unit.value}."
+            )
         states = {existing.state}
         if "state" in updated.model_fields_set:
             states.add(updated.state)

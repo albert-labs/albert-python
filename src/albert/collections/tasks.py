@@ -2700,8 +2700,10 @@ class TaskCollection(BaseCollection):
         To change a [`BatchTask`][albert.resources.tasks.BatchTask]'s batch size, keep the
         item's ``inventory_id`` and ``lot_id`` in ``inventory_information`` and set a new
         ``batch_size``; the batch amounts rescale to match. A changed batch size raises
-        ``ValueError`` before anything is saved (new tags included) when it is ``None``
-        or not greater than 0, when the task is a
+        ``ValueError`` before anything is saved (new tags included) when it is ``None``,
+        when it is outside the range the platform accepts for the task's
+        ``batch_size_unit`` (0.00001 to 999999 for ``g``, 0.001 to 999999 for ``Kg`` and
+        ``lbs``, in stored kilograms), when the task has no unit, when the task is a
         [`ReactionBatchTask`][albert.resources.tasks.ReactionBatchTask] or another
         non-batch task, or when the task is (or is being moved to) ``Completed``,
         ``Closed`` or ``Cancelled``.

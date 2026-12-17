@@ -834,7 +834,7 @@ def test_update_batch_size_rescales_amounts(
             client.tasks.delete(id=task.id)
 
 
-@pytest.mark.parametrize("batch_size", [None, 0.0], ids=["none", "zero"])
+@pytest.mark.parametrize("batch_size", [None, 0.0, 1_000_000.0], ids=["none", "zero", "above-max"])
 def test_update_refused_batch_size_writes_nothing(
     client: Albert,
     seed_prefix: str,
