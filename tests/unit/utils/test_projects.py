@@ -12,6 +12,7 @@ from albert.resources.projects import (
 )
 from albert.utils.projects import (
     build_default_smart_dataset_scope,
+    drop_empty_intent_values,
     in_project_reference_formula_payload,
     linked_reference_formula_payload,
     objective_patch_operations,
@@ -478,3 +479,68 @@ def test_objective_patch_operations_keeps_ref_when_role_is_unset():
     )
 
     assert _ops(existing, updated) == []
+
+
+def test_objective_patch_operations_ignores_surrounding_whitespace_in_content():
+    """Test that content differing only by surrounding whitespace emits no operation."""
+    existing = _existing(Objective={"content": "abc", "types": [], "refs": []})
+
+    assert _ops(existing, _updated(objective=ProjectObjective(content=" abc "))) == []
+
+
+# --- drop_empty_intent_values ---
+
+
+def test_drop_empty_intent_values_removes_none_inside_intent_fields():
+    """Test that None values of the project type and objective are left out."""
+    body = {
+        "description": "Coatings",
+        "projectType": None,
+        "Objective": {
+            "content": None,
+            "types": ["costOptimization"],
+            "refs": [{"id": "INV1", "entityType": "inventory", "role": None}],
+        },
+    }
+
+    assert drop_empty_intent_values(body) == {
+        "description": "Coatings",
+        "Objective": {
+            "types": ["costOptimization"],
+            "refs": [{"id": "INV1", "entityType": "inventory"}],
+        },
+    }
+
+
+def test_drop_empty_intent_values_drops_a_none_objective():
+    """Test that an explicit None objective is left out."""
+    assert drop_empty_intent_values({"description": "Coatings", "Objective": None}) == {
+        "description": "Coatings"
+    }
+
+
+def test_drop_empty_intent_values_keeps_other_fields_as_they_are():
+    """Test that an explicit None on any other field is still sent."""
+    body = {"description": "Coatings", "grid": None, "projectType": "reformulation"}
+
+    assert drop_empty_intent_values(body) == body
+
+
+def test_project_create_body_leaves_out_explicit_none_intent_values():
+    """Test the create body of a project that sets intent values to None."""
+    project = Project(
+        description="Coatings",
+        project_type=None,
+        objective=ProjectObjective(
+            content=None, refs=[ProjectObjectiveRef(id="INV1", entity_type="inventory", role=None)]
+        ),
+    )
+
+    body = drop_empty_intent_values(
+        project.model_dump(by_alias=True, exclude_unset=True, mode="json")
+    )
+
+    assert body == {
+        "description": "Coatings",
+        "Objective": {"refs": [{"id": "INV1", "entityType": "inventory"}]},
+    }

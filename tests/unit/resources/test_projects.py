@@ -185,3 +185,19 @@ def test_reference_project_parses_a_list_entry():
     assert reference.origin == ReferenceProjectOrigin.FORMULA
     assert reference.project_id is None
     assert reference.created.by == "USR1"
+
+
+def test_provenance_origin_tolerates_unlisted_value():
+    """Test that a provenance origin the SDK does not list parses as a plain string."""
+    project = Project.model_validate(
+        {"description": "Coatings", "Provenance": {"projectType": {"origin": "automation"}}}
+    )
+
+    assert project.provenance.project_type.origin == "automation"
+
+
+def test_reference_project_origin_tolerates_unlisted_value():
+    """Test that a reference origin the SDK does not list parses as a plain string."""
+    reference = ReferenceProject.model_validate({"refProjectId": "PRO2", "origin": "import"})
+
+    assert reference.origin == "import"

@@ -210,7 +210,7 @@ class ProvenanceOrigin(str, Enum):
 class ProvenanceEntry(BaseAlbertModel):
     """Who wrote one value on a project, and when a person did (🧪 Beta)."""
 
-    origin: ProvenanceOrigin
+    origin: ProvenanceOrigin | str = Field(union_mode="left_to_right")
     """Who wrote the value."""
 
     confirmed_by: str | None = Field(default=None, alias="confirmedBy")
@@ -303,6 +303,7 @@ class Project(BaseSessionResource):
 
     metadata: dict[str, MetadataItem] | None = Field(alias="Metadata", default=None)
     """Custom field values. Allowed keys and values are defined via the Custom Fields API. Optional."""
+
     project_type: str | None = Field(default=None, alias="projectType")
     """The kind of project, for example ``reformulation`` (🧪 Beta). Kept as a plain string because the allowed values can grow. Must be enabled for the tenant."""
 
@@ -567,7 +568,7 @@ class ReferenceProject(BaseAlbertModel):
     ref_project_id: ProjectId = Field(alias="refProjectId")
     """The ID of the referenced project."""
 
-    origin: ReferenceProjectOrigin
+    origin: ReferenceProjectOrigin | str = Field(union_mode="left_to_right")
     """How the reference was added."""
 
     status: str | None = None

@@ -262,7 +262,7 @@ def objective_patch_operations(*, existing: Project, updated: Project) -> list[P
                         raise ValueError(
                             "The objective text cannot be cleared. Leave content unset to keep it."
                         )
-                elif new.content != old_content:
+                elif old_content is None or new.content.strip() != old_content.strip():
                     content_ops.append(
                         _update_datum(_OBJECTIVE_CONTENT_ATTRIBUTE, old_content, new.content)
                     )
@@ -341,3 +341,37 @@ def _update_datum(attribute: str, old_value: str | None, new_value: str) -> Patc
         old_value=old_value,
         new_value=new_value,
     )
+
+
+def drop_empty_intent_values(body: dict[str, Any]) -> dict[str, Any]:
+    """Leave out empty values of the project type and objective in a create body.
+
+    The platform rejects an explicit empty value there, while every other field
+    keeps the body it has.
+
+    Parameters
+    ----------
+    body : dict[str, Any]
+        The project as sent on create.
+
+    Returns
+    -------
+    dict[str, Any]
+        A copy without empty ``projectType`` and ``Objective`` values.
+    """
+
+    def without_none(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: without_none(item) for key, item in value.items() if item is not None}
+        if isinstance(value, list):
+            return [without_none(item) for item in value]
+        return value
+
+    result = dict(body)
+    if result.get("projectType") is None:
+        result.pop("projectType", None)
+    if result.get("Objective") is None:
+        result.pop("Objective", None)
+    else:
+        result["Objective"] = without_none(result["Objective"])
+    return result

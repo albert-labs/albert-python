@@ -432,3 +432,12 @@ def test_target_json_schema_builds():
     properties = Target.model_json_schema(by_alias=True)["properties"]
 
     assert {"Subject", "When", "IntentSource", "tagIds"} <= set(properties)
+
+
+def test_target_category_tolerates_unlisted_value():
+    """Test that a category the SDK does not list parses as a plain string."""
+    target = Target.model_validate(
+        _wire(type="unstructured", intent="Safe.", category="sustainability")
+    )
+
+    assert target.category == "sustainability"

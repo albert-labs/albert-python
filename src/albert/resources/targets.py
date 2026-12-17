@@ -590,7 +590,7 @@ class Target(BaseResource):
     when: TargetWhen | None = Field(default=None, alias="When")
     """When a calculated target applies (🧪 Beta). Without it the target always applies."""
 
-    category: TargetCategory | None = None
+    category: TargetCategory | str | None = Field(default=None, union_mode="left_to_right")
     """The business area of the target (🧪 Beta)."""
 
     intent: str | None = None

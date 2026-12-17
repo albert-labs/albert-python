@@ -32,6 +32,7 @@ from albert.resources.projects import (
     ReferenceProject,
 )
 from albert.utils.projects import (
+    drop_empty_intent_values,
     in_project_reference_formula_payload,
     linked_reference_formula_payload,
     objective_patch_operations,
@@ -163,9 +164,10 @@ class ProjectCollection(BaseCollection):
         Project
             The newly created project, populated with its assigned Project ID.
         """
-        response = self.session.post(
-            self.base_path, json=project.model_dump(by_alias=True, exclude_unset=True, mode="json")
+        body = drop_empty_intent_values(
+            project.model_dump(by_alias=True, exclude_unset=True, mode="json")
         )
+        response = self.session.post(self.base_path, json=body)
         return Project(**response.json(), session=self.session)
 
     @validate_call
