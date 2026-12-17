@@ -4,7 +4,7 @@ from contextlib import suppress
 import pytest
 
 from albert.client import Albert
-from albert.exceptions import AlbertClientError, ConflictError, NotFoundError
+from albert.exceptions import AlbertClientError, BadRequestError, ConflictError, NotFoundError
 from albert.resources.design_spaces import (
     DesignSpace,
     DesignSpaceApplyResponse,
@@ -23,6 +23,7 @@ from albert.resources.design_spaces import (
     SetLabelOperation,
 )
 from albert.resources.inventory import InventoryItem
+from albert.resources.locations import Location
 from albert.resources.pricings import Pricing
 from albert.resources.projects import Project
 from albert.resources.smart_datasets import SmartDataset
@@ -236,11 +237,23 @@ def test_get_inventory_returns_the_effective_inventory(
     client: Albert,
     seeded_projects: list[Project],
     seeded_inventory: list[InventoryItem],
-    seeded_pricings: list[Pricing],
+    seeded_locations: list[Location],
 ) -> None:
     """Test reading the effective inventory of a draft, including the mean price."""
+    pricing = client.pricings.create(
+        pricing=Pricing(
+            inventory_id=seeded_inventory[0].id,
+            company=seeded_inventory[0].company,
+            location=seeded_locations[0],
+            description=f"TEST - {uuid.uuid4()}",
+            price=42.0,
+        )
+    )
     space = create_space(client, seeded_projects[0].id, "inventory")
     try:
+        pricing.default = 1
+        client.pricings.update(pricing=pricing)
+
         client.design_spaces.apply(
             id=space.id,
             operations=[
@@ -268,10 +281,23 @@ def test_get_inventory_returns_the_effective_inventory(
             for member in group.members
         )
         assert isinstance(inventory.names, dict)
+        assert all(
+            key in inventory.names
+            for key in [
+                *(group.key for group in inventory.groups),
+                *(property_.key for property_ in inventory.properties),
+                *(price.location for price in inventory.prices if price.location is not None),
+                seeded_inventory[0].id,
+            ]
+        )
+        assert all(property_.coverage >= 1 for property_ in inventory.properties)
         mean_prices = [price for price in inventory.prices if price.location is None]
         assert len(mean_prices) == 1
         assert mean_prices[0].coverage >= 1
+        assert inventory.prices[-1].location is None
     finally:
+        with suppress(NotFoundError, BadRequestError):
+            client.pricings.delete(id=pricing.id)
         with suppress(NotFoundError):
             client.design_spaces.delete(id=space.id)
 
