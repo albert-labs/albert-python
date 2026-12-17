@@ -1,10 +1,20 @@
 """Unit tests for project and reference formula utility helpers."""
 
-from albert.resources.projects import ReferenceFormulaType
+import pytest
+
+from albert.resources.projects import (
+    ObjectiveRefEntityType,
+    ObjectiveRefRole,
+    Project,
+    ProjectObjective,
+    ProjectObjectiveRef,
+    ReferenceFormulaType,
+)
 from albert.utils.projects import (
     build_default_smart_dataset_scope,
     in_project_reference_formula_payload,
     linked_reference_formula_payload,
+    objective_patch_operations,
     parse_linked_parent_project_ids,
     reference_formula_path,
 )
@@ -152,3 +162,319 @@ def test_build_default_smart_dataset_scope_empty_targets() -> None:
     assert scope.target_ids == []
     assert scope.target_parent_ids == {}
     assert scope.sheet_ids is None
+
+
+# --- objective_patch_operations ---
+
+
+def _existing(**wire) -> Project:
+    """Build a project the way a read does: only the keys the platform returned."""
+    return Project.model_validate({"description": "Coatings", "albertId": "PRO1", **wire})
+
+
+def _updated(**fields) -> Project:
+    """Build a partial project the way a caller does: only the fields to change."""
+    return Project(description="Coatings", id="PRO1", **fields)
+
+
+def _ops(existing: Project, updated: Project) -> list[dict]:
+    return [
+        op.model_dump(by_alias=True)
+        for op in objective_patch_operations(existing=existing, updated=updated)
+    ]
+
+
+def _ref(ref_id: str, entity_type: str, role: str | None = None) -> dict:
+    return {"id": ref_id, "entityType": entity_type, **({"role": role} if role else {})}
+
+
+def test_objective_patch_operations_skips_unset_fields():
+    """Test that fields the caller never set produce no operations."""
+    existing = _existing(
+        projectType="reformulation",
+        Objective={"content": "Cut cost", "types": ["costOptimization"], "refs": []},
+    )
+
+    assert _ops(existing, _updated()) == []
+
+
+def test_objective_patch_operations_skips_unchanged_values():
+    """Test that values equal to the current ones produce no operations."""
+    existing = _existing(
+        projectType="reformulation",
+        Objective={
+            "content": "Cut cost",
+            "types": ["costOptimization", "sustainability"],
+            "refs": [_ref("INV1", "inventory", "include")],
+        },
+    )
+    updated = _updated(
+        project_type="reformulation",
+        objective=ProjectObjective(
+            content="Cut cost",
+            types=["sustainability", "costOptimization"],
+            refs=[
+                ProjectObjectiveRef(
+                    id="INV1", entity_type=ObjectiveRefEntityType.INVENTORY, role="include"
+                )
+            ],
+        ),
+    )
+
+    assert _ops(existing, updated) == []
+
+
+def test_objective_patch_operations_sets_project_type_without_old_value():
+    """Test that a first project type is an update that leaves out the old value."""
+    updated = _updated(project_type="reformulation")
+
+    assert _ops(_existing(), updated) == [
+        {"operation": "update", "attribute": "projectType", "newValue": "reformulation"}
+    ]
+
+
+def test_objective_patch_operations_changes_project_type_with_old_value():
+    """Test that changing the project type sends the current value as the old value."""
+    existing = _existing(projectType="reformulation")
+
+    assert _ops(existing, _updated(project_type="newProductDevelopment")) == [
+        {
+            "operation": "update",
+            "attribute": "projectType",
+            "oldValue": "reformulation",
+            "newValue": "newProductDevelopment",
+        }
+    ]
+
+
+def test_objective_patch_operations_raises_when_clearing_project_type():
+    """Test that setting project_type to None on a project that has one raises."""
+    existing = _existing(projectType="reformulation")
+
+    with pytest.raises(ValueError, match="project type cannot be cleared"):
+        objective_patch_operations(existing=existing, updated=_updated(project_type=None))
+
+
+def test_objective_patch_operations_allows_none_project_type_when_none_is_set():
+    """Test that setting project_type to None on a project without one changes nothing."""
+    assert _ops(_existing(), _updated(project_type=None)) == []
+
+
+def test_objective_patch_operations_raises_when_clearing_objective():
+    """Test that setting objective to None on a project that has one raises."""
+    existing = _existing(Objective={"content": "Cut cost", "types": [], "refs": []})
+
+    with pytest.raises(ValueError, match="objective cannot be cleared"):
+        objective_patch_operations(existing=existing, updated=_updated(objective=None))
+
+
+def test_objective_patch_operations_allows_none_objective_when_empty():
+    """Test that setting objective to None on a project with an empty objective changes nothing."""
+    existing = _existing(Objective={"types": [], "refs": []})
+
+    assert _ops(existing, _updated(objective=None)) == []
+
+
+def test_objective_patch_operations_sets_content_without_old_value():
+    """Test that a first objective text is an update that leaves out the old value."""
+    updated = _updated(objective=ProjectObjective(content="Cut cost"))
+
+    assert _ops(_existing(), updated) == [
+        {"operation": "update", "attribute": "Objective.content", "newValue": "Cut cost"}
+    ]
+
+
+def test_objective_patch_operations_changes_content_with_old_value():
+    """Test that changing the objective text sends the current text as the old value."""
+    existing = _existing(Objective={"content": "Cut cost", "types": [], "refs": []})
+    updated = _updated(objective=ProjectObjective(content="Cut cost by 5%"))
+
+    assert _ops(existing, updated) == [
+        {
+            "operation": "update",
+            "attribute": "Objective.content",
+            "oldValue": "Cut cost",
+            "newValue": "Cut cost by 5%",
+        }
+    ]
+
+
+def test_objective_patch_operations_raises_when_clearing_content():
+    """Test that setting content to None when the objective has text raises."""
+    existing = _existing(Objective={"content": "Cut cost", "types": [], "refs": []})
+    updated = _updated(objective=ProjectObjective(content=None))
+
+    with pytest.raises(ValueError, match="objective text cannot be cleared"):
+        objective_patch_operations(existing=existing, updated=updated)
+
+
+def test_objective_patch_operations_leaves_unset_objective_parts_untouched():
+    """Test that an objective carrying only types leaves content and refs alone."""
+    existing = _existing(
+        projectType="reformulation",
+        Objective={
+            "content": "Cut cost",
+            "types": [],
+            "refs": [_ref("INV1", "inventory")],
+        },
+    )
+    updated = _updated(objective=ProjectObjective(types=["costOptimization"]))
+
+    assert _ops(existing, updated) == [
+        {"operation": "add", "attribute": "Objective.types", "newValue": "costOptimization"}
+    ]
+
+
+def test_objective_patch_operations_adds_and_deletes_one_type_per_operation():
+    """Test that each added or removed type is its own operation, removals first."""
+    existing = _existing(
+        projectType="reformulation",
+        Objective={"types": ["costOptimization", "sustainability"], "refs": []},
+    )
+    updated = _updated(
+        objective=ProjectObjective(types=["sustainability", "regulatoryRestriction"])
+    )
+
+    assert _ops(existing, updated) == [
+        {"operation": "delete", "attribute": "Objective.types", "newValue": "costOptimization"},
+        {"operation": "add", "attribute": "Objective.types", "newValue": "regulatoryRestriction"},
+    ]
+
+
+def test_objective_patch_operations_clears_types_with_empty_list():
+    """Test that an explicit empty types list removes every current type."""
+    existing = _existing(
+        projectType="reformulation",
+        Objective={"types": ["costOptimization", "sustainability"], "refs": []},
+    )
+    updated = _updated(objective=ProjectObjective(types=[]))
+
+    assert _ops(existing, updated) == [
+        {"operation": "delete", "attribute": "Objective.types", "newValue": "costOptimization"},
+        {"operation": "delete", "attribute": "Objective.types", "newValue": "sustainability"},
+    ]
+
+
+def test_objective_patch_operations_orders_a_project_type_change_with_its_types():
+    """Test the full order: removed types, project type, added types, text, refs removed, refs added."""
+    existing = _existing(
+        projectType="reformulation",
+        Objective={
+            "content": "Cut cost",
+            "types": ["costOptimization"],
+            "refs": [_ref("INV1", "inventory"), _ref("DAC1", "dataColumn")],
+        },
+    )
+    updated = _updated(
+        project_type="newProductDevelopment",
+        objective=ProjectObjective(
+            content="Enter a new market",
+            types=["newMarket"],
+            refs=[
+                ProjectObjectiveRef(id="DAC1", entity_type="dataColumn"),
+                ProjectObjectiveRef(id="TAR1", entity_type="target", role="achieve"),
+            ],
+        ),
+    )
+
+    assert _ops(existing, updated) == [
+        {"operation": "delete", "attribute": "Objective.types", "newValue": "costOptimization"},
+        {
+            "operation": "update",
+            "attribute": "projectType",
+            "oldValue": "reformulation",
+            "newValue": "newProductDevelopment",
+        },
+        {"operation": "add", "attribute": "Objective.types", "newValue": "newMarket"},
+        {
+            "operation": "update",
+            "attribute": "Objective.content",
+            "oldValue": "Cut cost",
+            "newValue": "Enter a new market",
+        },
+        {"operation": "delete", "attribute": "Objective.refs", "newValue": "INV1"},
+        {
+            "operation": "add",
+            "attribute": "Objective.refs",
+            "newValue": {"id": "TAR1", "entityType": "target", "role": "achieve"},
+        },
+    ]
+
+
+def test_objective_patch_operations_adds_ref():
+    """Test that a new reference is added as an object with its wire names."""
+    updated = _updated(
+        objective=ProjectObjective(
+            refs=[
+                ProjectObjectiveRef(
+                    id="INV1",
+                    entity_type=ObjectiveRefEntityType.INVENTORY,
+                    role=ObjectiveRefRole.INCLUDE,
+                )
+            ]
+        )
+    )
+
+    assert _ops(_existing(), updated) == [
+        {
+            "operation": "add",
+            "attribute": "Objective.refs",
+            "newValue": {"id": "INV1", "entityType": "inventory", "role": "include"},
+        }
+    ]
+
+
+def test_objective_patch_operations_deletes_ref_by_id():
+    """Test that a removed reference is deleted with its id as the new value."""
+    existing = _existing(Objective={"types": [], "refs": [_ref("INV1", "inventory", "include")]})
+    updated = _updated(objective=ProjectObjective(refs=[]))
+
+    assert _ops(existing, updated) == [
+        {"operation": "delete", "attribute": "Objective.refs", "newValue": "INV1"}
+    ]
+
+
+def test_objective_patch_operations_replaces_ref_when_role_changes():
+    """Test that a reference with a new role is deleted and added again."""
+    existing = _existing(Objective={"types": [], "refs": [_ref("INV1", "inventory", "include")]})
+    updated = _updated(
+        objective=ProjectObjective(
+            refs=[ProjectObjectiveRef(id="INV1", entity_type="inventory", role="exclude")]
+        )
+    )
+
+    assert _ops(existing, updated) == [
+        {"operation": "delete", "attribute": "Objective.refs", "newValue": "INV1"},
+        {
+            "operation": "add",
+            "attribute": "Objective.refs",
+            "newValue": {"id": "INV1", "entityType": "inventory", "role": "exclude"},
+        },
+    ]
+
+
+def test_objective_patch_operations_replaces_ref_when_entity_type_changes():
+    """Test that a reference with a new entity type is deleted and added again."""
+    existing = _existing(Objective={"types": [], "refs": [_ref("PRO2", "task")]})
+    updated = _updated(
+        objective=ProjectObjective(refs=[ProjectObjectiveRef(id="PRO2", entity_type="project")])
+    )
+
+    assert _ops(existing, updated) == [
+        {"operation": "delete", "attribute": "Objective.refs", "newValue": "PRO2"},
+        {
+            "operation": "add",
+            "attribute": "Objective.refs",
+            "newValue": {"id": "PRO2", "entityType": "project"},
+        },
+    ]
+
+
+def test_objective_patch_operations_keeps_ref_when_role_is_unset():
+    """Test that a reference whose role the caller never set keeps its current role."""
+    existing = _existing(Objective={"types": [], "refs": [_ref("INV1", "inventory", "include")]})
+    updated = _updated(
+        objective=ProjectObjective(refs=[ProjectObjectiveRef(id="INV1", entity_type="inventory")])
+    )
+
+    assert _ops(existing, updated) == []
