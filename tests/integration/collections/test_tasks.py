@@ -769,6 +769,111 @@ def test_update_task_workflow(
             client.tasks.delete(id=task.id)
 
 
+def _create_private_batch_task(
+    client: Albert, *, name: str, seeded_products, seeded_projects, seeded_locations
+) -> BatchTask:
+    project = seeded_projects[0]
+    return client.tasks.create(
+        task=BatchTask(
+            name=name,
+            category=TaskCategory.BATCH,
+            batch_size_unit=BatchSizeUnit.GRAMS,
+            inventory_information=[
+                TaskInventoryInformation(inventory_id=seeded_products[0].id, batch_size=50.0)
+            ],
+            project=project,
+            parent_id=project.id,
+            location=seeded_locations[0],
+        )
+    )
+
+
+def _first_amount(client: Albert, task_id: str) -> list[float]:
+    """The first ingredient amount in the task's batch grid, or [] while it is not built."""
+    with suppress(NotFoundError):
+        grid = client.batch_data.get_by_id(id=task_id)
+        for row in grid.rows or []:
+            for value in row.values or []:
+                if value.type == "INV" and value.value not in (None, ""):
+                    return [float(value.value)]
+    return []
+
+
+def test_update_batch_size_rescales_amounts(
+    client: Albert, seed_prefix: str, seeded_products, seeded_projects, seeded_locations
+):
+    """Test that changing a batch task's batch size stores it and rescales the amounts."""
+    task = _create_private_batch_task(
+        client,
+        name=f"{seed_prefix} - Update Batch Size",
+        seeded_products=seeded_products,
+        seeded_projects=seeded_projects,
+        seeded_locations=seeded_locations,
+    )
+    try:
+        before = poll_until(lambda: _first_amount(client, task.id), timeout=60)
+        if not before:
+            # The grid is usually built on task creation; build it when it was not.
+            with suppress(BadRequestError):
+                client.batch_data.create_batch_data(task_id=task.id)
+            before = poll_until(lambda: _first_amount(client, task.id), timeout=60)
+        assert before, "batch grid was not built"
+
+        task = client.tasks.get_by_id(id=task.id)
+        task.inventory_information[0].batch_size = 100.0
+        updated = client.tasks.update(task=task)
+
+        assert updated.inventory_information[0].batch_size == 100.0
+        after = poll_until(
+            lambda: _first_amount(client, task.id),
+            predicate=lambda v: bool(v) and v[0] == pytest.approx(before[0] * 2),
+        )
+        assert after[0] == pytest.approx(before[0] * 2)
+    finally:
+        with suppress(NotFoundError, BadRequestError):
+            client.tasks.delete(id=task.id)
+
+
+@pytest.mark.parametrize("batch_size", [None, 0.0, 1_000_000.0], ids=["none", "zero", "above-max"])
+def test_update_refused_batch_size_writes_nothing(
+    client: Albert,
+    seed_prefix: str,
+    seeded_products,
+    seeded_projects,
+    seeded_locations,
+    batch_size: float | None,
+):
+    """Test that a refused batch size raises without saving a name change or a new tag."""
+    name = f"{seed_prefix} - Refused Batch Size {batch_size}"
+    tag_name = f"{seed_prefix}-refused-batch-size-{batch_size}"
+    task = _create_private_batch_task(
+        client,
+        name=name,
+        seeded_products=seeded_products,
+        seeded_projects=seeded_projects,
+        seeded_locations=seeded_locations,
+    )
+    try:
+        task = client.tasks.get_by_id(id=task.id)
+        task.name = f"{name} renamed"
+        task.tags = (task.tags or []) + [Tag(tag=tag_name)]
+        task.inventory_information[0].batch_size = batch_size
+
+        with pytest.raises(ValueError):
+            client.tasks.update(task=task)
+
+        refetched = client.tasks.get_by_id(id=task.id)
+        assert refetched.name == name
+        assert refetched.inventory_information[0].batch_size == 50.0
+        assert client.tags.get_by_name(name=tag_name) is None
+    finally:
+        with suppress(NotFoundError, BadRequestError):
+            client.tasks.delete(id=task.id)
+        created_tag = client.tags.get_by_name(name=tag_name)
+        if created_tag is not None:
+            client.tags.delete(id=created_tag.id)
+
+
 def test_remove_block_from_batch_task(client: Albert, seeded_tasks, seeded_workflows):
     """Test that a property block can be removed from a batch task."""
     task = next(x for x in seeded_tasks if isinstance(x, BatchTask) and x.blocks is not None)

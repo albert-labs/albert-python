@@ -80,6 +80,7 @@ from albert.utils.tasks import (
     build_property_payload,
     build_quantity_used_data,
     build_task_metadata,
+    check_batch_size_changes,
     child_workflow_block_ids,
     determine_extension,
     extract_extensions_from_attachment,
@@ -2696,14 +2697,27 @@ class TaskCollection(BaseCollection):
         ``inventory_information``, ``metadata``, ``name``, ``priority``, ``project``,
         ``state``, ``tags``.
 
+        To change a [`BatchTask`][albert.resources.tasks.BatchTask]'s batch size, keep the
+        item's ``inventory_id`` and ``lot_id`` in ``inventory_information`` and set a new
+        ``batch_size``; the batch amounts rescale to match. A changed batch size raises
+        ``ValueError`` before anything is saved (new tags included) when it is ``None``,
+        when it is outside the range the platform accepts for the task's
+        ``batch_size_unit`` (0.00001 to 999999 for ``g``, 0.001 to 999999 for ``Kg`` and
+        ``lbs``, in stored kilograms), when the task has no unit, when the task is a
+        [`ReactionBatchTask`][albert.resources.tasks.ReactionBatchTask] or another
+        non-batch task, or when the task is (or is being moved to) ``Completed``,
+        ``Closed`` or ``Cancelled``.
+
         ``state`` and ``assigned_to`` are coupled: a task cannot be ``In Progress``
         (or any state beyond ``Not Started``) while unassigned, so moving an
         unclaimed task forward also assigns it to the calling user.
         Any tags that do not yet exist in Albert are created automatically.
         """
+        existing = self.get_by_id(id=task.id)
+        # Tag resolution can create tags, so refuse a bad batch size before it runs.
+        check_batch_size_changes(existing=existing, updated=task)
         if "tags" in task.model_fields_set and task.tags:
             task.tags = resolve_tags(session=self.session, tags=task.tags)
-        existing = self.get_by_id(id=task.id)
         patch_payload = generate_adv_patch_payload(
             collection=self,
             updated=task,
