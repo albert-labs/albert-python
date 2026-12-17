@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 
 from pydantic import validate_call
+from requests import Response
 
 from albert.collections.base import BaseCollection
 from albert.collections.tags import TagCollection
@@ -11,7 +12,7 @@ from albert.core.shared.enums import OrderBy, PaginationMode, Status
 from albert.core.shared.identifiers import CustomTemplateId
 from albert.core.shared.models.patch import PatchOperation
 from albert.core.utils import ensure_list
-from albert.exceptions import AlbertPartialError
+from albert.exceptions import AlbertPartialError, NotFoundError
 from albert.resources.acls import ACL
 from albert.resources.custom_templates import (
     CustomTemplate,
@@ -253,7 +254,20 @@ class CustomTemplatesCollection(BaseCollection):
         """
         url = f"{self.base_path}/{id}"
         response = self.session.get(url)
-        return CustomTemplate(**response.json())
+        return self._deserialize_custom_template(response=response, id=id)
+
+    @staticmethod
+    def _deserialize_custom_template(
+        *, response: Response, id: CustomTemplateId
+    ) -> CustomTemplate:
+        data = response.json()
+        if data == {}:
+            error = NotFoundError(response)
+            message = f"Custom template {id} was not found."
+            error.message = message
+            error.args = (message,)
+            raise error
+        return CustomTemplate(**data)
 
     def search(
         self,

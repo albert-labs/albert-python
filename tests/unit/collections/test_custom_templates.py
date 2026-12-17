@@ -1,6 +1,10 @@
 """Unit tests for the pure helpers on CustomTemplatesCollection."""
 
+import pytest
+from requests import Request, Response
+
 from albert.collections.custom_templates import CustomTemplatesCollection
+from albert.exceptions import NotFoundError
 from albert.resources.custom_templates import (
     Block,
     CustomTemplate,
@@ -57,6 +61,33 @@ def _property_template(**kwargs) -> CustomTemplate:
         data=data,
         **kwargs,
     )
+
+
+def _response(body: str) -> Response:
+    response = Response()
+    response.status_code = 200
+    response.url = "https://unit.test/api/v3/customtemplates/CTP123"
+    response.request = Request("GET", response.url).prepare()
+    response._content = body.encode()
+    return response
+
+
+def test_deserialize_custom_template_parses_a_template() -> None:
+    """Test that template data parses into a CustomTemplate."""
+    template = CustomTemplatesCollection._deserialize_custom_template(
+        response=_response('{"name":"tpl","category":"General"}'), id="CTP123"
+    )
+
+    assert template.name == "tpl"
+    assert template.category is TemplateCategory.GENERAL
+
+
+def test_deserialize_custom_template_empty_data_raises_not_found() -> None:
+    """Test that empty template data raises a clear not-found error."""
+    with pytest.raises(NotFoundError, match="Custom template CTP123 was not found"):
+        CustomTemplatesCollection._deserialize_custom_template(
+            response=_response("{}"), id="CTP123"
+        )
 
 
 def test_fold_tags_into_data_appends_top_level_after_data_tags() -> None:
@@ -128,6 +159,37 @@ def test_patch_name_change_emits_name_operation() -> None:
     """Test that a changed name emits a name operation carrying the old value."""
     existing = _property_template()
     updated = _template(id="CTP1", name="New name", category=TemplateCategory.PROPERTY)
+
+    operations = CustomTemplatesCollection._generate_custom_template_patch(
+        existing=existing, updated=updated
+    )
+
+    assert operations == [
+        {
+            "operation": "update",
+            "attribute": "name",
+            "oldValue": "tpl",
+            "newValue": "New name",
+        }
+    ]
+
+
+def test_patch_normalized_inventory_shapes_only_emit_name_change() -> None:
+    """Test that normalized inventory shapes do not cause a data update after reading."""
+    raw = {
+        "name": "tpl",
+        "category": "Batch",
+        "Data": {
+            "category": "Batch",
+            "name": "tpl",
+            "Inventories": [
+                {"batchSize": None},
+                {"id": "INV123", "sheet": "WKS840"},
+            ],
+        },
+    }
+    existing = CustomTemplate.model_validate(raw)
+    updated = CustomTemplate.model_validate({**raw, "name": "New name"})
 
     operations = CustomTemplatesCollection._generate_custom_template_patch(
         existing=existing, updated=updated
