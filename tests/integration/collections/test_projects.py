@@ -11,11 +11,11 @@ from albert.resources.inventory import InventoryCategory, InventoryItem
 from albert.resources.locations import Location
 from albert.resources.projects import (
     DocumentSearchItem,
-    ObjectiveRefEntityType,
-    ObjectiveRefRole,
+    GoalRefEntityType,
+    GoalRefRole,
     Project,
-    ProjectObjective,
-    ProjectObjectiveRef,
+    ProjectGoal,
+    ProjectGoalRef,
     ProjectSearchItem,
     ProvenanceOrigin,
     ReferenceFormula,
@@ -532,24 +532,24 @@ def test_star_get_starred_and_unstar_project(client: Albert, seeded_locations, s
             client.projects.delete(id=project.id)
 
 
-def test_create_project_with_type_and_objective(
+def test_create_project_with_type_and_goal(
     client: Albert, seeded_locations, seeded_projects: list[Project], seed_prefix: str
 ):
-    """Test creating a project with a type and objective, and reading back its provenance."""
+    """Test creating a project with a type and goal, and reading back its provenance."""
     with skip_when_project_intent_off():
         created = client.projects.create(
             project=Project(
-                description=f"{seed_prefix} - Project With Objective",
+                description=f"{seed_prefix} - Project With Goal",
                 locations=[EntityLink(id=seeded_locations[0].id)],
                 project_type="reformulation",
-                objective=ProjectObjective(
+                goal=ProjectGoal(
                     content="Cut the cost of the base formula.",
                     types=["costOptimization"],
                     refs=[
-                        ProjectObjectiveRef(
+                        ProjectGoalRef(
                             id=seeded_projects[0].id,
-                            entity_type=ObjectiveRefEntityType.PROJECT,
-                            role=ObjectiveRefRole.INCLUDE,
+                            entity_type=GoalRefEntityType.PROJECT,
+                            role=GoalRefRole.INCLUDE,
                         )
                     ],
                 ),
@@ -559,30 +559,30 @@ def test_create_project_with_type_and_objective(
         fetched = client.projects.get_by_id(id=created.id)
 
         assert fetched.project_type == "reformulation"
-        assert fetched.objective.content == "Cut the cost of the base formula."
-        assert fetched.objective.types == ["costOptimization"]
-        assert [(r.id, r.entity_type, r.role) for r in fetched.objective.refs] == [
-            (seeded_projects[0].id, ObjectiveRefEntityType.PROJECT, ObjectiveRefRole.INCLUDE)
+        assert fetched.goal.content == "Cut the cost of the base formula."
+        assert fetched.goal.types == ["costOptimization"]
+        assert [(r.id, r.entity_type, r.role) for r in fetched.goal.refs] == [
+            (seeded_projects[0].id, GoalRefEntityType.PROJECT, GoalRefRole.INCLUDE)
         ]
         assert fetched.provenance.project_type.origin == ProvenanceOrigin.USER
-        assert fetched.provenance.objective.content.origin == ProvenanceOrigin.USER
+        assert fetched.provenance.goal.content.origin == ProvenanceOrigin.USER
     finally:
         with suppress(NotFoundError):
             client.projects.delete(id=created.id)
 
 
-def test_update_project_type_and_objective(
+def test_update_project_type_and_goal(
     client: Albert, seeded_locations, seeded_projects: list[Project], seed_prefix: str
 ):
-    """Test changing each part of the project type and objective with update()."""
+    """Test changing each part of the project type and goal with update()."""
     ref_id = seeded_projects[0].id
     with skip_when_project_intent_off():
         project = client.projects.create(
             project=Project(
-                description=f"{seed_prefix} - Project To Update Objective",
+                description=f"{seed_prefix} - Project To Update Goal",
                 locations=[EntityLink(id=seeded_locations[1].id)],
                 project_type="reformulation",
-                objective=ProjectObjective(
+                goal=ProjectGoal(
                     content="Cut the cost of the base formula.",
                     types=["costOptimization"],
                 ),
@@ -594,43 +594,39 @@ def test_update_project_type_and_objective(
             project=Project(
                 id=project.id,
                 description=project.description,
-                objective=ProjectObjective(content="Cut the cost by 5%."),
+                goal=ProjectGoal(content="Cut the cost by 5%."),
             )
         )
-        assert updated.objective.content == "Cut the cost by 5%."
-        assert updated.objective.types == ["costOptimization"]
+        assert updated.goal.content == "Cut the cost by 5%."
+        assert updated.goal.types == ["costOptimization"]
 
         # Add a type and a reference.
         updated = client.projects.update(
             project=Project(
                 id=project.id,
                 description=project.description,
-                objective=ProjectObjective(
+                goal=ProjectGoal(
                     types=["costOptimization", "sustainability"],
-                    refs=[ProjectObjectiveRef(id=ref_id, entity_type="project", role="include")],
+                    refs=[ProjectGoalRef(id=ref_id, entity_type="project", role="include")],
                 ),
             )
         )
-        assert updated.objective.types == ["costOptimization", "sustainability"]
-        assert [(r.id, r.role) for r in updated.objective.refs] == [
-            (ref_id, ObjectiveRefRole.INCLUDE)
-        ]
+        assert updated.goal.types == ["costOptimization", "sustainability"]
+        assert [(r.id, r.role) for r in updated.goal.refs] == [(ref_id, GoalRefRole.INCLUDE)]
 
         # Change the role of the reference, and delete a type.
         updated = client.projects.update(
             project=Project(
                 id=project.id,
                 description=project.description,
-                objective=ProjectObjective(
+                goal=ProjectGoal(
                     types=["sustainability"],
-                    refs=[ProjectObjectiveRef(id=ref_id, entity_type="project", role="exclude")],
+                    refs=[ProjectGoalRef(id=ref_id, entity_type="project", role="exclude")],
                 ),
             )
         )
-        assert updated.objective.types == ["sustainability"]
-        assert [(r.id, r.role) for r in updated.objective.refs] == [
-            (ref_id, ObjectiveRefRole.EXCLUDE)
-        ]
+        assert updated.goal.types == ["sustainability"]
+        assert [(r.id, r.role) for r in updated.goal.refs] == [(ref_id, GoalRefRole.EXCLUDE)]
 
         # Change the project type together with the types it allows, then delete the reference.
         updated = client.projects.update(
@@ -638,13 +634,13 @@ def test_update_project_type_and_objective(
                 id=project.id,
                 description=project.description,
                 project_type="newProductDevelopment",
-                objective=ProjectObjective(types=["newMarket"], refs=[]),
+                goal=ProjectGoal(types=["newMarket"], refs=[]),
             )
         )
         assert updated.project_type == "newProductDevelopment"
-        assert updated.objective.types == ["newMarket"]
-        assert updated.objective.refs == []
-        assert updated.objective.content == "Cut the cost by 5%."
+        assert updated.goal.types == ["newMarket"]
+        assert updated.goal.refs == []
+        assert updated.goal.content == "Cut the cost by 5%."
     finally:
         with suppress(NotFoundError):
             client.projects.delete(id=project.id)

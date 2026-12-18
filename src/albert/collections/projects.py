@@ -33,9 +33,9 @@ from albert.resources.projects import (
 )
 from albert.utils.projects import (
     drop_empty_intent_values,
+    goal_patch_operations,
     in_project_reference_formula_payload,
     linked_reference_formula_payload,
-    objective_patch_operations,
     reference_formula_path,
     reference_formula_type_value,
 )
@@ -142,7 +142,7 @@ class ProjectCollection(BaseCollection):
         required; it doubles as the project's display name. Optionally set
         ``locations``, ``project_class`` (defaults to private), ``metadata``, and
         other fields on the [`Project`][albert.resources.projects.Project] first.
-        ``project_type`` and ``objective`` (🧪 Beta) must be enabled for the tenant.
+        ``project_type`` and ``goal`` (🧪 Beta) must be enabled for the tenant.
 
         !!! example
             ```python
@@ -228,11 +228,11 @@ class ProjectCollection(BaseCollection):
         -----
         The following fields can be updated: ``description``, ``grid``,
         ``locations``, ``metadata``, ``project_class``, ``state``, ``acl``,
-        ``project_type`` and ``objective`` (🧪 Beta, must be enabled for the tenant).
+        ``project_type`` and ``goal`` (🧪 Beta, must be enabled for the tenant).
 
-        ``project_type`` and ``objective`` can be set or changed but not cleared:
+        ``project_type`` and ``goal`` can be set or changed but not cleared:
         setting either to ``None`` on a project that has a value raises
-        ``ValueError``. Inside ``objective``, ``content``, ``types`` and ``refs``
+        ``ValueError``. Inside ``goal``, ``content``, ``types`` and ``refs``
         are each compared only when you set them. ``types`` and ``refs`` are
         replaced as complete lists. A reference is matched by its ``id``; changing
         its ``entity_type`` or ``role`` replaces it.
@@ -256,9 +256,7 @@ class ProjectCollection(BaseCollection):
             if add_operation is not None:
                 patch_data.data.append(add_operation)
 
-        patch_data.data.extend(
-            objective_patch_operations(existing=existing_project, updated=project)
-        )
+        patch_data.data.extend(goal_patch_operations(existing=existing_project, updated=project))
 
         url = f"{self.base_path}/{project.id}"
         patch_payload = patch_data.model_dump(mode="json", by_alias=True)

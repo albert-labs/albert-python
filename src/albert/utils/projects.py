@@ -18,9 +18,9 @@ if TYPE_CHECKING:
     from albert.resources.projects import Project, ReferenceFormulaType
 
 _PROJECT_TYPE_ATTRIBUTE = "projectType"
-_OBJECTIVE_CONTENT_ATTRIBUTE = "Objective.content"
-_OBJECTIVE_TYPES_ATTRIBUTE = "Objective.types"
-_OBJECTIVE_REFS_ATTRIBUTE = "Objective.refs"
+_GOAL_CONTENT_ATTRIBUTE = "Goal.content"
+_GOAL_TYPES_ATTRIBUTE = "Goal.types"
+_GOAL_REFS_ATTRIBUTE = "Goal.refs"
 
 
 def reference_formula_path(
@@ -198,15 +198,15 @@ def build_default_smart_dataset_scope(
     )
 
 
-def objective_patch_operations(*, existing: Project, updated: Project) -> list[PatchDatum]:
-    """Build the changes that turn a project's type and objective into the updated ones.
+def goal_patch_operations(*, existing: Project, updated: Project) -> list[PatchDatum]:
+    """Build the changes that turn a project's type and goal into the updated ones.
 
     Only values the caller set on ``updated`` are compared. A project type or
-    objective part that was never set is left as it is. The platform cannot clear
-    a project type or the objective text, so asking for that raises.
+    goal part that was never set is left as it is. The platform cannot clear
+    a project type or the goal text, so asking for that raises.
 
-    The changes come in an order the platform accepts: removed objective types,
-    the project type, added objective types, the objective text, removed
+    The changes come in an order the platform accepts: removed goal types,
+    the project type, added goal types, the goal text, removed
     references, then added references. A reference whose entity type or role
     changed is removed and added again.
 
@@ -225,8 +225,8 @@ def objective_patch_operations(*, existing: Project, updated: Project) -> list[P
     Raises
     ------
     ValueError
-        If the update would clear the project type, the objective, or the
-        objective text.
+        If the update would clear the project type, the goal, or the
+        goal text.
     """
     project_type_ops: list[PatchDatum] = []
     if "project_type" in updated.model_fields_set:
@@ -246,32 +246,30 @@ def objective_patch_operations(*, existing: Project, updated: Project) -> list[P
     removed_refs: list[PatchDatum] = []
     added_refs: list[PatchDatum] = []
 
-    if "objective" in updated.model_fields_set:
-        old = existing.objective
-        new = updated.objective
+    if "goal" in updated.model_fields_set:
+        old = existing.goal
+        new = updated.goal
         if new is None:
             if old is not None and (old.content is not None or old.types or old.refs):
-                raise ValueError(
-                    "The objective cannot be cleared. Leave objective unset to keep it."
-                )
+                raise ValueError("The goal cannot be cleared. Leave goal unset to keep it.")
         else:
             if "content" in new.model_fields_set:
                 old_content = old.content if old is not None else None
                 if new.content is None:
                     if old_content is not None:
                         raise ValueError(
-                            "The objective text cannot be cleared. Leave content unset to keep it."
+                            "The goal text cannot be cleared. Leave content unset to keep it."
                         )
                 elif old_content is None or new.content.strip() != old_content.strip():
                     content_ops.append(
-                        _update_datum(_OBJECTIVE_CONTENT_ATTRIBUTE, old_content, new.content)
+                        _update_datum(_GOAL_CONTENT_ATTRIBUTE, old_content, new.content)
                     )
 
             if "types" in new.model_fields_set:
                 old_types = old.types if old is not None else []
                 removed_types = [
                     PatchDatum(
-                        attribute=_OBJECTIVE_TYPES_ATTRIBUTE,
+                        attribute=_GOAL_TYPES_ATTRIBUTE,
                         operation=PatchOperation.DELETE,
                         new_value=type_key,
                     )
@@ -280,7 +278,7 @@ def objective_patch_operations(*, existing: Project, updated: Project) -> list[P
                 ]
                 added_types = [
                     PatchDatum(
-                        attribute=_OBJECTIVE_TYPES_ATTRIBUTE,
+                        attribute=_GOAL_TYPES_ATTRIBUTE,
                         operation=PatchOperation.ADD,
                         new_value=type_key,
                     )
@@ -302,7 +300,7 @@ def objective_patch_operations(*, existing: Project, updated: Project) -> list[P
                 }
                 removed_refs = [
                     PatchDatum(
-                        attribute=_OBJECTIVE_REFS_ATTRIBUTE,
+                        attribute=_GOAL_REFS_ATTRIBUTE,
                         operation=PatchOperation.DELETE,
                         new_value=ref_id,
                     )
@@ -311,7 +309,7 @@ def objective_patch_operations(*, existing: Project, updated: Project) -> list[P
                 ]
                 added_refs = [
                     PatchDatum(
-                        attribute=_OBJECTIVE_REFS_ATTRIBUTE,
+                        attribute=_GOAL_REFS_ATTRIBUTE,
                         operation=PatchOperation.ADD,
                         new_value=ref.model_dump(by_alias=True, exclude_none=True, mode="json"),
                     )
@@ -344,7 +342,7 @@ def _update_datum(attribute: str, old_value: str | None, new_value: str) -> Patc
 
 
 def drop_empty_intent_values(body: dict[str, Any]) -> dict[str, Any]:
-    """Leave out empty values of the project type and objective in a create body.
+    """Leave out empty values of the project type and goal in a create body.
 
     The platform rejects an explicit empty value there, while every other field
     keeps the body it has.
@@ -357,7 +355,7 @@ def drop_empty_intent_values(body: dict[str, Any]) -> dict[str, Any]:
     Returns
     -------
     dict[str, Any]
-        A copy without empty ``projectType`` and ``Objective`` values.
+        A copy without empty ``projectType`` and ``Goal`` values.
     """
 
     def without_none(value: Any) -> Any:
@@ -370,8 +368,8 @@ def drop_empty_intent_values(body: dict[str, Any]) -> dict[str, Any]:
     result = dict(body)
     if result.get("projectType") is None:
         result.pop("projectType", None)
-    if result.get("Objective") is None:
-        result.pop("Objective", None)
+    if result.get("Goal") is None:
+        result.pop("Goal", None)
     else:
-        result["Objective"] = without_none(result["Objective"])
+        result["Goal"] = without_none(result["Goal"])
     return result

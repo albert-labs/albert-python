@@ -78,8 +78,8 @@ class GridDefault(str, Enum):
     WKS = "WKS"
 
 
-class ObjectiveRefEntityType(str, Enum):
-    """The kind of Albert record that an objective reference points to (🧪 Beta).
+class GoalRefEntityType(str, Enum):
+    """The kind of Albert record that a goal reference points to (🧪 Beta).
 
     Attributes
     ----------
@@ -114,8 +114,8 @@ class ObjectiveRefEntityType(str, Enum):
     ATTRIBUTE = "attribute"
 
 
-class ObjectiveRefRole(str, Enum):
-    """The part a referenced record plays in an objective (🧪 Beta).
+class GoalRefRole(str, Enum):
+    """The part a referenced record plays in a goal (🧪 Beta).
 
     Attributes
     ----------
@@ -138,22 +138,20 @@ class ObjectiveRefRole(str, Enum):
     MAINTAIN = "maintain"
 
 
-class ProjectObjectiveRef(BaseAlbertModel):
-    """An Albert record that a project objective refers to (🧪 Beta)."""
+class ProjectGoalRef(BaseAlbertModel):
+    """An Albert record that a project goal refers to (🧪 Beta)."""
 
     id: str
     """The Albert ID of the record. It must start with the ID prefix of ``entity_type``, for example ``INV`` for an inventory item."""
 
-    entity_type: ObjectiveRefEntityType | str = Field(
-        alias="entityType", union_mode="left_to_right"
-    )
-    """The kind of record. Values outside [`ObjectiveRefEntityType`][albert.resources.projects.ObjectiveRefEntityType] parse as plain strings."""
+    entity_type: GoalRefEntityType | str = Field(alias="entityType", union_mode="left_to_right")
+    """The kind of record. Values outside [`GoalRefEntityType`][albert.resources.projects.GoalRefEntityType] parse as plain strings."""
 
-    role: ObjectiveRefRole | str | None = Field(default=None, union_mode="left_to_right")
-    """The part the record plays in the objective. Optional. Values outside [`ObjectiveRefRole`][albert.resources.projects.ObjectiveRefRole] parse as plain strings."""
+    role: GoalRefRole | str | None = Field(default=None, union_mode="left_to_right")
+    """The part the record plays in the goal. Optional. Values outside [`GoalRefRole`][albert.resources.projects.GoalRefRole] parse as plain strings."""
 
 
-class ProjectObjective(BaseAlbertModel):
+class ProjectGoal(BaseAlbertModel):
     """What a project is for (🧪 Beta).
 
     The ``types`` allowed depend on the project's ``project_type``, so a project
@@ -162,20 +160,20 @@ class ProjectObjective(BaseAlbertModel):
     !!! example
         ```python
         from albert.resources.projects import (
-            ObjectiveRefEntityType,
-            ObjectiveRefRole,
-            ProjectObjective,
-            ProjectObjectiveRef,
+            GoalRefEntityType,
+            GoalRefRole,
+            ProjectGoal,
+            ProjectGoalRef,
         )
 
-        objective = ProjectObjective(
+        goal = ProjectGoal(
             content="Cut the cost of the base formula without losing viscosity.",
             types=["costOptimization"],
             refs=[
-                ProjectObjectiveRef(
+                ProjectGoalRef(
                     id="INV123",
-                    entity_type=ObjectiveRefEntityType.INVENTORY,
-                    role=ObjectiveRefRole.INCLUDE,
+                    entity_type=GoalRefEntityType.INVENTORY,
+                    role=GoalRefRole.INCLUDE,
                 )
             ],
         )
@@ -183,13 +181,13 @@ class ProjectObjective(BaseAlbertModel):
     """
 
     content: str | None = None
-    """The objective in words, 1 to 5000 characters."""
+    """Free-form text that describes the goal of the project."""
 
     types: list[str] = Field(default_factory=list)
-    """Objective type keys, for example ``costOptimization``. Each key must be allowed for the project's ``project_type``. Kept as plain strings because the allowed values can grow."""
+    """Albert-managed values that describe the type of goal, for example `supplyChainDisruption` (Supply Chain Disruption). A goal type is valid only under the project type that lists it."""
 
-    refs: list[ProjectObjectiveRef] = Field(default_factory=list)
-    """Albert records the objective refers to. At most 50."""
+    refs: list[ProjectGoalRef] = Field(default_factory=list)
+    """Albert records the goal refers to. At most 50."""
 
 
 class ProvenanceOrigin(str, Enum):
@@ -220,24 +218,24 @@ class ProvenanceEntry(BaseAlbertModel):
     """When the user wrote the value. Only present when ``origin`` is ``user``."""
 
 
-class ObjectiveProvenance(BaseAlbertModel):
-    """Who wrote each part of a project objective (🧪 Beta)."""
+class GoalProvenance(BaseAlbertModel):
+    """Who wrote each part of a project goal (🧪 Beta)."""
 
     content: ProvenanceEntry | None = None
-    """Who wrote the objective text and its references."""
+    """Who wrote the goal text and its references."""
 
     types: ProvenanceEntry | None = None
-    """Who wrote the objective types."""
+    """Who wrote the goal types."""
 
 
 class ProjectProvenance(BaseAlbertModel):
-    """Who wrote the project type and each part of the objective (🧪 Beta). Read only."""
+    """Who wrote the project type and each part of the goal (🧪 Beta). Read only."""
 
     project_type: ProvenanceEntry | None = Field(default=None, alias="projectType")
     """Who wrote the project type."""
 
-    objective: ObjectiveProvenance | None = Field(default=None, alias="Objective")
-    """Who wrote each part of the objective."""
+    goal: GoalProvenance | None = Field(default=None, alias="Goal")
+    """Who wrote each part of the goal."""
 
 
 class Project(BaseSessionResource):
@@ -305,9 +303,9 @@ class Project(BaseSessionResource):
     """Custom field values. Allowed keys and values are defined via the Custom Fields API. Optional."""
 
     project_type: str | None = Field(default=None, alias="projectType")
-    """The kind of project, for example ``reformulation`` (🧪 Beta). Kept as a plain string because the allowed values can grow. Must be enabled for the tenant."""
+    """Albert-managed value that describes the type of project, for example `reformulation` (Reformulation)."""
 
-    objective: ProjectObjective | None = Field(default=None, alias="Objective")
+    goal: ProjectGoal | None = Field(default=None, alias="Goal")
     """What the project is for (🧪 Beta). Must be enabled for the tenant."""
 
     # Read-only fields
@@ -317,7 +315,7 @@ class Project(BaseSessionResource):
     provenance: ProjectProvenance | None = Field(
         default=None, alias="Provenance", exclude=True, frozen=True
     )
-    """Read-only record of who wrote the project type and each part of the objective (🧪 Beta)."""
+    """Read-only record of who wrote the project type and each part of the goal (🧪 Beta)."""
 
     # Cannot be sent in a create POST, but can be referenced from a PATCH for update.
     state: State | str | None = Field(default=None, exclude=True, union_mode="left_to_right")

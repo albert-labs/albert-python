@@ -1,8 +1,8 @@
 import pytest
 
 from albert.resources.projects import (
-    ObjectiveRefEntityType,
-    ObjectiveRefRole,
+    GoalRefEntityType,
+    GoalRefRole,
     Project,
     ProvenanceOrigin,
     ReferenceFormula,
@@ -94,7 +94,7 @@ _INTENT_WIRE = {
     "description": "Coatings",
     "albertId": "PRO1",
     "projectType": "reformulation",
-    "Objective": {
+    "Goal": {
         "content": "Cut cost",
         "types": ["costOptimization"],
         "refs": [{"id": "INV1", "entityType": "inventory", "role": "include"}],
@@ -105,25 +105,25 @@ _INTENT_WIRE = {
             "confirmedBy": "USR1",
             "confirmedAt": "2026-01-01T09:21:06.161Z",
         },
-        "Objective": {"content": {"origin": "agent"}},
+        "Goal": {"content": {"origin": "agent"}},
     },
 }
 
 
 def test_project_parses_project_intent_fields():
-    """Test that a project with a type, objective and provenance parses into typed values."""
+    """Test that a project with a type, goal and provenance parses into typed values."""
     project = Project.model_validate(_INTENT_WIRE)
 
     assert project.project_type == "reformulation"
-    assert project.objective.content == "Cut cost"
-    assert project.objective.types == ["costOptimization"]
-    assert project.objective.refs[0].id == "INV1"
-    assert project.objective.refs[0].entity_type == ObjectiveRefEntityType.INVENTORY
-    assert project.objective.refs[0].role == ObjectiveRefRole.INCLUDE
+    assert project.goal.content == "Cut cost"
+    assert project.goal.types == ["costOptimization"]
+    assert project.goal.refs[0].id == "INV1"
+    assert project.goal.refs[0].entity_type == GoalRefEntityType.INVENTORY
+    assert project.goal.refs[0].role == GoalRefRole.INCLUDE
     assert project.provenance.project_type.origin == ProvenanceOrigin.USER
     assert project.provenance.project_type.confirmed_by == "USR1"
-    assert project.provenance.objective.content.origin == ProvenanceOrigin.AGENT
-    assert project.provenance.objective.content.confirmed_at is None
+    assert project.provenance.goal.content.origin == ProvenanceOrigin.AGENT
+    assert project.provenance.goal.content.confirmed_at is None
 
 
 def test_project_without_project_intent_fields_parses():
@@ -131,7 +131,7 @@ def test_project_without_project_intent_fields_parses():
     project = Project.model_validate({"description": "Coatings", "albertId": "PRO1"})
 
     assert project.project_type is None
-    assert project.objective is None
+    assert project.goal is None
     assert project.provenance is None
 
 
@@ -143,7 +143,7 @@ def test_project_provenance_is_not_in_the_dump():
 
     assert "Provenance" not in dumped
     assert dumped["projectType"] == "reformulation"
-    assert dumped["Objective"] == _INTENT_WIRE["Objective"]
+    assert dumped["Goal"] == _INTENT_WIRE["Goal"]
 
 
 def test_project_create_dump_omits_unset_intent_fields():
@@ -155,17 +155,17 @@ def test_project_create_dump_omits_unset_intent_fields():
     }
 
 
-def test_project_objective_ref_tolerates_unlisted_values():
+def test_project_goal_ref_tolerates_unlisted_values():
     """Test that an entity type or role the SDK does not list parses as a plain string."""
     project = Project.model_validate(
         {
             "description": "Coatings",
-            "Objective": {"refs": [{"id": "X1", "entityType": "newKind", "role": "newRole"}]},
+            "Goal": {"refs": [{"id": "X1", "entityType": "newKind", "role": "newRole"}]},
         }
     )
 
-    assert project.objective.refs[0].entity_type == "newKind"
-    assert project.objective.refs[0].role == "newRole"
+    assert project.goal.refs[0].entity_type == "newKind"
+    assert project.goal.refs[0].role == "newRole"
 
 
 # --- reference projects ---
