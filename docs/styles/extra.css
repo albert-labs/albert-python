@@ -10,6 +10,14 @@
   color: #0b62fe;
 }
 
+[data-md-color-scheme="slate"] {
+  --md-typeset-a-color: #b388ff;
+}
+
+[data-md-color-scheme="slate"] .md-typeset a:hover {
+  color: #8ab4ff;
+}
+
 .logo-wrapper {
   position: relative;
   width: 100%;
