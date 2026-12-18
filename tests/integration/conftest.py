@@ -604,7 +604,10 @@ def seeded_unit_families(client: Albert, seeded_units: list[Unit]) -> dict[str, 
     reference_symbols = ["m", "kg", "°C", "J", "L"]
     families = {}
     for unit, reference_symbol in zip(seeded_units, reference_symbols, strict=True):
-        current = poll_until(lambda unit=unit: _get_unit_v4_or_empty(client, unit.id))[0]
+        # A legacy unit can take longer to become visible than the default poll window.
+        visible = poll_until(lambda unit=unit: _get_unit_v4_or_empty(client, unit.id), timeout=120)
+        assert visible, f"Unit {unit.id} was not visible in units v4 after 120s"
+        current = visible[0]
         compatible = client.units_v4.get_compatible(symbol=reference_symbol)
         family_id = compatible.unit_families[0].id
         current.type = UnitV4Type.CONVERTIBLE
