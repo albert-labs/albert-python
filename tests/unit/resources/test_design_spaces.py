@@ -1,8 +1,12 @@
 """Unit tests for the design-space resource models: wire round-trips and validators."""
 
+import json
+
 import pytest
+import responses
 from pydantic import ValidationError
 
+from albert.collections.design_spaces import DesignSpaceCollection
 from albert.resources.design_model_configs import DesignModelConfigReferences
 from albert.resources.design_operands import (
     ConstantOperand,
@@ -49,6 +53,7 @@ from albert.resources.design_spaces import (
     UnknownParameterConstraint,
     UpdateComponentOperation,
 )
+from tests.unit.conftest import UNIT_BASE_URL
 
 
 def test_design_space_round_trips_a_full_document():
@@ -192,6 +197,34 @@ def test_operations_request_sends_the_version_only_when_set():
     assert "version" not in without_version.model_dump(
         by_alias=True, mode="json", exclude_unset=True
     )
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected_version"),
+    [({"version": 3}, 3), ({}, None)],
+    ids=["version-given", "version-omitted"],
+)
+@responses.activate
+def test_apply_posts_the_version_only_when_given(offline_session, kwargs, expected_version):
+    """Test that ``apply`` sends the expected version in the body only when it is passed."""
+    responses.post(
+        f"{UNIT_BASE_URL}/api/v4/design/spaces/DSP123/operations",
+        json={"designSpace": {"id": "DSP123", "version": 4}, "descriptions": {}, "names": {}},
+    )
+    collection = DesignSpaceCollection(session=offline_session)
+
+    result = collection.apply(
+        id="DSP123",
+        operations=[RemoveComponentOperation(path="ingredients/INV099")],
+        **kwargs,
+    )
+
+    body = json.loads(responses.calls[0].request.body)
+    assert result.design_space.id == "DSP123"
+    if expected_version is None:
+        assert "version" not in body
+    else:
+        assert body["version"] == expected_version
 
 
 def test_operations_request_rejects_a_version_below_one():
