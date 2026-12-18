@@ -181,7 +181,7 @@ class ProjectGoal(BaseAlbertModel):
     """
 
     content: str | None = None
-    """Free-form text that describes the goal of the project."""
+    """Free-form text that describes the goal of the project, 1 to 5000 characters."""
 
     types: list[str] = Field(default_factory=list)
     """Albert-managed values that describe the type of goal, for example `supplyChainDisruption` (Supply Chain Disruption). A goal type is valid only under the project type that lists it."""
