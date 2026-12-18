@@ -3,6 +3,7 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import Any, Literal
 
+from pydantic import ValidationError
 from requests.exceptions import RequestException
 
 from albert.collections.attachments import AttachmentCollection
@@ -26,6 +27,8 @@ from albert.resources.tasks import (
     TaskMetadata,
     TaskMetadataBlockdata,
     TaskMetadataDataTemplate,
+    TaskMetadataFixedParameter,
+    TaskMetadataFixedParameterGroup,
     TaskMetadataInterval,
     TaskMetadataIntervalCombo,
     TaskMetadataIntervalDetail,
@@ -176,6 +179,34 @@ def build_property_payload(
     return properties
 
 
+def _fixed_parameter_groups(*, workflow: dict[str, Any]) -> list[TaskMetadataFixedParameterGroup]:
+    """Map a raw workflow response to groups holding only non-intervalized parameters.
+
+    Groups are kept in workflow order and are not filtered on ``status``; a group
+    with no fixed parameters is kept with an empty ``parameters`` list.
+    """
+    groups: list[TaskMetadataFixedParameterGroup] = []
+    for raw_group in workflow.get("ParameterGroups") or []:
+        parameters = [
+            TaskMetadataFixedParameter(
+                id=raw.get("id"),
+                name=raw.get("name"),
+                row_id=raw.get("rowId"),
+                short_name=raw.get("shortName"),
+                category=raw.get("category"),
+                value=raw.get("value"),
+            )
+            for raw in raw_group.get("Parameters") or []
+            if not raw.get("Intervals")
+        ]
+        groups.append(
+            TaskMetadataFixedParameterGroup(
+                id=raw_group.get("id"), name=raw_group.get("name"), parameters=parameters
+            )
+        )
+    return groups
+
+
 def build_task_metadata(
     *,
     task: PropertyTask | BaseTask,
@@ -234,6 +265,9 @@ def build_task_metadata(
         first_dt = dt_list[0] if isinstance(dt_list, list) and dt_list else dt_list
         data_template_id = getattr(first_dt, "id", None) or ""
 
+        data_template_name = getattr(first_dt, "name", None)
+        workflow_id: str | None = None
+        parameter_groups: list[TaskMetadataFixedParameterGroup] | None = None
         columns: list[str] = []
         combos: list[TaskMetadataIntervalCombo] = []
 
@@ -249,6 +283,23 @@ def build_task_metadata(
             wf_id = getattr(final_wf, "id", None) if final_wf else None
 
             if wf_id:
+                try:
+                    wf_resp = session.get(f"/api/v3/workflows/{wf_id}")
+                except AlbertHTTPError as e:
+                    logger.warning(
+                        "Could not fetch workflow %s for fixed parameters: %s", wf_id, e
+                    )
+                    wf_resp = None
+
+                if wf_resp is not None and wf_resp.status_code == 200:
+                    try:
+                        parameter_groups = _fixed_parameter_groups(workflow=wf_resp.json())
+                        workflow_id = wf_id
+                    except (ValidationError, AttributeError, TypeError, ValueError) as e:
+                        logger.warning(
+                            "Could not map fixed parameters for workflow %s: %s", wf_id, e
+                        )
+
                 row_key_to_values: dict[str, list[str | None]] = {}
                 try:
                     intervals_resp = session.get(
@@ -307,6 +358,9 @@ def build_task_metadata(
             data_template_id=data_template_id,
             inventories=inventories,
             intervals=intervals,
+            workflow_id=workflow_id,
+            data_template_name=data_template_name,
+            parameter_groups=parameter_groups,
         )
 
     # resolved_version == 1
