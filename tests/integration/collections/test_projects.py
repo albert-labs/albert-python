@@ -29,12 +29,23 @@ pytestmark = pytest.mark.xdist_group("projects")
 
 @contextmanager
 def skip_when_project_intent_off():
-    """Skip the test when the tenant has not enabled project intent."""
+    """Skip the test when project intent is not available.
+
+    Two cases skip: the feature is not enabled for the tenant, or the environment does
+    not know the new fields or the reference project route yet.
+    """
     try:
         yield
     except BadRequestError as e:
         if "not enabled" in str(e):
             pytest.skip(f"project intent is not enabled on this tenant: {e}")
+        if "additional properties" in str(e):
+            pytest.skip(f"this environment does not know the project intent fields: {e}")
+        raise
+    except NotFoundError as e:
+        # An unknown route answers with an HTML page. A missing record answers with JSON.
+        if "<!DOCTYPE html>" in str(e):
+            pytest.skip("this environment does not have the reference project route")
         raise
 
 

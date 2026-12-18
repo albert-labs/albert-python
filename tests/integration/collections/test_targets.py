@@ -26,12 +26,18 @@ pytestmark = pytest.mark.xdist_group("datatemplates")
 
 @contextmanager
 def skip_when_extended_types_off():
-    """Skip the test when the tenant has not enabled the extended target types."""
+    """Skip the test when the extended target types are not available.
+
+    Two cases skip: the feature is not enabled for the tenant, or the environment does
+    not know the new target fields yet.
+    """
     try:
         yield
     except BadRequestError as e:
         if "not enabled" in str(e):
             pytest.skip(f"extended target types are not enabled on this tenant: {e}")
+        if "additional properties" in str(e):
+            pytest.skip(f"this environment does not know the new target fields: {e}")
         raise
 
 
