@@ -247,13 +247,7 @@ class ReportCollection(BaseCollection):
             ```python
             report = client.reports.run_report(
                 report_type_id="ALB#RET25",
-                input_data={
-                    "location": [
-                        {"id": "LOC18", "name": "Plant A"},
-                        {"id": "LOC20", "name": "Plant B"},
-                    ],
-                    "minimumBelow": ["Yes"],
-                },
+                input_data={"location": ["LOC18", "LOC20"], "minimumBelow": ["Yes"]},
             )
             rows = report.get_raw_dataframe()
             ```
@@ -264,9 +258,9 @@ class ReportCollection(BaseCollection):
             The report type ID as the report template lists it (e.g. ``"ALB#RET25"``).
         input_data : dict[str, Any] | None
             Filter values keyed by filter name. A single value is treated as a
-            one-item list. A drop-down filter (such as ``location``) takes
-            ``{"id": ..., "name": ...}`` entries, as the app saves them; bare IDs
-            match nothing. Optional.
+            one-item list. A drop-down filter (such as ``location``) takes ID
+            strings. Names match nothing, and a single ``{"id": ..., "name": ...}``
+            entry makes the report fail to open. Optional.
         name : str | None
             A name for the run. Defaults to the report type ID.
 
