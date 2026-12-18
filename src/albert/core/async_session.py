@@ -83,6 +83,10 @@ class AsyncAlbertSession:
         """Send a POST request."""
         return await self._request("POST", path, **kwargs)
 
+    async def put(self, path: str, **kwargs) -> httpx.Response:
+        """Send a PUT request."""
+        return await self._request("PUT", path, **kwargs)
+
     async def patch(self, path: str, **kwargs) -> httpx.Response:
         """Send a PATCH request."""
         return await self._request("PATCH", path, **kwargs)

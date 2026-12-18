@@ -2,6 +2,8 @@
 
 Tasks in Albert are a way to manage and track your daily work and collaborate with colleagues. There are three types of tasks: Batch Tasks, Property Tasks, and General Tasks.
 
+For a notebook-ready workflow that maps an existing custom task template into a new Property, Batch, or General task, see [Task Templates](task_templates.md).
+
 ## Intervals, Rules, and Overrides Overview
 
 ### Which method should I use?
