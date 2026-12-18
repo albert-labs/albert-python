@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.82.0](https://github.com/albert-labs/albert-python/compare/v1.81.2...v1.82.0) (2026-12-18)
+
+
+### Features
+
+* **reports:** run "reports" category templates and keep qualified IDs (AI-3241) ([#1049](https://github.com/albert-labs/albert-python/issues/1049)) ([0a4af68](https://github.com/albert-labs/albert-python/commit/0a4af68cf98a7435ff70abb792f9f1349de38964))
+* **session:** add async put method ([#1033](https://github.com/albert-labs/albert-python/issues/1033)) ([4189364](https://github.com/albert-labs/albert-python/commit/41893648f8a57d877a2e24117f9ab945b89805e4))
+* **smart-datasets:** add experiment comparison methods (ML-2344) ([#1036](https://github.com/albert-labs/albert-python/issues/1036)) ([bbf6b14](https://github.com/albert-labs/albert-python/commit/bbf6b14a3709847069060ac4ee8ac600ffbcbb70))
+
+
+### Documentation
+
+* improve dark-mode link contrast ([#1048](https://github.com/albert-labs/albert-python/issues/1048)) ([1599582](https://github.com/albert-labs/albert-python/commit/15995822cc84f2ce7300a875b3ad826ce931f9a8))
+* **notebooks:** document supported search sort fields ([#1040](https://github.com/albert-labs/albert-python/issues/1040)) ([515f106](https://github.com/albert-labs/albert-python/commit/515f10687c28fe7c4fc513883f3f4641088745dc))
+* **sds:** remove beta labels ([#1041](https://github.com/albert-labs/albert-python/issues/1041)) ([96d3b9d](https://github.com/albert-labs/albert-python/commit/96d3b9d3aa035e0ddb4916935f873cd69e9ae1b7))
+* **tasks:** add custom task template examples ([#1047](https://github.com/albert-labs/albert-python/issues/1047)) ([569cce2](https://github.com/albert-labs/albert-python/commit/569cce26040cc156b52381ca00977023c1b25c5c))
+
 ## [1.81.2](https://github.com/albert-labs/albert-python/compare/v1.81.1...v1.81.2) (2026-12-11)
 
 
