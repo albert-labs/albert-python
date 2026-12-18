@@ -22,28 +22,32 @@ def _calculate_payload(
     smiles: list[str],
     names: list[str] | None,
     families: list[DescriptorFamily] | None,
+    presets: list[str] | None,
 ) -> dict[str, Any]:
     """Build the calculate request body.
 
-    ``names`` and ``families`` are omitted when the caller did not pass them, so the
-    service falls back to its default descriptors. An empty list is sent as given.
+    ``names``, ``families`` and ``presets`` are omitted when the caller did not pass
+    them, so the service falls back to its default descriptors. An empty list is sent
+    as given.
     """
     payload: dict[str, Any] = {"smiles": smiles}
-    config = _selection_config(names=names, families=families)
+    config = _selection_config(names=names, families=families, presets=presets)
     if config:
         payload["config"] = config
     return payload
 
 
 def _selection_config(
-    *, names: list[str] | None, families: list[DescriptorFamily] | None
+    *, names: list[str] | None, families: list[DescriptorFamily] | None, presets: list[str] | None
 ) -> dict[str, Any]:
-    """Build the descriptor selection config, omitting unset names and families."""
+    """Build the descriptor selection config, omitting unset names, families and presets."""
     config: dict[str, Any] = {}
     if names is not None:
         config["names"] = names
     if families is not None:
         config["families"] = [family.value for family in families]
+    if presets is not None:
+        config["presets"] = presets
     return config
 
 
@@ -52,11 +56,12 @@ def _mixtures_payload(
     mixtures: list[MixtureInput],
     names: list[str] | None,
     families: list[DescriptorFamily] | None,
+    presets: list[str] | None,
     basis: MixtureBasis,
 ) -> dict[str, Any]:
     """Build the mixture calculate request body.
 
-    ``names`` and ``families`` follow the same omission rules as
+    ``names``, ``families`` and ``presets`` follow the same omission rules as
     ``_calculate_payload``. ``basis`` is always sent so the caller's choice is explicit
     on the wire.
     """
@@ -64,7 +69,7 @@ def _mixtures_payload(
         "mixtures": [mixture.model_dump(mode="json", exclude_none=True) for mixture in mixtures],
         "basis": basis.value,
     }
-    config = _selection_config(names=names, families=families)
+    config = _selection_config(names=names, families=families, presets=presets)
     if config:
         payload["config"] = config
     return payload
@@ -84,7 +89,7 @@ class DescriptorCollection(BaseCollection):
     ``physicochemical`` plus ``composition`` or ``functional_groups``.
 
     Preset bundles (``surface_asd``, ``silicon_network``, ``nitrogen_aminosilane``) are
-    not accepted here. Pass their descriptor names in ``names``.
+    curated descriptor sets for a workflow; pass them in ``presets``.
 
     This collection is accessed as ``client.descriptors``.
 
@@ -118,9 +123,9 @@ class DescriptorCollection(BaseCollection):
     -------
     list_info(all=True) -> list[DescriptorInfo]
         List catalog entries. ``all=False`` returns only the default descriptors.
-    calculate(smiles, names=None, families=None) -> list[MoleculeDescriptors]
+    calculate(smiles, names=None, families=None, presets=None) -> list[MoleculeDescriptors]
         Calculate descriptors for each SMILES.
-    calculate_mixtures(mixtures, names=None, families=None, basis=MixtureBasis.MASS) -> list[MixtureDescriptors]
+    calculate_mixtures(mixtures, names=None, families=None, presets=None, basis=MixtureBasis.MASS) -> list[MixtureDescriptors]
         Calculate composition-averaged descriptors for each mixture.
     """
 
@@ -173,16 +178,17 @@ class DescriptorCollection(BaseCollection):
         smiles: list[str],
         names: list[str] | None = None,
         families: list[DescriptorFamily] | None = None,
+        presets: list[str] | None = None,
     ) -> list[MoleculeDescriptors]:
         """Calculate descriptors for each SMILES string.
 
         Use
         [`list_info()`][albert.collections.descriptors.DescriptorCollection.list_info]
-        to discover valid descriptor names, feature families, units, and requirements such
-        as 3D conformers.
+        to discover valid descriptor names, feature families, presets, units, and
+        requirements such as 3D conformers.
 
-        Pass ``names``, ``families``, or both. The two are combined. When neither is
-        given, the service calculates its default descriptors.
+        Pass ``names``, ``families``, ``presets``, or any combination. They are
+        combined. When none is given, the service calculates its default descriptors.
 
         When starting from another platform record, pass its available SMILES field, such
         as ``cas_smiles`` on a Substance or InventoryItem, in ``smiles``. Descriptors are
@@ -216,6 +222,9 @@ class DescriptorCollection(BaseCollection):
         families : list[DescriptorFamily], optional
             Feature families to include. ``fingerprints_ml`` returns many values per
             molecule. ``shape_3d`` is slower and individual values may be null.
+        presets : list[str], optional
+            Preset bundles to include, combined with ``names`` and ``families``.
+            Unknown presets are rejected.
 
         Returns
         -------
@@ -224,7 +233,9 @@ class DescriptorCollection(BaseCollection):
             submitted SMILES and the calculated descriptors. A null scalar or list
             component means that value could not be calculated.
         """
-        payload = _calculate_payload(smiles=smiles, names=names, families=families)
+        payload = _calculate_payload(
+            smiles=smiles, names=names, families=families, presets=presets
+        )
         response = self.session.post(self.base_path, json=payload, retry_safe=True)
         return CalculateDescriptorsResponse.model_validate(response.json()).results
 
@@ -235,6 +246,7 @@ class DescriptorCollection(BaseCollection):
         mixtures: list[MixtureInput],
         names: list[str] | None = None,
         families: list[DescriptorFamily] | None = None,
+        presets: list[str] | None = None,
         basis: MixtureBasis = MixtureBasis.MASS,
     ) -> list[MixtureDescriptors]:
         """Calculate composition-averaged descriptors for each mixture.
@@ -250,10 +262,10 @@ class DescriptorCollection(BaseCollection):
         fractions used, in the order the constituents were submitted.
 
         Fingerprints and other descriptors with many values per molecule cannot be
-        averaged and are rejected. A scalar descriptor whose value could not be
-        calculated for a constituent is left out of that mixture's results and listed
-        in ``omitted``; for a small vector descriptor, only the affected components
-        are null.
+        averaged and are rejected. A descriptor that cannot be averaged or whose value
+        could not be calculated for a constituent is left out of that mixture's
+        results and listed in ``omitted`` with its reason; for a small vector
+        descriptor, only the affected components are null.
 
         !!! example
             ```python
@@ -285,8 +297,11 @@ class DescriptorCollection(BaseCollection):
         names : list[str], optional
             Descriptor names from the catalog. Unknown names are rejected.
         families : list[DescriptorFamily], optional
-            Feature families to include, combined with ``names``. When neither is
-            given, the service calculates its default descriptors.
+            Feature families to include, combined with ``names``. When no selection
+            is given, the service calculates its default descriptors.
+        presets : list[str], optional
+            Preset bundles to include, combined with ``names`` and ``families``.
+            Unknown presets are rejected.
         basis : MixtureBasis, optional
             ``MixtureBasis.MASS`` (the default) or ``MixtureBasis.MOLE``.
 
@@ -296,6 +311,8 @@ class DescriptorCollection(BaseCollection):
             One result per input mixture, in input order. Each result carries its
             submitted ``id``, the fractions used, and the averaged descriptors.
         """
-        payload = _mixtures_payload(mixtures=mixtures, names=names, families=families, basis=basis)
+        payload = _mixtures_payload(
+            mixtures=mixtures, names=names, families=families, presets=presets, basis=basis
+        )
         response = self.session.post(f"{self.base_path}/mixtures", json=payload, retry_safe=True)
         return CalculateMixturesResponse.model_validate(response.json()).results

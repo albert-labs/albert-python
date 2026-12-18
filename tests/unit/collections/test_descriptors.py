@@ -3,7 +3,9 @@ from albert.resources.descriptors import (
     DescriptorFamily,
     MixtureBasis,
     MixtureComponent,
+    MixtureDescriptors,
     MixtureInput,
+    MixtureOmissionReason,
 )
 
 
@@ -19,7 +21,9 @@ def _mixture() -> MixtureInput:
 
 def test_calculate_payload_omits_config_when_no_selection() -> None:
     """No names and no families leaves the service on its default descriptor set."""
-    assert _calculate_payload(smiles=["CCO"], names=None, families=None) == {"smiles": ["CCO"]}
+    assert _calculate_payload(smiles=["CCO"], names=None, families=None, presets=None) == {
+        "smiles": ["CCO"]
+    }
 
 
 def test_calculate_payload_sends_names_and_family_values() -> None:
@@ -28,6 +32,7 @@ def test_calculate_payload_sends_names_and_family_values() -> None:
         smiles=["CCO"],
         names=["MolecularWeight"],
         families=[DescriptorFamily.COMPOSITION],
+        presets=None,
     )
     assert payload == {
         "smiles": ["CCO"],
@@ -37,14 +42,14 @@ def test_calculate_payload_sends_names_and_family_values() -> None:
 
 def test_calculate_payload_keeps_an_explicit_empty_selection() -> None:
     """An empty list is the caller's selection, so it is sent rather than omitted."""
-    payload = _calculate_payload(smiles=["CCO"], names=[], families=None)
+    payload = _calculate_payload(smiles=["CCO"], names=[], families=None, presets=None)
     assert payload["config"] == {"names": []}
 
 
 def test_mixtures_payload_serializes_composition_and_basis() -> None:
     """Each mixture sends its id and composition, and the basis is always sent."""
     payload = _mixtures_payload(
-        mixtures=[_mixture()], names=None, families=None, basis=MixtureBasis.MASS
+        mixtures=[_mixture()], names=None, families=None, presets=None, basis=MixtureBasis.MASS
     )
     assert payload == {
         "mixtures": [
@@ -66,6 +71,7 @@ def test_mixtures_payload_sends_selection_and_mass_basis() -> None:
         mixtures=[_mixture()],
         names=["MolecularWeight"],
         families=[DescriptorFamily.COMPOSITION],
+        presets=None,
         basis=MixtureBasis.MASS,
     )
     assert payload["config"] == {"names": ["MolecularWeight"], "families": ["composition"]}
@@ -76,7 +82,44 @@ def test_mixtures_payload_omits_config_and_unset_id() -> None:
     """No selection leaves the service on its defaults, and a mixture without id omits it."""
     mixture = MixtureInput(composition=[MixtureComponent(smiles="CCO", weight=100)])
     payload = _mixtures_payload(
-        mixtures=[mixture], names=None, families=None, basis=MixtureBasis.MOLE
+        mixtures=[mixture], names=None, families=None, presets=None, basis=MixtureBasis.MOLE
     )
     assert "config" not in payload
     assert payload["mixtures"] == [{"composition": [{"smiles": "CCO", "weight": 100}]}]
+
+
+def test_calculate_payload_sends_presets() -> None:
+    """Presets are sent as given and union with names on the service."""
+    payload = _calculate_payload(
+        smiles=["CCO"], names=["OxygenCount"], families=None, presets=["surface_asd"]
+    )
+    assert payload["config"] == {"names": ["OxygenCount"], "presets": ["surface_asd"]}
+
+
+def test_mixtures_payload_sends_presets() -> None:
+    payload = _mixtures_payload(
+        mixtures=[_mixture()],
+        names=None,
+        families=None,
+        presets=["silicon_network"],
+        basis=MixtureBasis.MASS,
+    )
+    assert payload["config"] == {"presets": ["silicon_network"]}
+
+
+def test_mixture_descriptors_parses_omitted_reasons() -> None:
+    """Omissions arrive as name plus reason and parse into the enum."""
+    result = MixtureDescriptors.model_validate(
+        {
+            "id": "INV1",
+            "basis": "mass",
+            "fractions": [1.0],
+            "descriptors": [],
+            "omitted": [
+                {"name": "NHToNCRatio", "reason": "notMixable"},
+                {"name": "HBondAcceptorCount", "reason": "componentFailed"},
+            ],
+        }
+    )
+    assert result.omitted[0].reason is MixtureOmissionReason.NOT_MIXABLE
+    assert result.omitted[1].reason is MixtureOmissionReason.COMPONENT_FAILED

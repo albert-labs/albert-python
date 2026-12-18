@@ -194,6 +194,26 @@ class MixtureInput(BaseAlbertModel):
     """The constituents and their weights."""
 
 
+class MixtureOmissionReason(str, Enum):
+    """Why a descriptor is left out of a mixture's averaged results."""
+
+    NOT_MIXABLE = "notMixable"
+    """The descriptor is a ratio or other intensive quantity and cannot be averaged over a mixture."""
+
+    COMPONENT_FAILED = "componentFailed"
+    """The value could not be calculated for at least one constituent."""
+
+
+class OmittedDescriptor(BaseAlbertModel):
+    """A descriptor left out of a mixture's averaged results, with the reason."""
+
+    name: str
+    """The descriptor's catalog name."""
+
+    reason: MixtureOmissionReason
+    """Why the descriptor was omitted."""
+
+
 class MixtureDescriptors(BaseAlbertModel):
     """Averaged descriptor values for one mixture."""
 
@@ -209,8 +229,8 @@ class MixtureDescriptors(BaseAlbertModel):
     descriptors: list[DescriptorValue]
     """One entry per averaged descriptor."""
 
-    omitted: list[str] = Field(default_factory=list)
-    """Descriptors left out of ``descriptors`` because a constituent value could not be calculated."""
+    omitted: list[OmittedDescriptor] = Field(default_factory=list)
+    """Descriptors left out of ``descriptors``, each with its reason."""
 
 
 class CalculateMixturesResponse(BaseAlbertModel):
