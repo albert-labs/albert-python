@@ -1,8 +1,19 @@
 """Unit tests for project and reference formula utility helpers."""
 
-from albert.resources.projects import ReferenceFormulaType
+import pytest
+
+from albert.resources.projects import (
+    GoalRefEntityType,
+    GoalRefRole,
+    Project,
+    ProjectGoal,
+    ProjectGoalRef,
+    ReferenceFormulaType,
+)
 from albert.utils.projects import (
     build_default_smart_dataset_scope,
+    drop_empty_intent_values,
+    goal_patch_operations,
     in_project_reference_formula_payload,
     linked_reference_formula_payload,
     parse_linked_parent_project_ids,
@@ -152,3 +163,374 @@ def test_build_default_smart_dataset_scope_empty_targets() -> None:
     assert scope.target_ids == []
     assert scope.target_parent_ids == {}
     assert scope.sheet_ids is None
+
+
+# --- goal_patch_operations ---
+
+
+def _existing(**wire) -> Project:
+    """Build a project the way a read does: only the keys the platform returned."""
+    return Project.model_validate({"description": "Coatings", "albertId": "PRO1", **wire})
+
+
+def _updated(**fields) -> Project:
+    """Build a partial project the way a caller does: only the fields to change."""
+    return Project(description="Coatings", id="PRO1", **fields)
+
+
+def _ops(existing: Project, updated: Project) -> list[dict]:
+    return [
+        op.model_dump(by_alias=True)
+        for op in goal_patch_operations(existing=existing, updated=updated)
+    ]
+
+
+def _ref(ref_id: str, entity_type: str, role: str | None = None) -> dict:
+    return {"id": ref_id, "entityType": entity_type, **({"role": role} if role else {})}
+
+
+def test_goal_patch_operations_skips_unset_fields():
+    """Test that fields the caller never set produce no operations."""
+    existing = _existing(
+        projectType="reformulation",
+        Goal={"content": "Cut cost", "types": ["costOptimization"], "refs": []},
+    )
+
+    assert _ops(existing, _updated()) == []
+
+
+def test_goal_patch_operations_skips_unchanged_values():
+    """Test that values equal to the current ones produce no operations."""
+    existing = _existing(
+        projectType="reformulation",
+        Goal={
+            "content": "Cut cost",
+            "types": ["costOptimization", "sustainability"],
+            "refs": [_ref("INV1", "inventory", "include")],
+        },
+    )
+    updated = _updated(
+        project_type="reformulation",
+        goal=ProjectGoal(
+            content="Cut cost",
+            types=["sustainability", "costOptimization"],
+            refs=[
+                ProjectGoalRef(id="INV1", entity_type=GoalRefEntityType.INVENTORY, role="include")
+            ],
+        ),
+    )
+
+    assert _ops(existing, updated) == []
+
+
+def test_goal_patch_operations_sets_project_type_without_old_value():
+    """Test that a first project type is an update that leaves out the old value."""
+    updated = _updated(project_type="reformulation")
+
+    assert _ops(_existing(), updated) == [
+        {"operation": "update", "attribute": "projectType", "newValue": "reformulation"}
+    ]
+
+
+def test_goal_patch_operations_changes_project_type_with_old_value():
+    """Test that changing the project type sends the current value as the old value."""
+    existing = _existing(projectType="reformulation")
+
+    assert _ops(existing, _updated(project_type="newProductDevelopment")) == [
+        {
+            "operation": "update",
+            "attribute": "projectType",
+            "oldValue": "reformulation",
+            "newValue": "newProductDevelopment",
+        }
+    ]
+
+
+def test_goal_patch_operations_raises_when_clearing_project_type():
+    """Test that setting project_type to None on a project that has one raises."""
+    existing = _existing(projectType="reformulation")
+
+    with pytest.raises(ValueError, match="project type cannot be cleared"):
+        goal_patch_operations(existing=existing, updated=_updated(project_type=None))
+
+
+def test_goal_patch_operations_allows_none_project_type_when_none_is_set():
+    """Test that setting project_type to None on a project without one changes nothing."""
+    assert _ops(_existing(), _updated(project_type=None)) == []
+
+
+def test_goal_patch_operations_raises_when_clearing_goal():
+    """Test that setting goal to None on a project that has one raises."""
+    existing = _existing(Goal={"content": "Cut cost", "types": [], "refs": []})
+
+    with pytest.raises(ValueError, match="goal cannot be cleared"):
+        goal_patch_operations(existing=existing, updated=_updated(goal=None))
+
+
+def test_goal_patch_operations_allows_none_goal_when_empty():
+    """Test that setting goal to None on a project with an empty goal changes nothing."""
+    existing = _existing(Goal={"types": [], "refs": []})
+
+    assert _ops(existing, _updated(goal=None)) == []
+
+
+def test_goal_patch_operations_sets_content_without_old_value():
+    """Test that a first goal text is an update that leaves out the old value."""
+    updated = _updated(goal=ProjectGoal(content="Cut cost"))
+
+    assert _ops(_existing(), updated) == [
+        {"operation": "update", "attribute": "Goal.content", "newValue": "Cut cost"}
+    ]
+
+
+def test_goal_patch_operations_changes_content_with_old_value():
+    """Test that changing the goal text sends the current text as the old value."""
+    existing = _existing(Goal={"content": "Cut cost", "types": [], "refs": []})
+    updated = _updated(goal=ProjectGoal(content="Cut cost by 5%"))
+
+    assert _ops(existing, updated) == [
+        {
+            "operation": "update",
+            "attribute": "Goal.content",
+            "oldValue": "Cut cost",
+            "newValue": "Cut cost by 5%",
+        }
+    ]
+
+
+def test_goal_patch_operations_raises_when_clearing_content():
+    """Test that setting content to None when the goal has text raises."""
+    existing = _existing(Goal={"content": "Cut cost", "types": [], "refs": []})
+    updated = _updated(goal=ProjectGoal(content=None))
+
+    with pytest.raises(ValueError, match="goal text cannot be cleared"):
+        goal_patch_operations(existing=existing, updated=updated)
+
+
+def test_goal_patch_operations_leaves_unset_goal_parts_untouched():
+    """Test that a goal carrying only types leaves content and refs alone."""
+    existing = _existing(
+        projectType="reformulation",
+        Goal={
+            "content": "Cut cost",
+            "types": [],
+            "refs": [_ref("INV1", "inventory")],
+        },
+    )
+    updated = _updated(goal=ProjectGoal(types=["costOptimization"]))
+
+    assert _ops(existing, updated) == [
+        {"operation": "add", "attribute": "Goal.types", "newValue": "costOptimization"}
+    ]
+
+
+def test_goal_patch_operations_adds_and_deletes_one_type_per_operation():
+    """Test that each added or removed type is its own operation, removals first."""
+    existing = _existing(
+        projectType="reformulation",
+        Goal={"types": ["costOptimization", "sustainability"], "refs": []},
+    )
+    updated = _updated(goal=ProjectGoal(types=["sustainability", "regulatoryRestriction"]))
+
+    assert _ops(existing, updated) == [
+        {"operation": "delete", "attribute": "Goal.types", "newValue": "costOptimization"},
+        {"operation": "add", "attribute": "Goal.types", "newValue": "regulatoryRestriction"},
+    ]
+
+
+def test_goal_patch_operations_clears_types_with_empty_list():
+    """Test that an explicit empty types list removes every current type."""
+    existing = _existing(
+        projectType="reformulation",
+        Goal={"types": ["costOptimization", "sustainability"], "refs": []},
+    )
+    updated = _updated(goal=ProjectGoal(types=[]))
+
+    assert _ops(existing, updated) == [
+        {"operation": "delete", "attribute": "Goal.types", "newValue": "costOptimization"},
+        {"operation": "delete", "attribute": "Goal.types", "newValue": "sustainability"},
+    ]
+
+
+def test_goal_patch_operations_orders_a_project_type_change_with_its_types():
+    """Test the full order: removed types, project type, added types, text, refs removed, refs added."""
+    existing = _existing(
+        projectType="reformulation",
+        Goal={
+            "content": "Cut cost",
+            "types": ["costOptimization"],
+            "refs": [_ref("INV1", "inventory"), _ref("DAC1", "dataColumn")],
+        },
+    )
+    updated = _updated(
+        project_type="newProductDevelopment",
+        goal=ProjectGoal(
+            content="Enter a new market",
+            types=["newMarket"],
+            refs=[
+                ProjectGoalRef(id="DAC1", entity_type="dataColumn"),
+                ProjectGoalRef(id="TAR1", entity_type="target", role="achieve"),
+            ],
+        ),
+    )
+
+    assert _ops(existing, updated) == [
+        {"operation": "delete", "attribute": "Goal.types", "newValue": "costOptimization"},
+        {
+            "operation": "update",
+            "attribute": "projectType",
+            "oldValue": "reformulation",
+            "newValue": "newProductDevelopment",
+        },
+        {"operation": "add", "attribute": "Goal.types", "newValue": "newMarket"},
+        {
+            "operation": "update",
+            "attribute": "Goal.content",
+            "oldValue": "Cut cost",
+            "newValue": "Enter a new market",
+        },
+        {"operation": "delete", "attribute": "Goal.refs", "newValue": "INV1"},
+        {
+            "operation": "add",
+            "attribute": "Goal.refs",
+            "newValue": {"id": "TAR1", "entityType": "target", "role": "achieve"},
+        },
+    ]
+
+
+def test_goal_patch_operations_adds_ref():
+    """Test that a new reference is added as an object with its wire names."""
+    updated = _updated(
+        goal=ProjectGoal(
+            refs=[
+                ProjectGoalRef(
+                    id="INV1",
+                    entity_type=GoalRefEntityType.INVENTORY,
+                    role=GoalRefRole.INCLUDE,
+                )
+            ]
+        )
+    )
+
+    assert _ops(_existing(), updated) == [
+        {
+            "operation": "add",
+            "attribute": "Goal.refs",
+            "newValue": {"id": "INV1", "entityType": "inventory", "role": "include"},
+        }
+    ]
+
+
+def test_goal_patch_operations_deletes_ref_by_id():
+    """Test that a removed reference is deleted with its id as the new value."""
+    existing = _existing(Goal={"types": [], "refs": [_ref("INV1", "inventory", "include")]})
+    updated = _updated(goal=ProjectGoal(refs=[]))
+
+    assert _ops(existing, updated) == [
+        {"operation": "delete", "attribute": "Goal.refs", "newValue": "INV1"}
+    ]
+
+
+def test_goal_patch_operations_replaces_ref_when_role_changes():
+    """Test that a reference with a new role is deleted and added again."""
+    existing = _existing(Goal={"types": [], "refs": [_ref("INV1", "inventory", "include")]})
+    updated = _updated(
+        goal=ProjectGoal(refs=[ProjectGoalRef(id="INV1", entity_type="inventory", role="exclude")])
+    )
+
+    assert _ops(existing, updated) == [
+        {"operation": "delete", "attribute": "Goal.refs", "newValue": "INV1"},
+        {
+            "operation": "add",
+            "attribute": "Goal.refs",
+            "newValue": {"id": "INV1", "entityType": "inventory", "role": "exclude"},
+        },
+    ]
+
+
+def test_goal_patch_operations_replaces_ref_when_entity_type_changes():
+    """Test that a reference with a new entity type is deleted and added again."""
+    existing = _existing(Goal={"types": [], "refs": [_ref("PRO2", "task")]})
+    updated = _updated(goal=ProjectGoal(refs=[ProjectGoalRef(id="PRO2", entity_type="project")]))
+
+    assert _ops(existing, updated) == [
+        {"operation": "delete", "attribute": "Goal.refs", "newValue": "PRO2"},
+        {
+            "operation": "add",
+            "attribute": "Goal.refs",
+            "newValue": {"id": "PRO2", "entityType": "project"},
+        },
+    ]
+
+
+def test_goal_patch_operations_keeps_ref_when_role_is_unset():
+    """Test that a reference whose role the caller never set keeps its current role."""
+    existing = _existing(Goal={"types": [], "refs": [_ref("INV1", "inventory", "include")]})
+    updated = _updated(goal=ProjectGoal(refs=[ProjectGoalRef(id="INV1", entity_type="inventory")]))
+
+    assert _ops(existing, updated) == []
+
+
+def test_goal_patch_operations_ignores_surrounding_whitespace_in_content():
+    """Test that content differing only by surrounding whitespace emits no operation."""
+    existing = _existing(Goal={"content": "abc", "types": [], "refs": []})
+
+    assert _ops(existing, _updated(goal=ProjectGoal(content=" abc "))) == []
+
+
+# --- drop_empty_intent_values ---
+
+
+def test_drop_empty_intent_values_removes_none_inside_intent_fields():
+    """Test that None values of the project type and goal are left out."""
+    body = {
+        "description": "Coatings",
+        "projectType": None,
+        "Goal": {
+            "content": None,
+            "types": ["costOptimization"],
+            "refs": [{"id": "INV1", "entityType": "inventory", "role": None}],
+        },
+    }
+
+    assert drop_empty_intent_values(body) == {
+        "description": "Coatings",
+        "Goal": {
+            "types": ["costOptimization"],
+            "refs": [{"id": "INV1", "entityType": "inventory"}],
+        },
+    }
+
+
+def test_drop_empty_intent_values_drops_a_none_goal():
+    """Test that an explicit None goal is left out."""
+    assert drop_empty_intent_values({"description": "Coatings", "Goal": None}) == {
+        "description": "Coatings"
+    }
+
+
+def test_drop_empty_intent_values_keeps_other_fields_as_they_are():
+    """Test that an explicit None on any other field is still sent."""
+    body = {"description": "Coatings", "grid": None, "projectType": "reformulation"}
+
+    assert drop_empty_intent_values(body) == body
+
+
+def test_project_create_body_leaves_out_explicit_none_intent_values():
+    """Test the create body of a project that sets intent values to None."""
+    project = Project(
+        description="Coatings",
+        project_type=None,
+        goal=ProjectGoal(
+            content=None, refs=[ProjectGoalRef(id="INV1", entity_type="inventory", role=None)]
+        ),
+    )
+
+    body = drop_empty_intent_values(
+        project.model_dump(by_alias=True, exclude_unset=True, mode="json")
+    )
+
+    assert body == {
+        "description": "Coatings",
+        "Goal": {"refs": [{"id": "INV1", "entityType": "inventory"}]},
+    }
