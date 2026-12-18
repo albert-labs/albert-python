@@ -303,7 +303,7 @@ class Project(BaseSessionResource):
     """Custom field values. Allowed keys and values are defined via the Custom Fields API. Optional."""
 
     project_type: str | None = Field(default=None, alias="projectType")
-    """Albert-managed value that describes the type of project, for example `reformulation` (Reformulation)."""
+    """Albert-managed value that describes the type of project, for example `reformulation` (Reformulation) (🧪 Beta). Must be enabled for the tenant."""
 
     goal: ProjectGoal | None = Field(default=None, alias="Goal")
     """What the project is for (🧪 Beta). Must be enabled for the tenant."""
