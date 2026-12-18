@@ -152,10 +152,15 @@ class ProjectGoalRef(BaseAlbertModel):
 
 
 class ProjectGoal(BaseAlbertModel):
-    """What a project is for (🧪 Beta).
+    """The goal of a project (🧪 Beta).
 
+    A goal has free-form text (``content``) and Albert-managed goal types (``types``).
     The ``types`` allowed depend on the project's ``project_type``, so a project
     needs a ``project_type`` before it can hold ``types``.
+
+    For example, a project with the ``project_type`` ``reformulation`` (Reformulation)
+    can have the goal "We need to replace ingredient X while maintaining the performance requirements."
+    with the goal type ``supplyChainDisruption`` (Supply Chain Disruption).
 
     !!! example
         ```python
@@ -167,8 +172,8 @@ class ProjectGoal(BaseAlbertModel):
         )
 
         goal = ProjectGoal(
-            content="Cut the cost of the base formula without losing viscosity.",
-            types=["costOptimization"],
+            content="We need to replace ingredient X while maintaining the performance requirements.",
+            types=["supplyChainDisruption"],
             refs=[
                 ProjectGoalRef(
                     id="INV123",
@@ -181,7 +186,7 @@ class ProjectGoal(BaseAlbertModel):
     """
 
     content: str | None = None
-    """Free-form text that describes the goal of the project, 1 to 5000 characters."""
+    """Free-form text that describes the goal of the project, for example "We need to replace ingredient X while maintaining the performance requirements." 1 to 5000 characters."""
 
     types: list[str] = Field(default_factory=list)
     """Albert-managed values that describe the type of goal, for example `supplyChainDisruption` (Supply Chain Disruption). A goal type is valid only under the project type that lists it."""
@@ -306,7 +311,7 @@ class Project(BaseSessionResource):
     """Albert-managed value that describes the type of project, for example `reformulation` (Reformulation) (🧪 Beta). Must be enabled for the tenant."""
 
     goal: ProjectGoal | None = Field(default=None, alias="Goal")
-    """What the project is for (🧪 Beta). Must be enabled for the tenant."""
+    """The goal of the project: free-form text plus Albert-managed goal types that describe the type of goal (🧪 Beta). Must be enabled for the tenant."""
 
     # Read-only fields
     status: str | None = Field(default=None, exclude=True, frozen=True)
