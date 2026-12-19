@@ -17,7 +17,7 @@ import responses
 from albert.collections.tasks import TaskCollection
 from albert.core.shared.models.base import EntityLink, EntityLinkWithName
 from albert.core.shared.models.patch import PatchOperation
-from albert.exceptions import AlbertException
+from albert.exceptions import AlbertException, AlbertHTTPError
 from albert.resources.attachments import AttachmentMetadata
 from albert.resources.data_templates import CurveDataEntityLink, DataColumnValue
 from albert.resources.notes import Note, NoteAttachmentEntityLink
@@ -1175,6 +1175,224 @@ def test_build_task_metadata_v2_populates_columns_and_combos_with_session():
     assert len(metadata.intervals.combos) == 1
     assert metadata.intervals.combos[0].id == "WFL900001"
     assert metadata.intervals.combos[0].values == ["C13582", "45"]
+
+
+class _FixedParamResponse:
+    def __init__(self, data, status_code=200):
+        self._data = data
+        self.status_code = status_code
+
+    def json(self):
+        return self._data
+
+
+class _FixedParamSession:
+    """Serves one workflow; optionally raises on the workflow fetch."""
+
+    def __init__(self, workflow, *, fail=False):
+        self._workflow = workflow
+        self._fail = fail
+
+    def get(self, path, params=None):
+        if path == "/api/v3/workflows/WFL300":
+            if self._fail:
+                response = requests.Response()
+                response.status_code = 500
+                response.request = requests.Request("GET", "https://example.test").prepare()
+                raise AlbertHTTPError(response)
+            return _FixedParamResponse(self._workflow)
+        return _FixedParamResponse({}, 404)
+
+
+def _v2_task():
+    block = Block(
+        id="BLK3",
+        workflow=[EntityLink(id="WFL300", name="Workflow 300")],
+        data_template=[EntityLink(id="DAT300", name="Tensile")],
+        intervals_start_from="all",
+    )
+    return PropertyTask(id="TAS300", name="Task 300", blocks=[block])
+
+
+_FIXED_WORKFLOW = {
+    "ParameterGroups": [
+        {
+            "id": "PRG10",
+            "name": "Test Conditions",
+            "status": "inactive",
+            "Parameters": [
+                {
+                    "id": "PRM1",
+                    "name": "Temperature",
+                    "rowId": "ROW2",
+                    "prgPrmRowId": "ROW99",
+                    "category": "Normal",
+                    "value": "25.0",
+                },
+                {
+                    "id": "PRM2",
+                    "name": "Consumables",
+                    "rowId": "ROW3",
+                    "shortName": "Cons",
+                    "category": "Special",
+                    "value": {"id": "INVB100", "name": "Ethanol"},
+                },
+                {
+                    "id": "PRM3",
+                    "name": "Strain",
+                    "rowId": "ROW4",
+                    "category": "Normal",
+                    "Intervals": [{"id": "x", "value": "1", "rowId": "ROW4"}],
+                },
+            ],
+        },
+        {
+            "id": "PRG11",
+            "name": "Only Intervals",
+            "Parameters": [
+                {
+                    "id": "PRM4",
+                    "name": "Rate",
+                    "rowId": "ROW5",
+                    "Intervals": [{"id": "y", "value": "2", "rowId": "ROW5"}],
+                }
+            ],
+        },
+    ]
+}
+
+
+def test_build_task_metadata_v2_sends_fixed_parameters_only():
+    """Test that v2 metadata keeps fixed parameters and drops intervalized ones in a shared group."""
+    metadata = build_task_metadata(
+        task=_v2_task(),
+        block_id="BLK3",
+        filename="r.csv",
+        session=_FixedParamSession(_FIXED_WORKFLOW),
+    )
+    payload = metadata.to_payload_dict()
+
+    assert payload["workflowId"] == "WFL300"
+    assert payload["dataTemplateName"] == "Tensile"
+    group = payload["parameterGroups"][0]
+    assert set(group) == {"id", "name", "parameters"}
+    assert [p["id"] for p in group["parameters"]] == ["PRM1", "PRM2"]
+    assert group["parameters"][0] == {
+        "id": "PRM1",
+        "name": "Temperature",
+        "rowId": "ROW2",
+        "shortName": None,
+        "category": "Normal",
+        "value": "25.0",
+    }
+
+
+def test_build_task_metadata_v2_passes_special_value_through():
+    """Test that a Special parameter value stays an {id, name} object."""
+    payload = build_task_metadata(
+        task=_v2_task(),
+        block_id="BLK3",
+        filename=None,
+        session=_FixedParamSession(_FIXED_WORKFLOW),
+    ).to_payload_dict()
+
+    special = payload["parameterGroups"][0]["parameters"][1]
+    assert special["value"] == {"id": "INVB100", "name": "Ethanol"}
+    assert special["shortName"] == "Cons"
+    assert special["rowId"] == "ROW3"
+
+
+def test_build_task_metadata_v2_keeps_inactive_group_and_empty_parameters():
+    """Test that inactive groups stay and a group with no fixed parameters has parameters: []."""
+    payload = build_task_metadata(
+        task=_v2_task(),
+        block_id="BLK3",
+        filename=None,
+        session=_FixedParamSession(_FIXED_WORKFLOW),
+    ).to_payload_dict()
+
+    assert [g["id"] for g in payload["parameterGroups"]] == ["PRG10", "PRG11"]
+    assert payload["parameterGroups"][1]["parameters"] == []
+
+
+def test_build_task_metadata_v2_workflow_without_groups_gives_empty_list():
+    """Test that a workflow with no groups sends parameterGroups: []."""
+    payload = build_task_metadata(
+        task=_v2_task(), block_id="BLK3", filename=None, session=_FixedParamSession({})
+    ).to_payload_dict()
+
+    assert payload["parameterGroups"] == []
+    assert payload["workflowId"] == "WFL300"
+
+
+def test_build_task_metadata_v2_failed_workflow_fetch_omits_fields():
+    """Test that a failed workflow fetch omits workflowId and parameterGroups, never []."""
+    payload = build_task_metadata(
+        task=_v2_task(),
+        block_id="BLK3",
+        filename=None,
+        session=_FixedParamSession({}, fail=True),
+    ).to_payload_dict()
+
+    assert "workflowId" not in payload
+    assert "parameterGroups" not in payload
+    assert payload["dataTemplateName"] == "Tensile"
+
+
+def test_build_task_metadata_v2_keeps_numeric_and_bool_values_as_is():
+    """Test that int, float and bool values are not coerced to strings."""
+    workflow = {
+        "ParameterGroups": [
+            {
+                "id": "PRG1",
+                "name": "G",
+                "Parameters": [
+                    {"id": "P1", "name": "a", "rowId": "ROW1", "value": 25.0},
+                    {"id": "P2", "name": "b", "rowId": "ROW2", "value": 7},
+                    {"id": "P3", "name": "c", "rowId": "ROW3", "value": True},
+                ],
+            }
+        ]
+    }
+    payload = build_task_metadata(
+        task=_v2_task(), block_id="BLK3", filename=None, session=_FixedParamSession(workflow)
+    ).to_payload_dict()
+
+    values = [p["value"] for p in payload["parameterGroups"][0]["parameters"]]
+    assert values == [25.0, 7, True]
+    assert [type(v) for v in values] == [float, int, bool]
+
+
+def test_build_task_metadata_v2_malformed_workflow_omits_fields():
+    """Test that an unexpected workflow shape omits workflowId and parameterGroups."""
+    workflow = {"ParameterGroups": [{"name": "no id", "Parameters": "not a list"}]}
+    payload = build_task_metadata(
+        task=_v2_task(), block_id="BLK3", filename=None, session=_FixedParamSession(workflow)
+    ).to_payload_dict()
+
+    assert "workflowId" not in payload
+    assert "parameterGroups" not in payload
+    assert payload["dataTemplateName"] == "Tensile"
+
+
+def test_build_task_metadata_v1_payload_has_no_v2_parameter_fields():
+    """Test that the v1 payload does not carry the new v2 fields."""
+    block = Block(
+        id="BLK1",
+        workflow=[EntityLink(id="WFL300", name="Workflow 300")],
+        data_template=[EntityLink(id="DAT300", name="Tensile")],
+    )
+    task = PropertyTask(id="TAS1", name="T", blocks=[block])
+
+    payload = build_task_metadata(
+        task=task,
+        block_id="BLK1",
+        filename=None,
+        session=_FixedParamSession(_FIXED_WORKFLOW),
+    ).to_payload_dict()
+
+    for key in ("workflowId", "dataTemplateName", "parameterGroups", "schemaVersion"):
+        assert key not in payload
 
 
 # ---------------------------------------------------------------------------

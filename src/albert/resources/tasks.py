@@ -1065,6 +1065,28 @@ class TaskMetadataIntervals(BaseAlbertModel):
     combos: list[TaskMetadataIntervalCombo] = Field(default_factory=list)
 
 
+class TaskMetadataFixedParameter(BaseAlbertModel):
+    """A parameter set once on the block (not intervalized), schema v2."""
+
+    id: str
+    name: str | None = None
+    row_id: str | None = Field(default=None, alias="rowId")
+    short_name: str | None = Field(default=None, alias="shortName")
+    category: str | None = None
+    value: str | int | float | bool | TaskMetadataValueItem | None = Field(
+        default=None, union_mode="smart"
+    )
+    """Passed through unchanged: a string, a number or bool, an ``{id, name}`` object for Special parameters, or None."""
+
+
+class TaskMetadataFixedParameterGroup(BaseAlbertModel):
+    """A parameter group holding only its fixed parameters, schema v2."""
+
+    id: str
+    name: str | None = None
+    parameters: list[TaskMetadataFixedParameter] = Field(default_factory=list)
+
+
 class TaskMetadataInventoryReference(BaseAlbertModel):
     """Per-file column name hints for inventory/lot grouping (schema v2)."""
 
@@ -1091,6 +1113,17 @@ class TaskMetadata(BaseAlbertModel):
     schema_version: int | None = Field(default=None, alias="schemaVersion")
     data_template_id: str | None = Field(default=None, alias="dataTemplateId")
     intervals: TaskMetadataIntervals | None = None
+    workflow_id: str | None = Field(default=None, alias="workflowId")
+    """The block's FINAL workflow ID. Omitted when the workflow could not be fetched."""
+
+    data_template_name: str | None = Field(default=None, alias="dataTemplateName")
+    """Name of the block's data template."""
+
+    parameter_groups: list[TaskMetadataFixedParameterGroup] | None = Field(
+        default=None, alias="parameterGroups"
+    )
+    """Fixed (non-intervalized) parameters in workflow order. None means not fetched."""
+
     inventory_reference: TaskMetadataInventoryReference | None = Field(
         default=None, alias="inventoryReference", exclude=True
     )
@@ -1109,10 +1142,18 @@ class TaskMetadata(BaseAlbertModel):
             data["schemaVersion"] = 2
             if "Inventories" in data:
                 data["inventories"] = data.pop("Inventories")
+            if self.parameter_groups is not None:
+                # exclude_none would drop null shortName/category/value; the contract keeps them.
+                data["parameterGroups"] = [
+                    group.model_dump(by_alias=True, mode="json") for group in self.parameter_groups
+                ]
         else:
             data.pop("schemaVersion", None)
             data.pop("dataTemplateId", None)
             data.pop("intervals", None)
+            data.pop("workflowId", None)
+            data.pop("dataTemplateName", None)
+            data.pop("parameterGroups", None)
             if "inventories" in data:
                 data["Inventories"] = data.pop("inventories")
         return data
