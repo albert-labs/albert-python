@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.83.0](https://github.com/albert-labs/albert-python/compare/v1.82.0...v1.83.0) (2026-12-19)
+
+
+### Features
+
+* **design-spaces:** add optional version to apply for conflict-safe edits ([#1051](https://github.com/albert-labs/albert-python/issues/1051)) ([ee885ef](https://github.com/albert-labs/albert-python/commit/ee885ef249bfe9770cc20b6b0f14f009e723b14f))
+
 ## [1.82.0](https://github.com/albert-labs/albert-python/compare/v1.81.2...v1.82.0) (2026-12-18)
 
 
