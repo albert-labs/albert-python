@@ -18,7 +18,12 @@ from albert.exceptions import BadRequestError
 from albert.resources.acls import ACL, AccessControlLevel
 from albert.resources.locations import Location
 from albert.resources.personalization import Personalization, PersonalizationCategory
-from albert.resources.projects import Project, ProjectClass, ReferenceFormulaType
+from albert.resources.projects import (
+    Project,
+    ProjectClass,
+    ProjectGoal,
+    ReferenceFormulaType,
+)
 from tests.unit.conftest import UNIT_BASE_URL
 
 
@@ -319,6 +324,22 @@ def test_project_class_change_emits_update_op(offline_session) -> None:
             "newValue": "shared",
         }
     ]
+
+
+def test_project_type_and_goal_are_left_to_their_own_helper(offline_session) -> None:
+    """Test that the general differ emits nothing for project_type and goal."""
+    existing = Project(description="proj", project_type="reformulation")
+    updated = Project(
+        description="proj",
+        project_type="newProductDevelopment",
+        goal=ProjectGoal(content="Cut cost"),
+    )
+
+    payload = ProjectCollection(session=offline_session)._generate_patch_payload(
+        existing=existing, updated=updated
+    )
+
+    assert payload.data == []
 
 
 def test_reference_formula_path_in_project() -> None:

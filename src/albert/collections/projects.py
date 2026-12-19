@@ -29,8 +29,11 @@ from albert.resources.projects import (
     ProjectSearchItem,
     ReferenceFormula,
     ReferenceFormulaType,
+    ReferenceProject,
 )
 from albert.utils.projects import (
+    drop_empty_intent_values,
+    goal_patch_operations,
     in_project_reference_formula_payload,
     linked_reference_formula_payload,
     reference_formula_path,
@@ -104,6 +107,12 @@ class ProjectCollection(BaseCollection):
         Update the type designation of an existing reference formula.
     delete_reference_formula(...) -> None
         Delete a reference formula designation from a project.
+    add_reference_project(...) -> ReferenceProject
+        Add a project as a reference of another project (🧪 Beta).
+    get_all_reference_projects(...) -> list[ReferenceProject]
+        Get the projects that a project references (🧪 Beta).
+    delete_reference_project(...) -> None
+        Remove a reference project from a project (🧪 Beta).
     star(id) -> Project
         Star (pin, favorite) a project for the current user.
     unstar(id) -> None
@@ -133,6 +142,7 @@ class ProjectCollection(BaseCollection):
         required; it doubles as the project's display name. Optionally set
         ``locations``, ``project_class`` (defaults to private), ``metadata``, and
         other fields on the [`Project`][albert.resources.projects.Project] first.
+        ``project_type`` and ``goal`` (🧪 Beta) must be enabled for the tenant.
 
         !!! example
             ```python
@@ -154,9 +164,10 @@ class ProjectCollection(BaseCollection):
         Project
             The newly created project, populated with its assigned Project ID.
         """
-        response = self.session.post(
-            self.base_path, json=project.model_dump(by_alias=True, exclude_unset=True, mode="json")
+        body = drop_empty_intent_values(
+            project.model_dump(by_alias=True, exclude_unset=True, mode="json")
         )
+        response = self.session.post(self.base_path, json=body)
         return Project(**response.json(), session=self.session)
 
     @validate_call
@@ -216,7 +227,15 @@ class ProjectCollection(BaseCollection):
         Notes
         -----
         The following fields can be updated: ``description``, ``grid``,
-        ``locations``, ``metadata``, ``project_class``, ``state``, ``acl``.
+        ``locations``, ``metadata``, ``project_class``, ``state``, ``acl``,
+        ``project_type`` and ``goal`` (🧪 Beta, must be enabled for the tenant).
+
+        ``project_type`` and ``goal`` can be set or changed but not cleared:
+        setting either to ``None`` on a project that has a value raises
+        ``ValueError``. Inside ``goal``, ``content``, ``types`` and ``refs``
+        are each compared only when you set them. ``types`` and ``refs`` are
+        replaced as complete lists. A reference is matched by its ``id``; changing
+        its ``entity_type`` or ``role`` replaces it.
 
         ``locations`` is replaced as a complete list: set it to the full set of
         locations the project should have. A project keeps at least one location
@@ -236,6 +255,8 @@ class ProjectCollection(BaseCollection):
             )
             if add_operation is not None:
                 patch_data.data.append(add_operation)
+
+        patch_data.data.extend(goal_patch_operations(existing=existing_project, updated=project))
 
         url = f"{self.base_path}/{project.id}"
         patch_payload = patch_data.model_dump(mode="json", by_alias=True)
@@ -1408,3 +1429,113 @@ class ProjectCollection(BaseCollection):
             base_path=self.base_path,
         )
         self.session.delete(path)
+
+    @validate_call
+    def add_reference_project(
+        self, *, project_id: ProjectId, ref_project_id: ProjectId
+    ) -> ReferenceProject:
+        """Add a project as a reference of another project (🧪 Beta).
+
+        Records that ``project_id`` uses ``ref_project_id`` as a reference. The
+        projects must differ, both must be active, you must be able to read the
+        referenced project, and the same reference cannot be added twice. This must
+        be enabled for the tenant.
+
+        !!! example
+            ```python
+            from albert import Albert
+
+            client = Albert()
+            reference = client.projects.add_reference_project(
+                project_id="PRO123", ref_project_id="PRO456"
+            )
+            reference.origin
+            # <ReferenceProjectOrigin.USER: 'user'>
+            ```
+
+        Parameters
+        ----------
+        project_id : ProjectId
+            The project that gets the reference (format ``PRO...``).
+        ref_project_id : ProjectId
+            The project to reference (format ``PRO...``). Must differ from ``project_id``.
+
+        Returns
+        -------
+        ReferenceProject
+            The new reference.
+        """
+        response = self.session.post(
+            f"{self.base_path}/{project_id}/referenceProjects",
+            json={"refProjectId": ref_project_id},
+        )
+        return ReferenceProject(**response.json())
+
+    @validate_call
+    def get_all_reference_projects(self, *, project_id: ProjectId) -> list[ReferenceProject]:
+        """Get the projects that a project references (🧪 Beta).
+
+        Includes projects added with
+        [`add_reference_project`][albert.collections.projects.ProjectCollection.add_reference_project]
+        and projects that the project takes a reference formula from (origin
+        ``formula``). Each project appears once. The list holds IDs only; it does not
+        check that you can read the referenced projects. This must be enabled for the
+        tenant.
+
+        !!! example
+            ```python
+            from albert import Albert
+
+            client = Albert()
+            for reference in client.projects.get_all_reference_projects(project_id="PRO123"):
+                print(reference.ref_project_id, reference.origin)
+            ```
+
+        Parameters
+        ----------
+        project_id : ProjectId
+            The project ID (format ``PRO...``).
+
+        Returns
+        -------
+        list[ReferenceProject]
+            The referenced projects.
+        """
+        response = self.session.get(f"{self.base_path}/{project_id}/referenceProjects")
+        return [
+            ReferenceProject(**{**item, "projectId": project_id})
+            for item in response.json().get("Items", [])
+        ]
+
+    @validate_call
+    def delete_reference_project(
+        self, *, project_id: ProjectId, ref_project_id: ProjectId
+    ) -> None:
+        """Remove a reference project from a project (🧪 Beta).
+
+        Removes a reference added with
+        [`add_reference_project`][albert.collections.projects.ProjectCollection.add_reference_project].
+        A reference with origin ``formula`` cannot be removed here; use
+        [`delete_reference_formula`][albert.collections.projects.ProjectCollection.delete_reference_formula]
+        instead. This must be enabled for the tenant.
+
+        !!! example
+            ```python
+            from albert import Albert
+
+            client = Albert()
+            client.projects.delete_reference_project(project_id="PRO123", ref_project_id="PRO456")
+            ```
+
+        Parameters
+        ----------
+        project_id : ProjectId
+            The project ID (format ``PRO...``).
+        ref_project_id : ProjectId
+            The referenced project to remove (format ``PRO...``).
+
+        Returns
+        -------
+        None
+        """
+        self.session.delete(f"{self.base_path}/{project_id}/referenceProjects/{ref_project_id}")

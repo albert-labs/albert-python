@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from datetime import datetime
 from enum import Enum
 
 from pydantic import Field, PrivateAttr, field_validator
 
 from albert.core.base import BaseAlbertModel
 from albert.core.shared.identifiers import AttachmentId, InventoryId, ProjectId, WorksheetId
-from albert.core.shared.models.base import BaseSessionResource, EntityLinkWithName
+from albert.core.shared.models.base import AuditFields, BaseSessionResource, EntityLinkWithName
 from albert.core.shared.types import MetadataItem, SerializeAsEntityLink
 from albert.resources._mixins import HydrationMixin
 from albert.resources.acls import ACL
@@ -77,6 +78,171 @@ class GridDefault(str, Enum):
     WKS = "WKS"
 
 
+class GoalRefEntityType(str, Enum):
+    """The kind of Albert record that a goal reference points to (🧪 Beta).
+
+    Attributes
+    ----------
+    INVENTORY : str
+        An inventory item (ID prefix ``INV``).
+    DATA_COLUMN : str
+        A data column (``DAC``).
+    PARAMETER : str
+        A parameter (``PRM``).
+    DATA_TEMPLATE : str
+        A data template (``DAT``).
+    PARAMETER_GROUP : str
+        A parameter group (``PRG``).
+    PROJECT : str
+        A project (``PRO``).
+    TASK : str
+        A task (``TAS``).
+    TARGET : str
+        A target (``TAR``).
+    ATTRIBUTE : str
+        An attribute (``ATR``).
+    """
+
+    INVENTORY = "inventory"
+    DATA_COLUMN = "dataColumn"
+    PARAMETER = "parameter"
+    DATA_TEMPLATE = "dataTemplate"
+    PARAMETER_GROUP = "parameterGroup"
+    PROJECT = "project"
+    TASK = "task"
+    TARGET = "target"
+    ATTRIBUTE = "attribute"
+
+
+class GoalRefRole(str, Enum):
+    """The part a referenced record plays in a goal (🧪 Beta).
+
+    Attributes
+    ----------
+    INCLUDE : str
+        Use the record in the work.
+    EXCLUDE : str
+        Keep the record out of the work.
+    CHARACTERIZE : str
+        Study the record.
+    ACHIEVE : str
+        Reach the result that the record describes.
+    MAINTAIN : str
+        Keep the record's result as it is.
+    """
+
+    INCLUDE = "include"
+    EXCLUDE = "exclude"
+    CHARACTERIZE = "characterize"
+    ACHIEVE = "achieve"
+    MAINTAIN = "maintain"
+
+
+class ProjectGoalRef(BaseAlbertModel):
+    """An Albert record that a project goal refers to (🧪 Beta)."""
+
+    id: str
+    """The Albert ID of the record. It must start with the ID prefix of ``entity_type``, for example ``INV`` for an inventory item."""
+
+    entity_type: GoalRefEntityType | str = Field(alias="entityType", union_mode="left_to_right")
+    """The kind of record. Values outside [`GoalRefEntityType`][albert.resources.projects.GoalRefEntityType] parse as plain strings."""
+
+    role: GoalRefRole | str | None = Field(default=None, union_mode="left_to_right")
+    """The part the record plays in the goal. Optional. Values outside [`GoalRefRole`][albert.resources.projects.GoalRefRole] parse as plain strings."""
+
+
+class ProjectGoal(BaseAlbertModel):
+    """The goal of a project (🧪 Beta).
+
+    A goal has free-form text (``content``) and Albert-managed goal types (``types``).
+    The ``types`` allowed depend on the project's ``project_type``, so a project
+    needs a ``project_type`` before it can hold ``types``.
+
+    For example, a project with the ``project_type`` ``reformulation`` (Reformulation)
+    can have the goal "We need to replace ingredient X while maintaining the performance requirements."
+    with the goal type ``supplyChainDisruption`` (Supply Chain Disruption).
+
+    !!! example
+        ```python
+        from albert.resources.projects import (
+            GoalRefEntityType,
+            GoalRefRole,
+            ProjectGoal,
+            ProjectGoalRef,
+        )
+
+        goal = ProjectGoal(
+            content="We need to replace ingredient X while maintaining the performance requirements.",
+            types=["supplyChainDisruption"],
+            refs=[
+                ProjectGoalRef(
+                    id="INV123",
+                    entity_type=GoalRefEntityType.INVENTORY,
+                    role=GoalRefRole.INCLUDE,
+                )
+            ],
+        )
+        ```
+    """
+
+    content: str | None = None
+    """Free-form text that describes the goal of the project, for example "We need to replace ingredient X while maintaining the performance requirements." 1 to 5000 characters."""
+
+    types: list[str] = Field(default_factory=list)
+    """Albert-managed values that describe the type of goal, for example `supplyChainDisruption` (Supply Chain Disruption). A goal type is valid only under the project type that lists it."""
+
+    refs: list[ProjectGoalRef] = Field(default_factory=list)
+    """Albert records the goal refers to. At most 50."""
+
+
+class ProvenanceOrigin(str, Enum):
+    """Who wrote a value on a project (🧪 Beta).
+
+    Attributes
+    ----------
+    AGENT : str
+        Ask Albert wrote it.
+    USER : str
+        A person wrote it.
+    """
+
+    AGENT = "agent"
+    USER = "user"
+
+
+class ProvenanceEntry(BaseAlbertModel):
+    """Who wrote one value on a project, and when a person did (🧪 Beta)."""
+
+    origin: ProvenanceOrigin | str = Field(union_mode="left_to_right")
+    """Who wrote the value."""
+
+    confirmed_by: str | None = Field(default=None, alias="confirmedBy")
+    """The ID of the user who wrote the value. Only present when ``origin`` is ``user``."""
+
+    confirmed_at: datetime | None = Field(default=None, alias="confirmedAt")
+    """When the user wrote the value. Only present when ``origin`` is ``user``."""
+
+
+class GoalProvenance(BaseAlbertModel):
+    """Who wrote each part of a project goal (🧪 Beta)."""
+
+    content: ProvenanceEntry | None = None
+    """Who wrote the goal text and its references."""
+
+    types: ProvenanceEntry | None = None
+    """Who wrote the goal types."""
+
+
+class ProjectProvenance(BaseAlbertModel):
+    """Who wrote the project type and each part of the goal (🧪 Beta). Read only."""
+
+    project_type: ProvenanceEntry | None = Field(default=None, alias="projectType")
+    """Who wrote the project type."""
+
+    goal: GoalProvenance | None = Field(default=None, alias="Goal")
+    """Who wrote each part of the goal."""
+
+
 class Project(BaseSessionResource):
     """A project in Albert: the top-level container for a piece of R&D work.
 
@@ -140,9 +306,21 @@ class Project(BaseSessionResource):
 
     metadata: dict[str, MetadataItem] | None = Field(alias="Metadata", default=None)
     """Custom field values. Allowed keys and values are defined via the Custom Fields API. Optional."""
+
+    project_type: str | None = Field(default=None, alias="projectType")
+    """Albert-managed value that describes the type of project, for example `reformulation` (Reformulation) (🧪 Beta). Must be enabled for the tenant."""
+
+    goal: ProjectGoal | None = Field(default=None, alias="Goal")
+    """The goal of the project: free-form text plus Albert-managed goal types that describe the type of goal (🧪 Beta). Must be enabled for the tenant."""
+
     # Read-only fields
     status: str | None = Field(default=None, exclude=True, frozen=True)
     """Read-only status string returned by Albert."""
+
+    provenance: ProjectProvenance | None = Field(
+        default=None, alias="Provenance", exclude=True, frozen=True
+    )
+    """Read-only record of who wrote the project type and each part of the goal (🧪 Beta)."""
 
     # Cannot be sent in a create POST, but can be referenced from a PATCH for update.
     state: State | str | None = Field(default=None, exclude=True, union_mode="left_to_right")
@@ -350,3 +528,54 @@ class ReferenceFormula(BaseAlbertModel):
 
     sheet_id: WorksheetId | None = Field(default=None, alias="worksheetId")
     """The worksheet sheet ID where an in-project formula is designated. None for cross-project linked formulas."""
+
+
+class ReferenceProjectOrigin(str, Enum):
+    """How a project came to reference another project (🧪 Beta).
+
+    Attributes
+    ----------
+    USER : str
+        A person added the reference.
+    AGENT : str
+        Ask Albert added the reference.
+    FORMULA : str
+        The project holds a reference formula from the other project. Remove it
+        with [`delete_reference_formula`][albert.collections.projects.ProjectCollection.delete_reference_formula].
+    """
+
+    USER = "user"
+    AGENT = "agent"
+    FORMULA = "formula"
+
+
+class ReferenceProject(BaseAlbertModel):
+    """A project that another project uses as a reference (🧪 Beta).
+
+    !!! example
+        ```python
+        from albert import Albert
+
+        client = Albert()
+        reference = client.projects.add_reference_project(
+            project_id="PRO123", ref_project_id="PRO456"
+        )
+        reference.origin
+        # <ReferenceProjectOrigin.USER: 'user'>
+        ```
+    """
+
+    project_id: ProjectId | None = Field(default=None, alias="projectId")
+    """The ID of the project that holds the reference."""
+
+    ref_project_id: ProjectId = Field(alias="refProjectId")
+    """The ID of the referenced project."""
+
+    origin: ReferenceProjectOrigin | str = Field(union_mode="left_to_right")
+    """How the reference was added."""
+
+    status: str | None = None
+    """The status of the reference. Only present on a reference just added."""
+
+    created: AuditFields | None = Field(default=None, alias="Created", frozen=True)
+    """Who added the reference, and when."""
