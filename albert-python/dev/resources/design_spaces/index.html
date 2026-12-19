@@ -6519,6 +6519,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#albert.resources.design_spaces.DesignSpaceOperationsRequest.version" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        version
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -10938,6 +10949,17 @@
     <span class="md-ellipsis">
       
         dry_run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#albert.resources.design_spaces.DesignSpaceOperationsRequest.version" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        version
       
     </span>
   </a>
@@ -17590,7 +17612,7 @@ it into a new draft.</p>
 </span><span id="__span-0-1675"><a id="__codelineno-0-1675" name="__codelineno-0-1675" href="#__codelineno-0-1675"></a><span class="w">        </span><span class="p">}</span>
 </span><span id="__span-0-1676"><a id="__codelineno-0-1676" name="__codelineno-0-1676" href="#__codelineno-0-1676"></a><span class="w">      </span><span class="p">],</span>
 </span><span id="__span-0-1677"><a id="__codelineno-0-1677" name="__codelineno-0-1677" href="#__codelineno-0-1677"></a><span class="w">      </span><span class="nt">"default"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
-</span><span id="__span-0-1678"><a id="__codelineno-0-1678" name="__codelineno-0-1678" href="#__codelineno-0-1678"></a><span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Optimistic-concurrency counter, checked on every write."</span><span class="p">,</span>
+</span><span id="__span-0-1678"><a id="__codelineno-0-1678" name="__codelineno-0-1678" href="#__codelineno-0-1678"></a><span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Optimistic-concurrency counter, checked on every write. Pass it as ``version`` to\n[`apply`][albert.collections.design_spaces.DesignSpaceCollection.apply] to refuse the\nedit if the space has changed since it was read."</span><span class="p">,</span>
 </span><span id="__span-0-1679"><a id="__codelineno-0-1679" name="__codelineno-0-1679" href="#__codelineno-0-1679"></a><span class="w">      </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Version"</span>
 </span><span id="__span-0-1680"><a id="__codelineno-0-1680" name="__codelineno-0-1680" href="#__codelineno-0-1680"></a><span class="w">    </span><span class="p">}</span>
 </span><span id="__span-0-1681"><a id="__codelineno-0-1681" name="__codelineno-0-1681" href="#__codelineno-0-1681"></a><span class="w">  </span><span class="p">},</span>
@@ -18038,7 +18060,9 @@ the service on every edit; read only.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Optimistic-concurrency counter, checked on every write.</p>
+        <p>Optimistic-concurrency counter, checked on every write. Pass it as <code>version</code> to
+<a class="autorefs autorefs-internal" href="../../collections/design_spaces/#albert.collections.design_spaces.DesignSpaceCollection.apply"><code>apply</code></a> to refuse the
+edit if the space has changed since it was read.</p>
 
     </div>
 
@@ -20139,7 +20163,7 @@ kept as a plain string.</p>
 </span><span id="__span-0-1763"><a id="__codelineno-0-1763" name="__codelineno-0-1763" href="#__codelineno-0-1763"></a><span class="w">        </span><span class="p">}</span>
 </span><span id="__span-0-1764"><a id="__codelineno-0-1764" name="__codelineno-0-1764" href="#__codelineno-0-1764"></a><span class="w">      </span><span class="p">],</span>
 </span><span id="__span-0-1765"><a id="__codelineno-0-1765" name="__codelineno-0-1765" href="#__codelineno-0-1765"></a><span class="w">      </span><span class="nt">"default"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
-</span><span id="__span-0-1766"><a id="__codelineno-0-1766" name="__codelineno-0-1766" href="#__codelineno-0-1766"></a><span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Optimistic-concurrency counter, checked on every write."</span><span class="p">,</span>
+</span><span id="__span-0-1766"><a id="__codelineno-0-1766" name="__codelineno-0-1766" href="#__codelineno-0-1766"></a><span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Optimistic-concurrency counter, checked on every write. Pass it as ``version`` to\n[`apply`][albert.collections.design_spaces.DesignSpaceCollection.apply] to refuse the\nedit if the space has changed since it was read."</span><span class="p">,</span>
 </span><span id="__span-0-1767"><a id="__codelineno-0-1767" name="__codelineno-0-1767" href="#__codelineno-0-1767"></a><span class="w">      </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Version"</span>
 </span><span id="__span-0-1768"><a id="__codelineno-0-1768" name="__codelineno-0-1768" href="#__codelineno-0-1768"></a><span class="w">    </span><span class="p">},</span>
 </span><span id="__span-0-1769"><a id="__codelineno-0-1769" name="__codelineno-0-1769" href="#__codelineno-0-1769"></a><span class="w">    </span><span class="nt">"warnings"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
@@ -21642,7 +21666,7 @@ constraint descriptions and names of the result.</p>
 </span><span id="__span-0-362"><a id="__codelineno-0-362" name="__codelineno-0-362" href="#__codelineno-0-362"></a><span class="w">            </span><span class="p">}</span>
 </span><span id="__span-0-363"><a id="__codelineno-0-363" name="__codelineno-0-363" href="#__codelineno-0-363"></a><span class="w">          </span><span class="p">],</span>
 </span><span id="__span-0-364"><a id="__codelineno-0-364" name="__codelineno-0-364" href="#__codelineno-0-364"></a><span class="w">          </span><span class="nt">"default"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
-</span><span id="__span-0-365"><a id="__codelineno-0-365" name="__codelineno-0-365" href="#__codelineno-0-365"></a><span class="w">          </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Optimistic-concurrency counter, checked on every write."</span><span class="p">,</span>
+</span><span id="__span-0-365"><a id="__codelineno-0-365" name="__codelineno-0-365" href="#__codelineno-0-365"></a><span class="w">          </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Optimistic-concurrency counter, checked on every write. Pass it as ``version`` to\n[`apply`][albert.collections.design_spaces.DesignSpaceCollection.apply] to refuse the\nedit if the space has changed since it was read."</span><span class="p">,</span>
 </span><span id="__span-0-366"><a id="__codelineno-0-366" name="__codelineno-0-366" href="#__codelineno-0-366"></a><span class="w">          </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Version"</span>
 </span><span id="__span-0-367"><a id="__codelineno-0-367" name="__codelineno-0-367" href="#__codelineno-0-367"></a><span class="w">        </span><span class="p">}</span>
 </span><span id="__span-0-368"><a id="__codelineno-0-368" name="__codelineno-0-368" href="#__codelineno-0-368"></a><span class="w">      </span><span class="p">},</span>
@@ -28273,14 +28297,28 @@ key of an existing constraint of the same kind to replace it.</p>
 </span><span id="__span-0-1560"><a id="__codelineno-0-1560" name="__codelineno-0-1560" href="#__codelineno-0-1560"></a><span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Compute the would-be result without saving it."</span><span class="p">,</span>
 </span><span id="__span-0-1561"><a id="__codelineno-0-1561" name="__codelineno-0-1561" href="#__codelineno-0-1561"></a><span class="w">      </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Dryrun"</span><span class="p">,</span>
 </span><span id="__span-0-1562"><a id="__codelineno-0-1562" name="__codelineno-0-1562" href="#__codelineno-0-1562"></a><span class="w">      </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"boolean"</span>
-</span><span id="__span-0-1563"><a id="__codelineno-0-1563" name="__codelineno-0-1563" href="#__codelineno-0-1563"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="__span-0-1564"><a id="__codelineno-0-1564" name="__codelineno-0-1564" href="#__codelineno-0-1564"></a><span class="w">  </span><span class="p">},</span>
-</span><span id="__span-0-1565"><a id="__codelineno-0-1565" name="__codelineno-0-1565" href="#__codelineno-0-1565"></a><span class="w">  </span><span class="nt">"required"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-</span><span id="__span-0-1566"><a id="__codelineno-0-1566" name="__codelineno-0-1566" href="#__codelineno-0-1566"></a><span class="w">    </span><span class="s2">"operations"</span>
-</span><span id="__span-0-1567"><a id="__codelineno-0-1567" name="__codelineno-0-1567" href="#__codelineno-0-1567"></a><span class="w">  </span><span class="p">],</span>
-</span><span id="__span-0-1568"><a id="__codelineno-0-1568" name="__codelineno-0-1568" href="#__codelineno-0-1568"></a><span class="w">  </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"DesignSpaceOperationsRequest"</span><span class="p">,</span>
-</span><span id="__span-0-1569"><a id="__codelineno-0-1569" name="__codelineno-0-1569" href="#__codelineno-0-1569"></a><span class="w">  </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"object"</span>
-</span><span id="__span-0-1570"><a id="__codelineno-0-1570" name="__codelineno-0-1570" href="#__codelineno-0-1570"></a><span class="p">}</span>
+</span><span id="__span-0-1563"><a id="__codelineno-0-1563" name="__codelineno-0-1563" href="#__codelineno-0-1563"></a><span class="w">    </span><span class="p">},</span>
+</span><span id="__span-0-1564"><a id="__codelineno-0-1564" name="__codelineno-0-1564" href="#__codelineno-0-1564"></a><span class="w">    </span><span class="nt">"version"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-0-1565"><a id="__codelineno-0-1565" name="__codelineno-0-1565" href="#__codelineno-0-1565"></a><span class="w">      </span><span class="nt">"anyOf"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+</span><span id="__span-0-1566"><a id="__codelineno-0-1566" name="__codelineno-0-1566" href="#__codelineno-0-1566"></a><span class="w">        </span><span class="p">{</span>
+</span><span id="__span-0-1567"><a id="__codelineno-0-1567" name="__codelineno-0-1567" href="#__codelineno-0-1567"></a><span class="w">          </span><span class="nt">"minimum"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+</span><span id="__span-0-1568"><a id="__codelineno-0-1568" name="__codelineno-0-1568" href="#__codelineno-0-1568"></a><span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"integer"</span>
+</span><span id="__span-0-1569"><a id="__codelineno-0-1569" name="__codelineno-0-1569" href="#__codelineno-0-1569"></a><span class="w">        </span><span class="p">},</span>
+</span><span id="__span-0-1570"><a id="__codelineno-0-1570" name="__codelineno-0-1570" href="#__codelineno-0-1570"></a><span class="w">        </span><span class="p">{</span>
+</span><span id="__span-0-1571"><a id="__codelineno-0-1571" name="__codelineno-0-1571" href="#__codelineno-0-1571"></a><span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"null"</span>
+</span><span id="__span-0-1572"><a id="__codelineno-0-1572" name="__codelineno-0-1572" href="#__codelineno-0-1572"></a><span class="w">        </span><span class="p">}</span>
+</span><span id="__span-0-1573"><a id="__codelineno-0-1573" name="__codelineno-0-1573" href="#__codelineno-0-1573"></a><span class="w">      </span><span class="p">],</span>
+</span><span id="__span-0-1574"><a id="__codelineno-0-1574" name="__codelineno-0-1574" href="#__codelineno-0-1574"></a><span class="w">      </span><span class="nt">"default"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+</span><span id="__span-0-1575"><a id="__codelineno-0-1575" name="__codelineno-0-1575" href="#__codelineno-0-1575"></a><span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The ``version`` of the space the caller last read. When set, a space that has changed\nsince is refused and nothing is applied."</span><span class="p">,</span>
+</span><span id="__span-0-1576"><a id="__codelineno-0-1576" name="__codelineno-0-1576" href="#__codelineno-0-1576"></a><span class="w">      </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Version"</span>
+</span><span id="__span-0-1577"><a id="__codelineno-0-1577" name="__codelineno-0-1577" href="#__codelineno-0-1577"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="__span-0-1578"><a id="__codelineno-0-1578" name="__codelineno-0-1578" href="#__codelineno-0-1578"></a><span class="w">  </span><span class="p">},</span>
+</span><span id="__span-0-1579"><a id="__codelineno-0-1579" name="__codelineno-0-1579" href="#__codelineno-0-1579"></a><span class="w">  </span><span class="nt">"required"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+</span><span id="__span-0-1580"><a id="__codelineno-0-1580" name="__codelineno-0-1580" href="#__codelineno-0-1580"></a><span class="w">    </span><span class="s2">"operations"</span>
+</span><span id="__span-0-1581"><a id="__codelineno-0-1581" name="__codelineno-0-1581" href="#__codelineno-0-1581"></a><span class="w">  </span><span class="p">],</span>
+</span><span id="__span-0-1582"><a id="__codelineno-0-1582" name="__codelineno-0-1582" href="#__codelineno-0-1582"></a><span class="w">  </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"DesignSpaceOperationsRequest"</span><span class="p">,</span>
+</span><span id="__span-0-1583"><a id="__codelineno-0-1583" name="__codelineno-0-1583" href="#__codelineno-0-1583"></a><span class="w">  </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"object"</span>
+</span><span id="__span-0-1584"><a id="__codelineno-0-1584" name="__codelineno-0-1584" href="#__codelineno-0-1584"></a><span class="p">}</span>
 </span></code></pre></div>
       </details>
     
@@ -28306,6 +28344,10 @@ key of an existing constraint of the same kind to replace it.</p>
             <li>
               <code><a class="autorefs autorefs-internal" href="#albert.resources.design_spaces.DesignSpaceOperationsRequest.dry_run">dry_run</a></code>
                 (<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool">bool</a></code>)
+            </li>
+            <li>
+              <code><a class="autorefs autorefs-internal" href="#albert.resources.design_spaces.DesignSpaceOperationsRequest.version">version</a></code>
+                (<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a> | None</code>)
             </li>
         </ul>
 
@@ -28413,6 +28455,27 @@ key of an existing constraint of the same kind to replace it.</p>
     <div class="doc doc-contents ">
 
         <p>Compute the would-be result without saving it.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="albert.resources.design_spaces.DesignSpaceOperationsRequest.version" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <span class="doc doc-object-name doc-attribute-name">version</span>
+
+
+</h4>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">version</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The <code>version</code> of the space the caller last read. When set, a space that has changed
+since is refused and nothing is applied.</p>
 
     </div>
 
