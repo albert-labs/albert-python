@@ -656,7 +656,7 @@ _REFUSED_BATCH_SIZE_CASES = pytest.mark.parametrize(
         (BatchTask, {"existing_unit": BatchSizeUnit.POUNDS}, 1_000_000.0, "in lbs"),
         (
             BatchTask,
-            {"existing_unit": BatchSizeUnit.GRAMS, "batch_size_unit": BatchSizeUnit.KILOGRAMS},
+            {"batch_size_unit": BatchSizeUnit.GRAMS},
             0.0005,
             "in Kg",
         ),
@@ -679,7 +679,7 @@ _REFUSED_BATCH_SIZE_CASES = pytest.mark.parametrize(
         "g-above-max",
         "lbs-below-min",
         "lbs-above-max",
-        "unit-changed-to-kg-below-min",
+        "unit-changed-to-g-checks-stored-kg",
         "no-unit",
         "reaction-batch",
         "general",
@@ -700,7 +700,10 @@ _REFUSED_BATCH_SIZE_CASES = pytest.mark.parametrize(
         ({"existing_unit": BatchSizeUnit.GRAMS}, 999999.0),
         ({"existing_unit": BatchSizeUnit.POUNDS}, 0.001),
         ({"existing_unit": BatchSizeUnit.POUNDS}, 999999.0),
-        ({"batch_size_unit": BatchSizeUnit.GRAMS}, 0.0005),
+        (
+            {"existing_unit": BatchSizeUnit.GRAMS, "batch_size_unit": BatchSizeUnit.KILOGRAMS},
+            0.0005,
+        ),
     ],
     ids=[
         "kg-min",
@@ -709,7 +712,7 @@ _REFUSED_BATCH_SIZE_CASES = pytest.mark.parametrize(
         "g-max",
         "lbs-min",
         "lbs-max",
-        "unit-changed-to-g",
+        "unit-changed-to-kg-checks-stored-g",
     ],
 )
 def test_batch_size_at_accepted_bounds_emits_update(offline_session, fields, new_batch_size):

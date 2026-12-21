@@ -566,11 +566,8 @@ def check_batch_size_changes(*, existing: BaseTask, updated: BaseTask) -> None:
         if category not in _BATCH_SIZE_CATEGORIES:
             name = getattr(category, "value", category)
             raise ValueError(f"Batch size can only be changed on a Batch task, not {name}.")
-        unit = (
-            updated.batch_size_unit
-            if "batch_size_unit" in updated.model_fields_set
-            else existing.batch_size_unit
-        )
+        # The update never sends a unit change, so the platform checks the stored unit.
+        unit = existing.batch_size_unit
         if unit not in _BATCH_SIZE_RANGES:
             raise ValueError("Batch size cannot be changed on a task without a batch size unit.")
         low, high = _BATCH_SIZE_RANGES[unit]

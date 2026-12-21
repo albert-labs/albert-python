@@ -770,14 +770,20 @@ def test_update_task_workflow(
 
 
 def _create_private_batch_task(
-    client: Albert, *, name: str, seeded_products, seeded_projects, seeded_locations
+    client: Albert,
+    *,
+    name: str,
+    seeded_products,
+    seeded_projects,
+    seeded_locations,
+    unit: BatchSizeUnit = BatchSizeUnit.GRAMS,
 ) -> BatchTask:
     project = seeded_projects[0]
     return client.tasks.create(
         task=BatchTask(
             name=name,
             category=TaskCategory.BATCH,
-            batch_size_unit=BatchSizeUnit.GRAMS,
+            batch_size_unit=unit,
             inventory_information=[
                 TaskInventoryInformation(inventory_id=seeded_products[0].id, batch_size=50.0)
             ],
@@ -834,7 +840,16 @@ def test_update_batch_size_rescales_amounts(
             client.tasks.delete(id=task.id)
 
 
-@pytest.mark.parametrize("batch_size", [None, 0.0, 1_000_000.0], ids=["none", "zero", "above-max"])
+@pytest.mark.parametrize(
+    ("batch_size", "task_unit", "model_unit"),
+    [
+        (None, BatchSizeUnit.GRAMS, None),
+        (0.0, BatchSizeUnit.GRAMS, None),
+        (1_000_000.0, BatchSizeUnit.GRAMS, None),
+        (0.0005, BatchSizeUnit.KILOGRAMS, BatchSizeUnit.GRAMS),
+    ],
+    ids=["none", "zero", "above-max", "unit-changed-to-g"],
+)
 def test_update_refused_batch_size_writes_nothing(
     client: Albert,
     seed_prefix: str,
@@ -842,22 +857,27 @@ def test_update_refused_batch_size_writes_nothing(
     seeded_projects,
     seeded_locations,
     batch_size: float | None,
+    task_unit: BatchSizeUnit,
+    model_unit: BatchSizeUnit | None,
 ):
-    """Test that a refused batch size raises without saving a name change or a new tag."""
-    name = f"{seed_prefix} - Refused Batch Size {batch_size}"
-    tag_name = f"{seed_prefix}-refused-batch-size-{batch_size}"
+    """Test that a refused batch size raises without saving a name, unit or new tag change."""
+    name = f"{seed_prefix} - Refused Batch Size {batch_size} {task_unit.value}"
+    tag_name = f"{seed_prefix}-refused-batch-size-{batch_size}-{task_unit.value}"
     task = _create_private_batch_task(
         client,
         name=name,
         seeded_products=seeded_products,
         seeded_projects=seeded_projects,
         seeded_locations=seeded_locations,
+        unit=task_unit,
     )
     try:
         task = client.tasks.get_by_id(id=task.id)
         task.name = f"{name} renamed"
         task.tags = (task.tags or []) + [Tag(tag=tag_name)]
         task.inventory_information[0].batch_size = batch_size
+        if model_unit is not None:
+            task.batch_size_unit = model_unit
 
         with pytest.raises(ValueError):
             client.tasks.update(task=task)
@@ -865,6 +885,7 @@ def test_update_refused_batch_size_writes_nothing(
         refetched = client.tasks.get_by_id(id=task.id)
         assert refetched.name == name
         assert refetched.inventory_information[0].batch_size == 50.0
+        assert refetched.batch_size_unit == task_unit
         assert client.tags.get_by_name(name=tag_name) is None
     finally:
         with suppress(NotFoundError, BadRequestError):
