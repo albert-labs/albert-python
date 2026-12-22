@@ -770,7 +770,7 @@ class DesignSpaceInventory(BaseAlbertModel):
     coverage."""
 
     names: dict[str, str]
-    """The display name of every key in the response and every id the document
+    """The display name of every key in the inventory and every id the document
     references, including group members, keyed by id. A property's name carries its
     unit."""
 
