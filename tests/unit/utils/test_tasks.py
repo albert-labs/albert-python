@@ -621,6 +621,68 @@ def test_batch_size_update_keeps_inv_lot_unique_id_when_sent(offline_session):
     }
 
 
+def _duplicate_row_tasks(
+    *, new_items: list[TaskInventoryInformation]
+) -> tuple[BatchTask, BatchTask]:
+    """Build an existing task holding INV1/LOT1 twice (1.0 and 2.0), and its update."""
+    existing = BatchTask(
+        id="TAS1",
+        name="Task",
+        state=TaskState.IN_PROGRESS,
+        batch_size_unit=BatchSizeUnit.KILOGRAMS,
+        inventory_information=[
+            _item("INV1", 1.0, inv_lot_unique_id="INV1#LOT1#1"),
+            _item("INV1", 2.0, inv_lot_unique_id="INV1#LOT1#2"),
+        ],
+    )
+    updated = BatchTask(id="TAS1", name="Task", inventory_information=new_items)
+    return existing, updated
+
+
+@pytest.mark.parametrize(
+    ("new_items", "expected"),
+    [
+        (
+            [
+                _item("INV1", 5.0, inv_lot_unique_id="INV1#LOT1#1"),
+                _item("INV1", 2.0, inv_lot_unique_id="INV1#LOT1#2"),
+            ],
+            [_batch_size_op("INV1#LOT1#1", 1.0, 5.0)],
+        ),
+        (
+            [
+                _item("INV1", 1.0, inv_lot_unique_id="INV1#LOT1#1"),
+                _item("INV1", 7.0, inv_lot_unique_id="INV1#LOT1#2"),
+            ],
+            [_batch_size_op("INV1#LOT1#2", 2.0, 7.0)],
+        ),
+        (
+            [
+                _item("INV1", 2.0, inv_lot_unique_id="INV1#LOT1#2"),
+                _item("INV1", 1.0, inv_lot_unique_id="INV1#LOT1#1"),
+            ],
+            [],
+        ),
+    ],
+    ids=["first-occurrence", "second-occurrence", "reordered-unchanged"],
+)
+def test_batch_size_change_targets_the_matching_occurrence(offline_session, new_items, expected):
+    """Test that a batch size change on a repeated inventory and lot targets the edited row."""
+    existing, updated = _duplicate_row_tasks(new_items=new_items)
+
+    payload = _payload(offline_session, existing=existing, updated=updated)
+
+    assert payload.data == expected
+
+
+def test_batch_size_change_on_repeated_item_without_unique_id_raises(offline_session):
+    """Test that changing a repeated inventory and lot without naming the row raises."""
+    existing, updated = _duplicate_row_tasks(new_items=[_item("INV1", 5.0)])
+
+    with pytest.raises(ValueError, match="appears more than once"):
+        _payload(offline_session, existing=existing, updated=updated)
+
+
 @pytest.mark.parametrize(
     "new_items",
     [

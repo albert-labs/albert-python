@@ -777,6 +777,7 @@ def _create_private_batch_task(
     seeded_projects,
     seeded_locations,
     unit: BatchSizeUnit = BatchSizeUnit.GRAMS,
+    batch_sizes: tuple[float, ...] = (50.0,),
 ) -> BatchTask:
     project = seeded_projects[0]
     return client.tasks.create(
@@ -785,7 +786,8 @@ def _create_private_batch_task(
             category=TaskCategory.BATCH,
             batch_size_unit=unit,
             inventory_information=[
-                TaskInventoryInformation(inventory_id=seeded_products[0].id, batch_size=50.0)
+                TaskInventoryInformation(inventory_id=seeded_products[0].id, batch_size=size)
+                for size in batch_sizes
             ],
             project=project,
             parent_id=project.id,
@@ -794,21 +796,21 @@ def _create_private_batch_task(
     )
 
 
-def _first_amount(client: Albert, task_id: str) -> list[float]:
-    """The first ingredient amount in the task's batch grid, or [] while it is not built."""
+def _first_reference_amount(client: Albert, task_id: str) -> list[float]:
+    """The first ingredient reference amount in the batch grid, or [] while it is not built."""
     with suppress(NotFoundError):
         grid = client.batch_data.get_by_id(id=task_id)
         for row in grid.rows or []:
             for value in row.values or []:
-                if value.type == "INV" and value.value not in (None, ""):
-                    return [float(value.value)]
+                if value.type == "INV" and value.reference_value not in (None, ""):
+                    return [float(value.reference_value)]
     return []
 
 
 def test_update_batch_size_rescales_amounts(
     client: Albert, seed_prefix: str, seeded_products, seeded_projects, seeded_locations
 ):
-    """Test that changing a batch task's batch size stores it and rescales the amounts."""
+    """Test that changing a batch task's batch size stores it and rescales the reference amounts."""
     task = _create_private_batch_task(
         client,
         name=f"{seed_prefix} - Update Batch Size",
@@ -817,13 +819,15 @@ def test_update_batch_size_rescales_amounts(
         seeded_locations=seeded_locations,
     )
     try:
-        before = poll_until(lambda: _first_amount(client, task.id), timeout=60)
+        before = poll_until(lambda: _first_reference_amount(client, task.id), timeout=60)
         if not before:
             # The grid is usually built on task creation; build it when it was not.
             with suppress(BadRequestError):
                 client.batch_data.create_batch_data(task_id=task.id)
-            before = poll_until(lambda: _first_amount(client, task.id), timeout=60)
+            before = poll_until(lambda: _first_reference_amount(client, task.id), timeout=60)
         assert before, "batch grid was not built"
+        # A zero starting amount would double to zero and pass without any rescale.
+        assert before[0] > 0
 
         task = client.tasks.get_by_id(id=task.id)
         task.inventory_information[0].batch_size = 100.0
@@ -831,10 +835,44 @@ def test_update_batch_size_rescales_amounts(
 
         assert updated.inventory_information[0].batch_size == 100.0
         after = poll_until(
-            lambda: _first_amount(client, task.id),
+            lambda: _first_reference_amount(client, task.id),
             predicate=lambda v: bool(v) and v[0] == pytest.approx(before[0] * 2),
         )
         assert after[0] == pytest.approx(before[0] * 2)
+    finally:
+        with suppress(NotFoundError, BadRequestError):
+            client.tasks.delete(id=task.id)
+
+
+def test_update_batch_size_targets_repeated_item_occurrence(
+    client: Albert, seed_prefix: str, seeded_products, seeded_projects, seeded_locations
+):
+    """Test that a batch size change on a repeated inventory item updates only the edited row."""
+    task = _create_private_batch_task(
+        client,
+        name=f"{seed_prefix} - Repeated Item Batch Size",
+        seeded_products=seeded_products,
+        seeded_projects=seeded_projects,
+        seeded_locations=seeded_locations,
+        batch_sizes=(1.0, 2.0),
+    )
+    try:
+        task = client.tasks.get_by_id(id=task.id)
+        sizes_by_id = {x.inv_lot_unique_id: x.batch_size for x in task.inventory_information}
+        assert sorted(sizes_by_id.values()) == [1.0, 2.0]
+        target = next(x for x in task.inventory_information if x.batch_size == 1.0)
+        target.batch_size = 5.0
+
+        client.tasks.update(task=task)
+
+        refetched = client.tasks.get_by_id(id=task.id)
+        expected = {
+            unique_id: 5.0 if unique_id == target.inv_lot_unique_id else size
+            for unique_id, size in sizes_by_id.items()
+        }
+        assert {
+            x.inv_lot_unique_id: x.batch_size for x in refetched.inventory_information
+        } == expected
     finally:
         with suppress(NotFoundError, BadRequestError):
             client.tasks.delete(id=task.id)

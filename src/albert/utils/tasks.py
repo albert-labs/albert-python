@@ -536,22 +536,35 @@ _BATCH_SIZE_LOCKED_STATES = {TaskState.COMPLETED, TaskState.CLOSED, TaskState.CA
 def _changed_batch_sizes(
     *, existing: BaseTask, updated: BaseTask
 ) -> list[tuple[TaskInventoryInformation, TaskInventoryInformation]]:
-    """Pair each kept inventory item (same inventory and lot) whose batch size the caller changed."""
+    """Pair each kept inventory item whose batch size the caller changed with its stored row.
+
+    A task can hold the same inventory and lot more than once, so rows are matched by
+    ``inv_lot_unique_id``. An item without one falls back to its inventory and lot, which must
+    then name a single row.
+    """
     if "inventory_information" not in updated.model_fields_set:
         return []
-    existing_unique = {
-        f"{x.inventory_id}#{x.lot_id}": x for x in existing.inventory_information or []
-    }
+    old_items = existing.inventory_information or []
     pairs = []
     for item in updated.inventory_information or []:
-        old_item = existing_unique.get(f"{item.inventory_id}#{item.lot_id}")
-        if (
-            old_item is None
-            or "batch_size" not in item.model_fields_set
-            or item.batch_size == old_item.batch_size
-        ):
+        if "batch_size" not in item.model_fields_set:
             continue
-        pairs.append((old_item, item))
+        if item.inv_lot_unique_id:
+            matches = [x for x in old_items if x.inv_lot_unique_id == item.inv_lot_unique_id]
+        else:
+            matches = [
+                x
+                for x in old_items
+                if x.inventory_id == item.inventory_id and x.lot_id == item.lot_id
+            ]
+        if all(x.batch_size == item.batch_size for x in matches):
+            continue
+        if len(matches) > 1:
+            raise ValueError(
+                f"Inventory item '{item.inventory_id}' appears more than once on the task; "
+                "set inv_lot_unique_id to choose which row's batch size to change."
+            )
+        pairs.append((matches[0], item))
     return pairs
 
 
