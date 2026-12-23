@@ -454,9 +454,14 @@ class SmartDatasetTargetReach(str, Enum):
         No past sample meets the goal, but the best past value is within 20% of the
         target's historical range from it.
     OUT_OF_REACH : str
-        The best past value misses the goal by more than 20% of the historical range.
+        The best past value misses the goal by more than 20% of the historical range,
+        or no past sample's value is in the goal's set.
     NOT_ASSESSED : str
-        The goal was not assessed: no goal, a categorical goal, no samples, or no gap.
+        The goal was not assessed: no goal, a text equals goal, no samples, or no gap.
+
+    An in-set goal reads only ``IN_REACH`` (a past sample's value is in the set) or
+    ``OUT_OF_REACH`` (none is): there is no gap to measure, so it is never nearly in
+    reach and carries no proposed objective.
     """
 
     IN_REACH = "in_reach"
