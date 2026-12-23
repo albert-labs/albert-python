@@ -20,6 +20,7 @@ from albert.resources.sheets import (
     DesignType,
     FormulationSpec,
     Row,
+    RowPosition,
     Sheet,
 )
 
@@ -60,33 +61,44 @@ def _cleanup_process_group(client: Albert, sheet: Sheet, row_id: str):
 
 
 @pytest.fixture
-def private_parameter_group(client: Albert, seed_prefix: str):
+def private_parameter_group_factory(client: Albert, seed_prefix: str):
     parameters = []
-    group = None
-    try:
+    groups = []
+
+    def _create(label: str):
+        group_parameters = []
         for idx in range(2):
             parameter = client.parameters.create(
-                parameter=Parameter(name=f"{seed_prefix} - row delete {idx}")
+                parameter=Parameter(name=f"{seed_prefix} - {label} {idx}")
             )
             parameters.append(parameter)
+            group_parameters.append(parameter)
         group = client.parameter_groups.create(
             parameter_group=ParameterGroup(
-                name=f"{seed_prefix} - row delete group",
+                name=f"{seed_prefix} - {label} group",
                 type=PGType.GENERAL,
                 parameters=[
                     ParameterValue(id=parameter.id, category=ParameterCategory.NORMAL, value="1")
-                    for parameter in parameters
+                    for parameter in group_parameters
                 ],
             )
         )
-        yield group
-    finally:
-        if group is not None:
-            with suppress(NotFoundError, BadRequestError):
-                client.parameter_groups.delete(id=group.id)
-        for parameter in parameters:
-            with suppress(NotFoundError, BadRequestError):
-                client.parameters.delete(id=parameter.id)
+        groups.append(group)
+        return group
+
+    yield _create
+
+    for group in reversed(groups):
+        with suppress(NotFoundError, BadRequestError):
+            client.parameter_groups.delete(id=group.id)
+    for parameter in reversed(parameters):
+        with suppress(NotFoundError, BadRequestError):
+            client.parameters.delete(id=parameter.id)
+
+
+@pytest.fixture
+def private_parameter_group(private_parameter_group_factory):
+    return private_parameter_group_factory("row delete")
 
 
 def test_get_test_sheet(seeded_sheet: Sheet):
@@ -535,6 +547,52 @@ def test_add_and_remove_blank_rows(seeded_sheet: Sheet):
         new_row = seeded_sheet.add_blank_row(
             row_name="TEST results Design", design=DesignType.RESULTS
         )
+
+
+def test_move_process_parameter_group_with_children(
+    client: Albert, seeded_sheet: Sheet, private_parameter_group_factory
+):
+    """Test moving a Process Design group and its selected children above another group."""
+    if seeded_sheet.process_design is None:
+        pytest.skip("Seeded sheet has no Process Design section")
+    design = seeded_sheet.process_design
+    first_group = private_parameter_group_factory("move first")
+    second_group = private_parameter_group_factory("move second")
+    added_rows = []
+    try:
+        first_row = seeded_sheet.add_parameter_group_row(parameter_group_id=first_group.id)
+        added_rows.append(first_row)
+        second_row = seeded_sheet.add_parameter_group_row(
+            parameter_group_id=second_group.id,
+            reference_id=first_row.row_id,
+            position=RowPosition.BELOW,
+        )
+        added_rows.append(second_row)
+        initial_order = [row.row_id for row in design.rows]
+        assert initial_order.index(first_row.row_id) < initial_order.index(second_row.row_id)
+        second_children = next(
+            group.child_row_ids
+            for group in design.get_groups(refresh=True)
+            if group.row_id == second_row.row_id
+        )
+        assert second_children
+
+        seeded_sheet.move_rows(
+            row_ids=[second_row.row_id, *second_children],
+            reference_id=first_row.row_id,
+            design_id=design.id,
+        )
+
+        moved_order = [row.row_id for row in design.rows]
+        moved_ids = {second_row.row_id, *second_children, first_row.row_id}
+        assert [row_id for row_id in moved_order if row_id in moved_ids] == [
+            second_row.row_id,
+            *second_children,
+            first_row.row_id,
+        ]
+    finally:
+        for row in reversed(added_rows):
+            _cleanup_process_group(client, seeded_sheet, row.row_id)
 
 
 def test_delete_process_parameter_row(
