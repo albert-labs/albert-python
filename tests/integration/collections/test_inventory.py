@@ -735,6 +735,42 @@ def test_create_warns_when_cas_saved_without_classification(
                 client.inventory.delete(id=created.id)
 
 
+def test_create_rejects_unsupported_cas_classification(
+    client: Albert,
+    seed_prefix: str,
+    seeded_companies: list[Company],
+    seeded_cas: list[Cas],
+):
+    """Test that creating an item rejects an unsupported CAS classification."""
+    item = InventoryItem(
+        name=f"{seed_prefix} - Invalid CAS classification {uuid4()}",
+        category=InventoryCategory.RAW_MATERIALS,
+        security_class=SecurityClass.SHARED,
+        company=seeded_companies[0],
+        cas=[
+            CasAmount(
+                id=seeded_cas[0].id,
+                min=0.5,
+                max=1.0,
+                type="Notified C&L",
+                classification_type="component",
+            )
+        ],
+    )
+
+    created = None
+    try:
+        with pytest.raises(BadRequestError, match="classificationType") as exc_info:
+            created = client.inventory.create(inventory_item=item, avoid_duplicates=False)
+
+        assert exc_info.value.response is not None
+        assert exc_info.value.response.status_code == 400
+    finally:
+        if created is not None:
+            with suppress(NotFoundError, BadRequestError):
+                client.inventory.delete(id=created.id)
+
+
 def test_create_many_inventory_items(
     client: Albert,
     seed_prefix: str,
@@ -826,6 +862,61 @@ def test_create_many_warns_when_cas_saved_without_classification(
         assert f"item {created[0].id}, CAS {seeded_cas[0].id}" in message
         assert record[0].filename == __file__
     finally:
+        for item in created:
+            with suppress(NotFoundError, BadRequestError):
+                client.inventory.delete(id=item.id)
+
+
+def test_create_many_rejects_unsupported_cas_classification(
+    client: Albert,
+    seed_prefix: str,
+    seeded_companies: list[Company],
+    seeded_cas: list[Cas],
+):
+    """Test that bulk create reports an unsupported CAS classification against its item."""
+    items = [
+        InventoryItem(
+            name=f"{seed_prefix} - Bulk Valid CAS {uuid4()}",
+            category=InventoryCategory.RAW_MATERIALS,
+            security_class=SecurityClass.SHARED,
+            company=seeded_companies[0],
+        ),
+        InventoryItem(
+            name=f"{seed_prefix} - Bulk Invalid CAS {uuid4()}",
+            category=InventoryCategory.RAW_MATERIALS,
+            security_class=SecurityClass.SHARED,
+            company=seeded_companies[0],
+            cas=[
+                CasAmount(
+                    id=seeded_cas[0].id,
+                    min=0.5,
+                    max=1.0,
+                    type="Notified C&L",
+                    classification_type="component",
+                )
+            ],
+        ),
+    ]
+
+    created: list[InventoryItem] = []
+    created_id = None
+    try:
+        with pytest.raises(AlbertPartialError) as exc_info:
+            created = client.inventory.create_many(inventory_items=items)
+
+        error = exc_info.value
+        assert len(error.created_items) == 1
+        assert error.created_items[0]["index"] == 0
+        created_id = error.created_items[0].get("albertId") or error.created_items[0].get("id")
+        assert created_id is not None
+        assert len(error.failed_items) == 1
+        assert error.failed_items[0]["index"] == 1
+        assert error.failed_items[0]["name"] == items[1].name
+        assert "classificationType" in str(error.failed_items[0])
+    finally:
+        if created_id is not None:
+            with suppress(NotFoundError, BadRequestError):
+                client.inventory.delete(id=created_id)
         for item in created:
             with suppress(NotFoundError, BadRequestError):
                 client.inventory.delete(id=item.id)
