@@ -13,6 +13,7 @@ from albert.resources.design_spaces import (
     DesignSpaceCreated,
     DesignSpaceDescriptions,
     DesignSpaceForkRequest,
+    DesignSpaceInventory,
     DesignSpaceOperation,
     DesignSpaceOperationsRequest,
     DesignSpacePreviewRequest,
@@ -91,6 +92,8 @@ class DesignSpaceCollection(BaseCollection):
         Get what references a component of a design space.
     get_descriptions(id) -> DesignSpaceDescriptions
         Get the plain-language constraint descriptions and the display names of a design space.
+    get_inventory(id) -> DesignSpaceInventory
+        Get the effective inventory of a design space: its groups, properties and prices.
     delete(id) -> None
         Delete a design space by its ID.
     """
@@ -640,6 +643,38 @@ class DesignSpaceCollection(BaseCollection):
         """
         response = self.session.get(f"{self.base_path}/{id}/descriptions")
         return DesignSpaceDescriptions(**response.json())
+
+    @validate_call
+    def get_inventory(self, *, id: DesignSpaceId) -> DesignSpaceInventory:
+        """Get the effective inventory of a design space.
+
+        The inventory is what a rule can reference: the space's groups (the platform
+        tags its ingredients carry, plus its local labels) with their member
+        ingredients, the numeric properties its ingredients carry, and its price
+        columns, one per location plus the mean price. Properties and prices carry
+        ``coverage``: how many of the space's ingredients have a value. ``names``
+        gives the display name of every key.
+
+        !!! example
+            ```python
+            inventory = client.design_spaces.get_inventory(id="DSP123")
+            for group in inventory.groups:
+                print(group.key, group.members)
+            ```
+
+        Parameters
+        ----------
+        id : DesignSpaceId
+            The design space ID (format ``DSP...``).
+
+        Returns
+        -------
+        DesignSpaceInventory
+            The space's groups, numeric properties and price columns, and the display
+            names of their keys.
+        """
+        response = self.session.get(f"{self.base_path}/{id}/inventory")
+        return DesignSpaceInventory(**response.json())
 
     @validate_call
     def delete(self, *, id: DesignSpaceId) -> None:
