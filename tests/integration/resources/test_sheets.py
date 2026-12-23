@@ -584,7 +584,12 @@ def test_move_process_parameter_group_with_children(
         )
 
         moved_order = [row.row_id for row in design.rows]
-        moved_ids = {second_row.row_id, *second_children, first_row.row_id}
+        moved_group_ids = {second_row.row_id, *second_children}
+        assert sorted(moved_order) == sorted(initial_order)
+        assert [row_id for row_id in moved_order if row_id not in moved_group_ids] == [
+            row_id for row_id in initial_order if row_id not in moved_group_ids
+        ]
+        moved_ids = moved_group_ids | {first_row.row_id}
         assert [row_id for row_id in moved_order if row_id in moved_ids] == [
             second_row.row_id,
             *second_children,
