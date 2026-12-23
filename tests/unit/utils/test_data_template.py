@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 import responses
 
 from albert.collections.attachments import AttachmentCollection
+from albert.core.shared.enums import Status
+from albert.core.shared.models.base import AuditFields
 from albert.core.shared.models.patch import GeneralPatchDatum, GeneralPatchPayload, PatchOperation
 from albert.resources.attachments import Attachment
-from albert.resources.data_templates import CurveDataEntityLink, DataColumnValue, DataTemplate
+from albert.resources.data_templates import (
+    CurveDataEntityLink,
+    DataColumnValue,
+    DataTemplate,
+    JobSummary,
+)
 from albert.resources.parameter_groups import DataType, EnumValidationValue, ValueValidation
+from albert.utils._patch import create_data_columns_with_enums
 from albert.utils.data_template import (
     _validation_is_curve,
     _validation_is_image,
@@ -75,13 +85,60 @@ def test_ensure_data_column_validation_untyped_enum_list_value_sets_enum_type():
     assert column.validation == [ValueValidation(datatype=DataType.ENUM, value=options)]
 
 
-def test_ensure_data_column_validation_defaults_to_number():
-    """Test that a column with no calculation, curve data, or typed validation defaults to NUMBER."""
-    column = DataColumnValue(data_column_id="DAC1")
+@pytest.mark.parametrize(
+    "kwargs",
+    [{}, {"validation": []}],
+    ids=["unset", "explicit-empty"],
+)
+def test_ensure_data_column_validation_defaults_to_number(kwargs):
+    """Test that a column without a typed validation defaults to NUMBER."""
+    column = DataColumnValue(data_column_id="DAC1", **kwargs)
 
     ensure_data_column_validation(column)
 
     assert column.validation == [ValueValidation(datatype=DataType.NUMBER)]
+
+
+@responses.activate
+def test_create_data_columns_with_enums_omits_read_only_fields(offline_session):
+    """Test that new columns omit fields assigned or derived by the platform."""
+    responses.put(
+        f"{UNIT_BASE_URL}/api/v3/datatemplates/DAT1/datacolumns",
+        status=201,
+        json={"DataColumns": [{"id": "DAC1", "sequence": "COL1", "hidden": False}]},
+    )
+    column = DataColumnValue(
+        data_column_id="DAC1",
+        name="Viscosity",
+        value="42",
+        sequence="COL9",
+        status=Status.ACTIVE,
+        script=True,
+        job=JobSummary(id="JOB1", state="SUCCESSFUL"),
+        csv_mapping={"Header": "DAC1"},
+        curve_data=[CurveDataEntityLink(id="DAC2", name="X")],
+        validation=[ValueValidation(datatype=DataType.NUMBER)],
+        created=AuditFields(by="USR1"),
+        updated=AuditFields(by="USR2"),
+    )
+
+    create_data_columns_with_enums(
+        session=offline_session,
+        data_columns_base_url=f"{UNIT_BASE_URL}/api/v3/datatemplates/DAT1/datacolumns",
+        data_template_url=f"{UNIT_BASE_URL}/api/v3/datatemplates/DAT1",
+        data_columns=[column],
+    )
+
+    assert json.loads(responses.calls[0].request.body) == {
+        "DataColumns": [
+            {
+                "id": "DAC1",
+                "value": "42",
+                "hidden": False,
+                "validation": [{"datatype": "number"}],
+            }
+        ]
+    }
 
 
 # ---------------------------------------------------------------------------

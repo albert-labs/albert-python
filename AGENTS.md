@@ -320,7 +320,7 @@ class CasCollection(BaseCollection):
 **Do not** use a bare ` ```python ` fence inside an `Examples` numpy section -- it loses the box styling entirely.
 
 - Instantiate the client zero-arg (`client = Albert()`); show it once in the class-level example and reuse `client` in method examples.
-- Async collections (e.g. chat) use `async with AsyncAlbert() as client:` and `await`.
+- `AsyncAlbert` has no collections; its examples use `async with AsyncAlbert() as client:` and `await client.session...`.
 - Show returned values as `# comment` lines. Verify example values against the model fields.
 - Examples must be paste-runnable: no undefined variables or stale names. After renaming any model, field, or variable, grep all docstring examples for the old identifier; a stale name in an `!!! example` block is a user-facing bug.
 

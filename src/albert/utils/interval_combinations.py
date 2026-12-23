@@ -272,6 +272,79 @@ def _get_field(obj: Any, attr: str, alias: str | None = None, default: Any = Non
     return default
 
 
+def _resolve_enum_interval_value(value: Any, parameter: Any) -> Any:
+    """Resolve the first enum option matching a display value, original value, or ID."""
+    if not isinstance(value, str) or not value:
+        return value
+
+    validations = _get_field(parameter, "validation", alias="Validation", default=[]) or []
+    if not validations:
+        return value
+
+    validation = validations[0]
+    datatype = _get_field(validation, "datatype")
+    if isinstance(datatype, Enum):
+        datatype = datatype.value
+    if datatype != "enum":
+        return value
+
+    options = _get_field(validation, "value", default=[]) or []
+    if not isinstance(options, list):
+        return value
+
+    for option in options:
+        text = _get_field(option, "text")
+        original_text = _get_field(option, "original_text", alias="originalText")
+        option_id = _get_field(option, "id")
+        if value in (text, original_text, option_id):
+            return {"id": option_id, "value": original_text or text}
+
+    return value
+
+
+def _normalize_rule_enum_values(
+    raw_groups: Sequence[Any], rules: Sequence[ExclusionRule]
+) -> list[ExclusionRule]:
+    """Return rules whose enum condition values use the canonical option value.
+
+    A condition value given as an option's display text, original text, or ID is
+    rewritten to the value generated combinations carry. Conditions are matched to
+    setpoints by row ID when present, otherwise by group and parameter ID. The
+    caller's rules are not modified.
+    """
+    normalized: list[ExclusionRule] = []
+    for rule in rules:
+        conditions: list[RuleCondition] = []
+        for cond in rule.conditions or []:
+            new_value = cond.value
+            if isinstance(cond.value, str) and cond.value:
+                for group in raw_groups:
+                    if not cond.row_id and str(_get_field(group, "id", default="")) != str(
+                        cond.parameter_group_id
+                    ):
+                        continue
+                    for sp in _get_field(group, "parameter_setpoints", alias="Parameters") or []:
+                        if cond.row_id:
+                            matches = str(_get_field(sp, "row_id", alias="rowId")) == cond.row_id
+                        else:
+                            matches = str(_get_field(sp, "parameter_id", default="")) == str(
+                                cond.parameter_id
+                            )
+                        if not matches:
+                            continue
+                        resolved = _resolve_enum_interval_value(cond.value, sp)
+                        if isinstance(resolved, dict):
+                            new_value = resolved["value"]
+                            break
+                    if new_value != cond.value:
+                        break
+            conditions.append(
+                cond if new_value == cond.value else cond.model_copy(update={"value": new_value})
+            )
+        normalized.append(rule.model_copy(update={"conditions": conditions}))
+    return normalized
+
+
 def generate_interval_combinations(
     workflow: Workflow | Sequence[ParameterGroupSetpoints] | list[dict[str, Any]],
     rules: list[ExclusionRule] | None = None,
@@ -373,7 +446,7 @@ def generate_interval_combinations(
         elif action == "unskip":
             unskip_set.add(ov.key)
 
-    rules_list = rules or []
+    rules_list = _normalize_rule_enum_values(raw_groups, rules or [])
 
     # Step 1: Expand each group into variants
     expanded_groups: list[list[CombinationParameterGroup]] = []
@@ -404,7 +477,7 @@ def generate_interval_combinations(
                 )
                 p_short_name = _get_field(sp, "short_name", alias="shortName")
                 p_name = _get_field(sp, "name") or p_short_name or p_id
-                p_val = _get_field(sp, "value")
+                p_val = _resolve_enum_interval_value(_get_field(sp, "value"), sp)
                 p_unit = _extract_unit_dict(sp)
 
                 fixed_params.append(
@@ -443,7 +516,7 @@ def generate_interval_combinations(
             next_combos: list[dict[str, Any]] = []
             for base in combos:
                 for iv in sp_ivs:
-                    iv_val = _get_field(iv, "value")
+                    iv_val = _resolve_enum_interval_value(_get_field(iv, "value"), sp)
                     iv_row_id = _get_field(iv, "row_id", alias="rowId")
                     if not iv_row_id:
                         raise AlbertException(
@@ -492,7 +565,7 @@ def generate_interval_combinations(
                     p_iv_row_id = selected["interval_row_id"]
                     is_interval = True
                 else:
-                    p_val = _get_field(sp, "value")
+                    p_val = _resolve_enum_interval_value(_get_field(sp, "value"), sp)
                     p_unit = _extract_unit_dict(sp)
                     p_iv_row_id = None
                     is_interval = False

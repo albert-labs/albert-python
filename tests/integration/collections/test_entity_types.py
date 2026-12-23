@@ -5,9 +5,16 @@ import pytest
 
 from albert import Albert
 from albert.exceptions import AlbertServerError, NotFoundError
-from albert.resources.custom_fields import CustomField, FieldType
+from albert.resources.custom_fields import (
+    CustomField,
+    FieldType,
+    ListDefault,
+    ListDefaultValue,
+    ServiceType,
+)
 from albert.resources.entity_types import (
     EntityCategory,
+    EntityCustomField,
     EntityServiceType,
     EntityType,
     EntityTypeRule,
@@ -15,7 +22,9 @@ from albert.resources.entity_types import (
     EntityTypeRuleTrigger,
     EntityTypeRuleTriggerCase,
     EntityTypeSearchQueryStrings,
+    FieldSection,
 )
+from albert.resources.lists import ListItem
 
 pytestmark = pytest.mark.xdist_group("entitytypes")
 
@@ -64,6 +73,70 @@ def test_entity_type_update(
     if entity_type.standard_field_required:
         assert updated.standard_field_required is not None
         assert updated.standard_field_required.notes == entity_type.standard_field_required.notes
+
+
+def test_entity_type_preserves_typed_list_default(
+    client: Albert,
+    seed_prefix: str,
+    static_entity_custom_fields: list[CustomField],
+):
+    """Test that typed list defaults are preserved when entity types are saved and read."""
+    custom_field = next(
+        field
+        for field in static_entity_custom_fields
+        if field.service == ServiceType.TASKS and field.field_type == FieldType.LIST
+    )
+    options: list[ListItem] = []
+    entity_type: EntityType | None = None
+    try:
+        for index in range(2):
+            options.append(
+                client.lists.create(
+                    list_item=ListItem(
+                        name=f"{seed_prefix} Typed Default Option {index} {uuid4().hex[:4]}",
+                        category=custom_field.category,
+                        list_type=custom_field.name,
+                    )
+                )
+            )
+        initial_default = ListDefault(
+            value=[ListDefaultValue(id=options[0].id, name=options[0].name)]
+        )
+        updated_default = ListDefault(
+            value=[ListDefaultValue(id=options[1].id, name=options[1].name)]
+        )
+        entity_type = client.entity_types.create(
+            entity_type=EntityType(
+                label=f"{seed_prefix} Typed Default {uuid4().hex[:4]}",
+                service=EntityServiceType.TASKS,
+                category=EntityCategory.PROPERTY,
+                prefix="FOR",
+                custom_fields=[
+                    EntityCustomField(
+                        id=custom_field.id,
+                        section=FieldSection.TOP,
+                        hidden=False,
+                        default=initial_default,
+                    )
+                ],
+            )
+        )
+        fetched = client.entity_types.get_by_id(id=entity_type.id)
+        assert fetched.custom_fields is not None
+        assert fetched.custom_fields[0].default == initial_default
+
+        fetched.custom_fields[0].default = updated_default
+        updated = client.entity_types.update(entity_type=fetched)
+
+        assert updated.custom_fields is not None
+        assert updated.custom_fields[0].default == updated_default
+    finally:
+        if entity_type is not None:
+            with suppress(NotFoundError, AlbertServerError):
+                client.entity_types.delete(id=entity_type.id)
+        for option in reversed(options):
+            with suppress(NotFoundError, AlbertServerError):
+                client.lists.delete(id=option.id)
 
 
 def test_update_adds_unset_search_query_string(

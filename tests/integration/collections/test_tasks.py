@@ -29,7 +29,12 @@ from albert.resources.tasks import (
     TaskSearchItem,
 )
 from albert.resources.worker_jobs import WorkerJob
-from albert.resources.workflows import Workflow
+from albert.resources.workflows import (
+    Interval,
+    ParameterGroupSetpoints,
+    ParameterSetpoint,
+    Workflow,
+)
 from tests.integration.utils.metadata import change_metadata, make_metadata_update_assertions
 from tests.utils.wait import poll_until
 
@@ -121,6 +126,52 @@ def test_task_get_all_with_pagination(client: Albert, seed_prefix: str, seeded_t
         assert isinstance(task.id, str) and task.id
         assert isinstance(task.name, str) and task.name
         assert isinstance(task.category, str) and task.category
+
+
+@pytest.mark.parametrize(
+    "source_field",
+    [
+        pytest.param(["albertId"], id="id-only"),
+        pytest.param(["albertId", "name", "assignedTo"], id="without-category"),
+        pytest.param(["name"], id="without-id"),
+    ],
+)
+def test_task_search_with_source_field_keeps_results_readable(
+    client: Albert, seed_prefix: str, seeded_tasks, source_field: list[str]
+):
+    """Test that a narrow field selection still returns each task with its ID, name and category."""
+    seeded = {t.id: t for t in seeded_tasks}
+    results = poll_until(
+        lambda: [
+            t
+            for t in client.tasks.search(text=seed_prefix, source_field=source_field, max_items=50)
+            if t.id in seeded
+        ]
+    )
+    assert results, "Expected seeded tasks in the narrowed search results"
+
+    for task in results:
+        assert task.name == seeded[task.id].name
+        assert task.category == seeded[task.id].category.value
+
+
+def test_task_get_all_with_source_field_returns_full_tasks(
+    client: Albert, seed_prefix: str, seeded_tasks
+):
+    """Test that get_all returns fully populated tasks when the field selection omits the ID."""
+    seeded = {t.id: t for t in seeded_tasks}
+    tasks = poll_until(
+        lambda: [
+            t
+            for t in client.tasks.get_all(text=seed_prefix, source_field=["name"], max_items=10)
+            if t.id in seeded
+        ]
+    )
+    assert tasks, "Expected seeded tasks from get_all"
+
+    for task in tasks:
+        assert isinstance(task, BaseTask)
+        assert task.name == seeded[task.id].name
 
 
 def test_hydrated_task(client: Albert, seed_prefix: str, seeded_tasks):
@@ -234,6 +285,74 @@ def test_create_generates_block_combinations(
             if r.block_id == interval_block_id and r.value == "7.5"
         ]
         assert records == [("7.5", interval_id)]
+    finally:
+        with suppress(NotFoundError):
+            client.tasks.delete(id=task.id)
+
+
+def test_create_generates_enum_block_combinations(
+    client: Albert,
+    seed_prefix: str,
+    seeded_inventory,
+    seeded_locations,
+    seeded_projects,
+    seeded_data_templates,
+    seeded_parameter_groups,
+):
+    """Test that enum interval combinations receive distinct interval row keys."""
+    parameter_group = seeded_parameter_groups[1]
+    workflow = client.workflows.create(
+        workflows=[
+            Workflow(
+                name=f"{seed_prefix} - Enum combinations",
+                parameter_group_setpoints=[
+                    ParameterGroupSetpoints(
+                        parameter_group=parameter_group,
+                        parameter_setpoints=[
+                            ParameterSetpoint(
+                                parameter_id=parameter_group.parameters[0].id,
+                                value="10",
+                                unit=parameter_group.parameters[0].unit,
+                            ),
+                            ParameterSetpoint(
+                                parameter_id=parameter_group.parameters[1].id,
+                                value="500",
+                                unit=parameter_group.parameters[1].unit,
+                            ),
+                            ParameterSetpoint(
+                                parameter_id=parameter_group.parameters[2].id,
+                                intervals=[
+                                    Interval(value="Option1"),
+                                    Interval(value="Option2"),
+                                ],
+                            ),
+                        ],
+                    )
+                ],
+            )
+        ]
+    )[0]
+    task = client.tasks.create_with_combinations(
+        task=_property_task(
+            f"{seed_prefix} - enum combinations",
+            inventory_id=seeded_inventory[0].id,
+            location=seeded_locations[0],
+            project=seeded_projects[0],
+            data_template_id=seeded_data_templates[0].id,
+            workflows=[workflow],
+        )
+    )
+    try:
+        _assert_combinations_generated(task.blocks)
+
+        combinations = list(
+            client.tasks.get_block_combinations(task_id=task.id, block_id=task.blocks[0].id)
+        )
+        row_keys = [combination.interval_row_key for combination in combinations]
+
+        assert len(row_keys) == 2
+        assert all(row_keys)
+        assert len(set(row_keys)) == 2
     finally:
         with suppress(NotFoundError):
             client.tasks.delete(id=task.id)

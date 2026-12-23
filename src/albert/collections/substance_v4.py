@@ -86,13 +86,9 @@ class SubstanceV4SearchPaginator(AlbertPaginator):
 
 
 class SubstanceV4Collection(BaseCollection):
-    """Manage substances in the Albert platform (🧪 Beta).
+    """Manage substances in the Albert platform.
 
     This collection is accessed as ``client.substances_v4``.
-
-    !!! warning "Beta Feature!"
-        Please do not use in production or without explicit guidance from Albert. You might otherwise have a bad experience.
-        This feature currently falls outside of the Albert support contract, but we'd love your feedback!
 
     Parameters
     ----------

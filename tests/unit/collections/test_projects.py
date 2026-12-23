@@ -99,6 +99,40 @@ def test_changed_fgc_on_existing_entry_emits_fgc_update(offline_session) -> None
     ]
 
 
+def test_unset_fgc_on_existing_entry_emits_no_op(offline_session) -> None:
+    """Test that an existing entry with no role supplied keeps its stored role."""
+    existing = [ACL(id="USR1", fgc=AccessControlLevel.PROJECT_VIEWER)]
+    updated = [ACL(id="USR1")]
+
+    ops = ProjectCollection(session=offline_session)._generate_acl_patch_operations(
+        existing=existing, updated=updated
+    )
+
+    assert ops == []
+
+
+def test_explicit_none_fgc_on_existing_entry_is_rejected(offline_session) -> None:
+    """Test that clearing an existing role is rejected with guidance to remove the entry."""
+    existing = [ACL(id="USR1", fgc=AccessControlLevel.PROJECT_VIEWER)]
+    updated = [ACL(id="USR1", fgc=None)]
+
+    with pytest.raises(ValueError, match="remove the ACL entry"):
+        ProjectCollection(session=offline_session)._generate_acl_patch_operations(
+            existing=existing, updated=updated
+        )
+
+
+@pytest.mark.parametrize("updated", [ACL(id="USR2"), ACL(id="USR2", fgc=None)])
+def test_new_acl_entry_without_fgc_is_rejected(offline_session, updated) -> None:
+    """Test that adding an ACL entry without a role is rejected."""
+    existing = [ACL(id="USR1", fgc=AccessControlLevel.PROJECT_VIEWER)]
+
+    with pytest.raises(ValueError, match="requires an fgc"):
+        ProjectCollection(session=offline_session)._generate_acl_patch_operations(
+            existing=existing, updated=[existing[0], updated]
+        )
+
+
 def test_unchanged_fgc_on_existing_entry_emits_no_op(offline_session) -> None:
     """Test that an entry present in both lists with the same fgc emits no operation."""
     existing = [

@@ -5,6 +5,77 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.82.0](https://github.com/albert-labs/albert-python/compare/v1.81.2...v1.82.0) (2026-12-18)
+
+
+### Features
+
+* **reports:** run "reports" category templates and keep qualified IDs (AI-3241) ([#1049](https://github.com/albert-labs/albert-python/issues/1049)) ([0a4af68](https://github.com/albert-labs/albert-python/commit/0a4af68cf98a7435ff70abb792f9f1349de38964))
+* **session:** add async put method ([#1033](https://github.com/albert-labs/albert-python/issues/1033)) ([4189364](https://github.com/albert-labs/albert-python/commit/41893648f8a57d877a2e24117f9ab945b89805e4))
+* **smart-datasets:** add experiment comparison methods (ML-2344) ([#1036](https://github.com/albert-labs/albert-python/issues/1036)) ([bbf6b14](https://github.com/albert-labs/albert-python/commit/bbf6b14a3709847069060ac4ee8ac600ffbcbb70))
+
+
+### Documentation
+
+* improve dark-mode link contrast ([#1048](https://github.com/albert-labs/albert-python/issues/1048)) ([1599582](https://github.com/albert-labs/albert-python/commit/15995822cc84f2ce7300a875b3ad826ce931f9a8))
+* **notebooks:** document supported search sort fields ([#1040](https://github.com/albert-labs/albert-python/issues/1040)) ([515f106](https://github.com/albert-labs/albert-python/commit/515f10687c28fe7c4fc513883f3f4641088745dc))
+* **sds:** remove beta labels ([#1041](https://github.com/albert-labs/albert-python/issues/1041)) ([96d3b9d](https://github.com/albert-labs/albert-python/commit/96d3b9d3aa035e0ddb4916935f873cd69e9ae1b7))
+* **tasks:** add custom task template examples ([#1047](https://github.com/albert-labs/albert-python/issues/1047)) ([569cce2](https://github.com/albert-labs/albert-python/commit/569cce26040cc156b52381ca00977023c1b25c5c))
+
+## [1.81.2](https://github.com/albert-labs/albert-python/compare/v1.81.1...v1.81.2) (2026-12-11)
+
+
+### Documentation
+
+* **substance-v4:** remove beta labels ([#1038](https://github.com/albert-labs/albert-python/issues/1038)) ([a0a529c](https://github.com/albert-labs/albert-python/commit/a0a529c070d4235463e06a995b52712e0e1376cb))
+
+## [1.81.1](https://github.com/albert-labs/albert-python/compare/v1.81.0...v1.81.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **chat:** remove chat collections from the SDK ([#1031](https://github.com/albert-labs/albert-python/issues/1031)) ([b991bbb](https://github.com/albert-labs/albert-python/commit/b991bbb82a91f567dda4a03bc4be9397791dcb28))
+* **data-templates:** preserve unset column fields ([#1018](https://github.com/albert-labs/albert-python/issues/1018)) ([e5bcef1](https://github.com/albert-labs/albert-python/commit/e5bcef1b929009604795fab96c97ec1020075101))
+* **search:** keep results readable when source_field is set ([#969](https://github.com/albert-labs/albert-python/issues/969)) ([94ed6ff](https://github.com/albert-labs/albert-python/commit/94ed6ff42553a331ff2dc95ca13c4fc32e2fc697))
+
+
+### Documentation
+
+* **migration:** require SDK 1.81.0 for increased intervals ([#1037](https://github.com/albert-labs/albert-python/issues/1037)) ([3bd4119](https://github.com/albert-labs/albert-python/commit/3bd4119e9f2bca7fcfa381d53729eee1880ffdec))
+
+## [1.81.0](https://github.com/albert-labs/albert-python/compare/v1.80.0...v1.81.0) (2026-12-09)
+
+
+### Features
+
+* add proxy configuration to the SDK ([#975](https://github.com/albert-labs/albert-python/issues/975)) ([575f233](https://github.com/albert-labs/albert-python/commit/575f2331166d8dcc751b97010ba746c3050bf0e4))
+* **entity-types:** support typed custom field defaults ([#1028](https://github.com/albert-labs/albert-python/issues/1028)) ([c78aaa5](https://github.com/albert-labs/albert-python/commit/c78aaa57fb2887f33e5bf5746eaa2ddbd214b8ca))
+* **smart-datasets:** target summary, associations and contrast methods (ML-2305) ([#1029](https://github.com/albert-labs/albert-python/issues/1029)) ([03b254f](https://github.com/albert-labs/albert-python/commit/03b254f1b6681277ddc4e2cd2e6cdd64b4d1b795))
+
+
+### Bug Fixes
+
+* **data-templates:** allow new columns during update ([#1020](https://github.com/albert-labs/albert-python/issues/1020)) ([cbb4581](https://github.com/albert-labs/albert-python/commit/cbb45813e1df0732018a39d2f2c5b65b56bf6dc9))
+* **lots:** allow supported status updates ([#968](https://github.com/albert-labs/albert-python/issues/968)) ([2f0d441](https://github.com/albert-labs/albert-python/commit/2f0d4416c9edeb8f0faad30c85e21b6c29bfdd34))
+* **parameters:** stop sending special_type, rejected by parameter group and target APIs (AI-3305) ([#1030](https://github.com/albert-labs/albert-python/issues/1030)) ([0b98111](https://github.com/albert-labs/albert-python/commit/0b981118b080485c2da23ef3c508908e0845b203))
+* **substances:** accept inciname as a v4 identifier type ([#1016](https://github.com/albert-labs/albert-python/issues/1016)) ([1bddd04](https://github.com/albert-labs/albert-python/commit/1bddd049803e38a28a5f773282ac5da280978ed6))
+* **tasks:** preserve enum option IDs in combinations ([#1024](https://github.com/albert-labs/albert-python/issues/1024)) ([65342f4](https://github.com/albert-labs/albert-python/commit/65342f44c396e7d853ffa8bc56d70f86ae3459a9))
+* **updates:** preserve unset fields across resources ([#1021](https://github.com/albert-labs/albert-python/issues/1021)) ([b7953a1](https://github.com/albert-labs/albert-python/commit/b7953a13a0ce84979610892738d485bca0f3e6ec))
+
+## [1.80.0](https://github.com/albert-labs/albert-python/compare/v1.79.0...v1.80.0) (2026-12-04)
+
+
+### Features
+
+* **design_model_configs:** beta extra features, labels, estimator, and key-based get_references (AIM-1367, ML-2291) ([#1014](https://github.com/albert-labs/albert-python/issues/1014)) ([59247f6](https://github.com/albert-labs/albert-python/commit/59247f639bd1f722b0d1b5fe2d7ba395e2d97f1f))
+* **units_v4:** add Units V4 coverage ([#753](https://github.com/albert-labs/albert-python/issues/753)) ([6b09057](https://github.com/albert-labs/albert-python/commit/6b090571862df799b57b259732fc63191ecaa971))
+
+
+### Bug Fixes
+
+* **sheets:** restrict formulation clear to product design cells ([#1007](https://github.com/albert-labs/albert-python/issues/1007)) ([803cecf](https://github.com/albert-labs/albert-python/commit/803cecf67c0cc114bb200e0e5c6442e09d1979fa))
+* **sheets:** support Process Design row deletion ([#1019](https://github.com/albert-labs/albert-python/issues/1019)) ([4f34abb](https://github.com/albert-labs/albert-python/commit/4f34abb893389008913564bb43c0abe638910582))
+
 ## [1.79.0](https://github.com/albert-labs/albert-python/compare/v1.78.0...v1.79.0) (2026-12-02)
 
 

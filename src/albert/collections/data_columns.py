@@ -9,7 +9,7 @@ from albert.core.pagination import AlbertPaginator
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import OrderBy, PaginationMode
 from albert.core.shared.identifiers import DataColumnId
-from albert.core.utils import ensure_list
+from albert.core.utils import ensure_list, with_required_fields
 from albert.resources.data_columns import DataColumn, DataColumnSearchItem
 
 
@@ -190,7 +190,8 @@ class DataColumnCollection(BaseCollection):
         contains_text : str or list[str], optional
             Text value(s) for the "contains" search.
         source_field : str or list[str], optional
-            Restrict which fields are returned on each search hit.
+            Limit the fields filled in on each result. The fields every result needs
+            (such as its ID) are always included.
         additional_field : str or list[str], optional
             Additional fields to include on each search hit.
         translation : str or list[str], optional
@@ -227,7 +228,7 @@ class DataColumnCollection(BaseCollection):
             "facetField": facet_field,
             "containsField": ensure_list(contains_field),
             "containsText": ensure_list(contains_text),
-            "sourceField": ensure_list(source_field),
+            "sourceField": with_required_fields(source_field, model=DataColumnSearchItem),
             "additionalField": ensure_list(additional_field),
             "translation": ensure_list(translation),
             "sortBy": sort_by,

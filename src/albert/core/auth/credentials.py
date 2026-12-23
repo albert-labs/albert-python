@@ -10,6 +10,7 @@ from pydantic import Field, SecretStr
 
 from albert.core.auth._manager import AuthManager, OAuthTokenInfo
 from albert.core.base import BaseAlbertModel
+from albert.core.proxy import ProxyResolver
 from albert.exceptions import handle_http_errors
 from albert.utils._auth import default_albert_base_url
 
@@ -46,6 +47,19 @@ class AlbertClientCredentials(BaseAlbertModel, AuthManager):
     id: str
     secret: SecretStr
     base_url: str = Field(default_factory=default_albert_base_url)
+
+    proxies: dict[str, str] | None = Field(default=None)
+    """Static proxy URLs keyed by scheme, applied to login and token refresh calls.
+
+    Ignored when `proxy_resolver` is set, since the resolver decides the proxy per call.
+    """
+
+    proxy_resolver: ProxyResolver | None = Field(default=None)
+    """A callable deciding the proxy for each login and token refresh call.
+
+    Called with the full destination URL and returns the proxy URL for that
+    call, or ``None`` for a direct connection.
+    """
 
     @property
     def oauth_token_url(self) -> str:
@@ -106,6 +120,7 @@ class AlbertClientCredentials(BaseAlbertModel, AuthManager):
                 self.oauth_token_url,
                 data=payload.model_dump(mode="json"),
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
+                proxies=self._proxies_for(self.oauth_token_url),
             )
             response.raise_for_status()
         self._token_info = OAuthTokenInfo(**response.json())

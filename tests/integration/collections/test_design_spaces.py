@@ -155,6 +155,72 @@ def test_apply_adds_an_ingredient(client: Albert, seeded_projects: list[Project]
 
 @ignore_in_ten0
 @builder_not_deployed
+def test_apply_with_the_current_version_succeeds_and_bumps_it(
+    client: Albert, seeded_projects: list[Project]
+) -> None:
+    """Test that applying at the current version succeeds and advances the version."""
+    space = create_space(client, seeded_projects[0].id, "apply version")
+    try:
+        current = client.design_spaces.get_by_id(id=space.id)
+        assert current.version is not None
+        result = client.design_spaces.apply(
+            id=space.id,
+            operations=[
+                SetIngredientOperation(
+                    key="INV1", value=IngredientEntry(action="mayInclude", min=0.0, max=0.5)
+                )
+            ],
+            version=current.version,
+        )
+        assert result.design_space.version is not None
+        assert result.design_space.version > current.version
+    finally:
+        with suppress(NotFoundError):
+            client.design_spaces.delete(id=space.id)
+
+
+@ignore_in_ten0
+@builder_not_deployed
+def test_apply_with_an_old_version_raises_conflict_and_changes_nothing(
+    client: Albert, seeded_projects: list[Project]
+) -> None:
+    """Test that applying at a stale version raises a conflict and leaves the space as it was."""
+    space = create_space(client, seeded_projects[0].id, "apply stale version")
+    try:
+        old_version = client.design_spaces.get_by_id(id=space.id).version
+        assert old_version is not None
+        client.design_spaces.apply(
+            id=space.id,
+            operations=[
+                SetIngredientOperation(
+                    key="INV1", value=IngredientEntry(action="mayInclude", min=0.0, max=0.5)
+                )
+            ],
+        )
+        before = client.design_spaces.get_by_id(id=space.id)
+        assert before.version != old_version
+
+        with pytest.raises(ConflictError):
+            client.design_spaces.apply(
+                id=space.id,
+                operations=[
+                    SetIngredientOperation(
+                        key="INV2", value=IngredientEntry(action="mayInclude", min=0.0, max=0.5)
+                    )
+                ],
+                version=old_version,
+            )
+
+        after = client.design_spaces.get_by_id(id=space.id)
+        assert after.version == before.version
+        assert after.ingredients == before.ingredients
+    finally:
+        with suppress(NotFoundError):
+            client.design_spaces.delete(id=space.id)
+
+
+@ignore_in_ten0
+@builder_not_deployed
 def test_check_feasibility_returns_a_result(
     client: Albert, seeded_projects: list[Project]
 ) -> None:

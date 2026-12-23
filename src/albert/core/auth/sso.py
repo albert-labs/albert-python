@@ -9,6 +9,7 @@ from albert.core.auth._listener import local_http_server
 from albert.core.auth._manager import AuthManager, OAuthTokenInfo
 from albert.core.base import BaseAlbertModel
 from albert.core.logging import logger
+from albert.core.proxy import ProxyResolver
 from albert.exceptions import AlbertAuthError, handle_http_errors
 from albert.utils._auth import default_albert_base_url
 
@@ -51,6 +52,19 @@ class AlbertSSOClient(BaseAlbertModel, AuthManager):
 
     base_url: str = Field(default_factory=default_albert_base_url)
     email: str
+
+    proxies: dict[str, str] | None = Field(default=None)
+    """Static proxy URLs keyed by scheme, applied to login and token refresh calls.
+
+    Ignored when `proxy_resolver` is set, since the resolver decides the proxy per call.
+    """
+
+    proxy_resolver: ProxyResolver | None = Field(default=None)
+    """A callable deciding the proxy for each login and token refresh call.
+
+    Called with the full destination URL and returns the proxy URL for that
+    call, or ``None`` for a direct connection.
+    """
 
     def authenticate(
         self,
@@ -128,6 +142,7 @@ class AlbertSSOClient(BaseAlbertModel, AuthManager):
                 self.refresh_token_url,
                 json={"refreshtoken": self._token_info.refresh_token},
                 headers={"Content-Type": "application/json"},
+                proxies=self._proxies_for(self.refresh_token_url),
             )
             response.raise_for_status()
             tokens = response.json()
@@ -214,7 +229,12 @@ class AlbertSSOClient(BaseAlbertModel, AuthManager):
         url = f"{urljoin(self.base_url, path)}?{urlencode(params)}"
 
         try:
-            response = requests.get(url, allow_redirects=False, timeout=_VALIDATE_EMAIL_TIMEOUT)
+            response = requests.get(
+                url,
+                allow_redirects=False,
+                timeout=_VALIDATE_EMAIL_TIMEOUT,
+                proxies=self._proxies_for(url),
+            )
         except requests.RequestException as e:
             raise AlbertAuthError(f"SSO Login failed: {e}") from e
 

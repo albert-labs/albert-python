@@ -1,19 +1,27 @@
 from collections.abc import Iterator
 
-from pydantic import validate_call
+from pydantic import TypeAdapter, validate_call
 
 from albert.collections.base import BaseCollection
 from albert.core.pagination import AlbertPaginator
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import PaginationMode
-from albert.core.shared.identifiers import ProjectId, SmartDatasetId
+from albert.core.shared.identifiers import ProjectId, SmartDatasetId, TargetId
 from albert.core.shared.models.patch import PatchDatum, PatchOperation, PatchPayload
 from albert.resources.smart_datasets import (
     SmartDataset,
     SmartDatasetAggregateBy,
     SmartDatasetBuildState,
+    SmartDatasetCompareAcrossOptions,
+    SmartDatasetComparison,
+    SmartDatasetContrast,
     SmartDatasetData,
+    SmartDatasetMeasureOption,
+    SmartDatasetMeasureOptions,
+    SmartDatasetObjective,
     SmartDatasetScope,
+    SmartDatasetTargetAssociations,
+    SmartDatasetTargetSummary,
 )
 
 
@@ -94,6 +102,18 @@ class SmartDatasetCollection(BaseCollection):
         Delete a smart dataset by its ID.
     get_data(id, parent_id=None, aggregate_by=..., ids=None, variables=None) -> SmartDatasetData
         Get the built experiment data matrix for a smart dataset.
+    get_target_summary(id, aggregate_by=..., target_ids=None, objectives=None, parent_id=None) -> SmartDatasetTargetSummary
+        Get how the dataset's samples compare to each target's goal.
+    get_target_associations(id, aggregate_by=..., target_ids=None, objectives=None, max_dimensions=10, parent_id=None) -> SmartDatasetTargetAssociations
+        Get the features that move each target toward its goal.
+    contrast_experiments(id, primary_samples, reference_samples, aggregate_by=..., max_dimensions=10, parent_id=None) -> SmartDatasetContrast
+        Get the features that tell one group of samples from another.
+    get_measure_options(id, parent_id=None) -> SmartDatasetMeasureOptions
+        Get the measures available for comparing the dataset's experiments.
+    get_compare_across_options(id, aggregate_by=..., parent_id=None) -> SmartDatasetCompareAcrossOptions
+        Get the dimensions available to split the dataset's experiments by.
+    compare_experiments(id, measure, compare_across, aggregate_by=..., parent_id=None) -> SmartDatasetComparison
+        Compare a measure across a dimension of the dataset's experiments.
     """
 
     _api_version = "v3"
@@ -402,3 +422,396 @@ class SmartDatasetCollection(BaseCollection):
         data = response.json()
         data["aggregate_by"] = aggregate_by.from_api_value(data["aggregate_by"])
         return SmartDatasetData(**data)
+
+    @staticmethod
+    def _query_body(
+        *,
+        aggregate_by: SmartDatasetAggregateBy,
+        parent_id: ProjectId | None = None,
+        objectives: list[SmartDatasetObjective] | None = None,
+        **fields: object,
+    ) -> dict:
+        """Build a dataset query: the platform aggregation name, then every set field."""
+        body: dict = {"aggregate_by": aggregate_by.to_api_value()}
+        if objectives is not None:
+            body["objectives"] = [
+                o.model_dump(by_alias=True, mode="json", exclude_none=True) for o in objectives
+            ]
+        body.update({name: value for name, value in fields.items() if value is not None})
+        if parent_id is not None:
+            body["parentId"] = parent_id
+        return body
+
+    @validate_call
+    def get_target_summary(
+        self,
+        *,
+        id: SmartDatasetId,
+        aggregate_by: SmartDatasetAggregateBy = SmartDatasetAggregateBy.WFL,
+        target_ids: list[TargetId] | None = None,
+        objectives: list[SmartDatasetObjective] | None = None,
+        parent_id: ProjectId | None = None,
+    ) -> SmartDatasetTargetSummary:
+        """Get how a smart dataset's samples compare to each target's goal (summary, gap).
+
+        For each target: its goal, the samples with a value, how many meet the goal, the
+        value statistics (numeric) or category counts (categorical), and the best sample with
+        its gap to the goal. Also lists the samples that meet every goal and those that miss
+        at least one. Each target is evaluated against its stored goal unless ``objectives``
+        overrides it. The dataset must be built and ``ready``.
+
+        !!! example
+            ```python
+            from albert.resources.smart_datasets import SmartDatasetObjective
+            from albert.resources.targets import ComparisonOperator
+
+            summary = client.smart_datasets.get_target_summary(
+                id="SDT123",
+                objectives=[
+                    SmartDatasetObjective(
+                        target_id="TAR123", operator=ComparisonOperator.GTE, value=85
+                    )
+                ],
+            )
+            entry = summary.targets["TAR123"]
+            print(entry.num_meets_target, entry.gap)
+            ```
+
+        Parameters
+        ----------
+        id : SmartDatasetId
+            The Smart Dataset ID (format ``SDT...``) of the dataset.
+        aggregate_by : SmartDatasetAggregateBy, optional
+            The aggregation level of a sample. Defaults to ``SmartDatasetAggregateBy.WFL``
+            (one sample per experiment).
+        target_ids : list[TargetId], optional
+            The targets to summarize. Defaults to every target in the dataset's scope.
+        objectives : list[SmartDatasetObjective], optional
+            Goals to use in place of the targets' stored goals.
+        parent_id : ProjectId, optional
+            The ID of the parent project to inherit the ACL policy from when
+            the caller does not own the smart dataset record.
+
+        Returns
+        -------
+        SmartDatasetTargetSummary
+            The summary per target, and the samples that meet or miss every goal.
+        """
+        response = self.session.post(
+            f"{self.base_path}/{id}/targets/summary:query",
+            json=self._query_body(
+                aggregate_by=aggregate_by,
+                parent_id=parent_id,
+                objectives=objectives,
+                target_ids=target_ids,
+            ),
+            retry_safe=True,
+        )
+        return SmartDatasetTargetSummary.model_validate(response.json())
+
+    @validate_call
+    def get_target_associations(
+        self,
+        *,
+        id: SmartDatasetId,
+        aggregate_by: SmartDatasetAggregateBy = SmartDatasetAggregateBy.WFL,
+        target_ids: list[TargetId] | None = None,
+        objectives: list[SmartDatasetObjective] | None = None,
+        max_dimensions: int = 10,
+        parent_id: ProjectId | None = None,
+    ) -> SmartDatasetTargetAssociations:
+        """Get the features that move each target toward its goal (drivers, feature ranking).
+
+        Ranks the dataset's features (ingredient amounts, label fractions, parameters,
+        property aggregations) by how strongly they move each target toward its goal,
+        strongest first. Each target is ranked against its stored goal unless ``objectives``
+        overrides it. A target without a goal, or with too few samples, has no ranking and
+        says why in ``skipped_reason``. The dataset must be built and ``ready``.
+
+        !!! example
+            ```python
+            rankings = client.smart_datasets.get_target_associations(
+                id="SDT123", target_ids=["TAR123"], max_dimensions=5
+            )
+            for dimension in rankings.targets["TAR123"].dimensions:
+                print(dimension.feature.key, dimension.association)
+            ```
+
+        Parameters
+        ----------
+        id : SmartDatasetId
+            The Smart Dataset ID (format ``SDT...``) of the dataset.
+        aggregate_by : SmartDatasetAggregateBy, optional
+            The aggregation level of a sample. Defaults to ``SmartDatasetAggregateBy.WFL``
+            (one sample per experiment).
+        target_ids : list[TargetId], optional
+            The targets to rank. Defaults to every target in the dataset's scope.
+        objectives : list[SmartDatasetObjective], optional
+            Goals to use in place of the targets' stored goals.
+        max_dimensions : int, optional
+            The most features returned per target, from 1 to 50. Defaults to 10.
+        parent_id : ProjectId, optional
+            The ID of the parent project to inherit the ACL policy from when
+            the caller does not own the smart dataset record.
+
+        Returns
+        -------
+        SmartDatasetTargetAssociations
+            The ranked features per target.
+        """
+        response = self.session.post(
+            f"{self.base_path}/{id}/targets/associations:query",
+            json=self._query_body(
+                aggregate_by=aggregate_by,
+                parent_id=parent_id,
+                objectives=objectives,
+                target_ids=target_ids,
+                max_dimensions=max_dimensions,
+            ),
+            retry_safe=True,
+        )
+        return SmartDatasetTargetAssociations.model_validate(response.json())
+
+    @validate_call
+    def contrast_experiments(
+        self,
+        *,
+        id: SmartDatasetId,
+        primary_samples: list[str],
+        reference_samples: list[str],
+        aggregate_by: SmartDatasetAggregateBy = SmartDatasetAggregateBy.WFL,
+        max_dimensions: int = 10,
+        parent_id: ProjectId | None = None,
+    ) -> SmartDatasetContrast:
+        """Get the features that tell one group of samples from another (contrast, compare groups).
+
+        Ranks the dataset's features by how well they separate the primary group (for
+        example, the successes) from the reference group, strongest first. Sample keys are
+        the record identifier keys at the same ``aggregate_by``. Both groups must be
+        non-empty, with no key repeated and no key in both. The dataset must be built and
+        ``ready``.
+
+        !!! example
+            ```python
+            contrast = client.smart_datasets.contrast_experiments(
+                id="SDT123",
+                primary_samples=["INV123#LOT123#WFL1"],
+                reference_samples=["INV124#LOT124#WFL1", "INV125#LOT125#WFL1"],
+            )
+            for dimension in contrast.dimensions:
+                print(dimension.feature.key, dimension.separation)
+            ```
+
+        Parameters
+        ----------
+        id : SmartDatasetId
+            The Smart Dataset ID (format ``SDT...``) of the dataset.
+        primary_samples : list[str]
+            The record identifier keys of the group being explained.
+        reference_samples : list[str]
+            The record identifier keys of the group it is compared against.
+        aggregate_by : SmartDatasetAggregateBy, optional
+            The aggregation level of a sample. Defaults to ``SmartDatasetAggregateBy.WFL``
+            (one sample per experiment).
+        max_dimensions : int, optional
+            The most features returned, from 1 to 50. Defaults to 10.
+        parent_id : ProjectId, optional
+            The ID of the parent project to inherit the ACL policy from when
+            the caller does not own the smart dataset record.
+
+        Returns
+        -------
+        SmartDatasetContrast
+            The ranked features and each group's size.
+        """
+        response = self.session.post(
+            f"{self.base_path}/{id}/experiments/contrast:query",
+            json=self._query_body(
+                aggregate_by=aggregate_by,
+                parent_id=parent_id,
+                primary_samples=primary_samples,
+                reference_samples=reference_samples,
+                max_dimensions=max_dimensions,
+            ),
+            retry_safe=True,
+        )
+        return SmartDatasetContrast.model_validate(response.json())
+
+    @validate_call
+    def get_measure_options(
+        self, *, id: SmartDatasetId, parent_id: ProjectId | None = None
+    ) -> SmartDatasetMeasureOptions:
+        """Get the measures available for comparing a smart dataset's experiments (🧪 Beta).
+
+        Lists the numeric variables and target statistics that can serve as the
+        measured value (y-axis) in
+        [`compare_experiments`][albert.collections.smart_datasets.SmartDatasetCollection.compare_experiments].
+        The dataset must be built and ``ready``.
+
+        !!! example
+            ```python
+            options = client.smart_datasets.get_measure_options(id="SDT123")
+            for measure in options.numeric_targets:
+                print(measure.name, measure.key)
+            ```
+
+        Parameters
+        ----------
+        id : SmartDatasetId
+            The Smart Dataset ID (format ``SDT...``) of the dataset.
+        parent_id : ProjectId, optional
+            The ID of the parent project to inherit the ACL policy from when
+            the caller does not own the smart dataset record.
+
+        Returns
+        -------
+        SmartDatasetMeasureOptions
+            The available measures, grouped by kind.
+        """
+        params = {"parentId": parent_id} if parent_id is not None else None
+        response = self.session.get(
+            f"{self.base_path}/{id}/experiments/measure-options", params=params
+        )
+        return SmartDatasetMeasureOptions.model_validate(response.json())
+
+    @validate_call
+    def get_compare_across_options(
+        self,
+        *,
+        id: SmartDatasetId,
+        aggregate_by: SmartDatasetAggregateBy = SmartDatasetAggregateBy.WFL,
+        parent_id: ProjectId | None = None,
+    ) -> SmartDatasetCompareAcrossOptions:
+        """Get the dimensions available to split a smart dataset's experiments by (🧪 Beta).
+
+        Lists the choices for the ``compare_across`` (x-axis) of
+        [`compare_experiments`][albert.collections.smart_datasets.SmartDatasetCollection.compare_experiments]:
+        the aggregation index, the numeric and categorical variables, the per-target
+        met flags, and the target statistics. The dataset must be built and ``ready``.
+
+        !!! example
+            ```python
+            options = client.smart_datasets.get_compare_across_options(id="SDT123")
+            for dimension in options.categorical_parameters.options:
+                print(dimension.name, dimension.key)
+            ```
+
+        Parameters
+        ----------
+        id : SmartDatasetId
+            The Smart Dataset ID (format ``SDT...``) of the dataset.
+        aggregate_by : SmartDatasetAggregateBy, optional
+            The aggregation level of a sample. Defaults to ``SmartDatasetAggregateBy.WFL``
+            (one sample per experiment).
+        parent_id : ProjectId, optional
+            The ID of the parent project to inherit the ACL policy from when
+            the caller does not own the smart dataset record.
+
+        Returns
+        -------
+        SmartDatasetCompareAcrossOptions
+            The available dimensions, grouped by kind.
+        """
+        params: dict = {"aggregate_by": aggregate_by.to_api_value()}
+        if parent_id is not None:
+            params["parentId"] = parent_id
+        response = self.session.get(
+            f"{self.base_path}/{id}/experiments/compare-across-options", params=params
+        )
+        return SmartDatasetCompareAcrossOptions.model_validate(response.json())
+
+    @staticmethod
+    def _compare_body(
+        *,
+        measure: SmartDatasetMeasureOption,
+        compare_across: SmartDatasetMeasureOption | SmartDatasetAggregateBy,
+        aggregate_by: SmartDatasetAggregateBy,
+        parent_id: ProjectId | None = None,
+    ) -> dict:
+        """Build a comparison query: the option wire shapes, then the aggregation level."""
+        body: dict = {
+            "measure": measure.model_dump(by_alias=True, mode="json", exclude_none=True),
+            "compare_across": (
+                compare_across.to_api_value()
+                if isinstance(compare_across, SmartDatasetAggregateBy)
+                else compare_across.model_dump(by_alias=True, mode="json", exclude_none=True)
+            ),
+            "aggregate_by": aggregate_by.to_api_value(),
+        }
+        if parent_id is not None:
+            body["parentId"] = parent_id
+        return body
+
+    @validate_call
+    def compare_experiments(
+        self,
+        *,
+        id: SmartDatasetId,
+        measure: SmartDatasetMeasureOption,
+        compare_across: SmartDatasetMeasureOption | SmartDatasetAggregateBy,
+        aggregate_by: SmartDatasetAggregateBy = SmartDatasetAggregateBy.WFL,
+        parent_id: ProjectId | None = None,
+    ) -> SmartDatasetComparison:
+        """Compare a measure across a dimension of a smart dataset's experiments (🧪 Beta).
+
+        Splitting by an aggregation level or by a categorical/boolean option groups
+        the samples into bins and compares the per-bin means (a discrete comparison);
+        splitting by a numeric option pairs the two values per record (a continuous
+        comparison). Pass ``measure`` and ``compare_across`` unchanged from
+        [`get_measure_options`][albert.collections.smart_datasets.SmartDatasetCollection.get_measure_options]
+        and
+        [`get_compare_across_options`][albert.collections.smart_datasets.SmartDatasetCollection.get_compare_across_options].
+        The dataset must be built and ``ready``.
+
+        !!! example
+            ```python
+            from albert.resources.smart_datasets import SmartDatasetAggregateBy
+
+            options = client.smart_datasets.get_measure_options(id="SDT123")
+            comparison = client.smart_datasets.compare_experiments(
+                id="SDT123",
+                measure=options.numeric_targets[0],
+                compare_across=SmartDatasetAggregateBy.INV,
+            )
+            for label, value in zip(comparison.labels, comparison.data):
+                print(label.key, value)
+            ```
+
+        Parameters
+        ----------
+        id : SmartDatasetId
+            The Smart Dataset ID (format ``SDT...``) of the dataset.
+        measure : SmartDatasetMeasureOption
+            The measured value (y-axis), one of the options from
+            [`get_measure_options`][albert.collections.smart_datasets.SmartDatasetCollection.get_measure_options].
+        compare_across : SmartDatasetMeasureOption | SmartDatasetAggregateBy
+            The dimension to split the samples by (x-axis): an aggregation level, or one
+            of the options from
+            [`get_compare_across_options`][albert.collections.smart_datasets.SmartDatasetCollection.get_compare_across_options].
+        aggregate_by : SmartDatasetAggregateBy, optional
+            The aggregation level of a sample. Defaults to ``SmartDatasetAggregateBy.WFL``
+            (one sample per experiment).
+        parent_id : ProjectId, optional
+            The ID of the parent project to inherit the ACL policy from when
+            the caller does not own the smart dataset record.
+
+        Returns
+        -------
+        SmartDatasetComparison
+            The comparison: a
+            [`SmartDatasetDiscreteComparison`][albert.resources.smart_datasets.SmartDatasetDiscreteComparison]
+            when the samples are grouped into bins, or a
+            [`SmartDatasetContinuousComparison`][albert.resources.smart_datasets.SmartDatasetContinuousComparison]
+            when both the measure and the dimension are numeric.
+        """
+        response = self.session.post(
+            f"{self.base_path}/{id}/experiments/compare",
+            json=self._compare_body(
+                measure=measure,
+                compare_across=compare_across,
+                aggregate_by=aggregate_by,
+                parent_id=parent_id,
+            ),
+            retry_safe=True,
+        )
+        return TypeAdapter(SmartDatasetComparison).validate_python(response.json())

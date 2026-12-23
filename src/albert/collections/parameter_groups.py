@@ -11,7 +11,7 @@ from albert.core.pagination import AlbertPaginator, MappedPaginator
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import OrderBy, PaginationMode
 from albert.core.shared.identifiers import ParameterGroupId, UserId
-from albert.core.utils import ensure_list
+from albert.core.utils import ensure_list, with_required_fields
 from albert.exceptions import AlbertHTTPError
 from albert.resources.parameter_groups import (
     ParameterGroup,
@@ -281,7 +281,8 @@ class ParameterGroupCollection(BaseCollection):
         parameter_group : str, optional
             Filter by parameter group name for smart dropdown search.
         source_field : list[str], optional
-            Restrict which fields are returned in search results.
+            Limit the fields filled in on each result. The fields every result needs
+            (such as its ID) are always included.
         contains_field : str or list[str], optional
             Field(s) to apply a "contains" search to.
         contains_text : str or list[str], optional
@@ -317,7 +318,7 @@ class ParameterGroupCollection(BaseCollection):
             "sortBy": sort_by,
             "dataTemplate": ensure_list(data_template),
             "parameterGroup": parameter_group,
-            "sourceField": ensure_list(source_field),
+            "sourceField": with_required_fields(source_field, model=ParameterGroupSearchItem),
             "containsField": ensure_list(contains_field),
             "containsText": ensure_list(contains_text),
             "facetText": facet_text,
@@ -455,7 +456,9 @@ class ParameterGroupCollection(BaseCollection):
         parameter_group : str, optional
             Filter by parameter group name for smart dropdown search.
         source_field : list[str], optional
-            Restrict which fields are returned in search results.
+            Accepted for parity with
+            [`search`][albert.collections.parameter_groups.ParameterGroupCollection.search].
+            Returned groups are always fully populated.
         contains_field : str or list[str], optional
             Field(s) to apply a "contains" search to.
         contains_text : str or list[str], optional

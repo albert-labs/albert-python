@@ -16,6 +16,7 @@ from albert.resources.parameter_groups import (
     PGType,
     ValueValidation,
 )
+from albert.resources.parameters import SpecialParameterType
 from albert.resources.tags import Tag
 from albert.resources.units import Unit
 from tests.utils.wait import poll_until
@@ -47,15 +48,26 @@ def test_get_by_ids(client: Albert, seeded_parameter_groups: list[ParameterGroup
     pg = client.parameter_groups.get_by_ids(ids=ids)
     assert isinstance(pg, list)
     assert len(pg) == len(seeded_parameter_groups)
-    for i, u in enumerate(pg):
-        assert isinstance(u, ParameterGroup)
-        assert u.id == seeded_parameter_groups[i].id
-        assert u.name == seeded_parameter_groups[i].name
+    assert {group.id for group in pg} == set(ids)
+    expected_by_id = {group.id: group for group in seeded_parameter_groups}
+    for group in pg:
+        assert isinstance(group, ParameterGroup)
+        assert group.id in expected_by_id
+        assert group.name == expected_by_id[group.id].name
 
 
-def test_parameter_group_get_all(client: Albert, seeded_parameter_groups: list[ParameterGroup]):
+def test_parameter_group_get_all(
+    client: Albert, seed_prefix: str, seeded_parameter_groups: list[ParameterGroup]
+):
     """Test get_all for fully hydrated Parameter Groups."""
-    results = list(client.parameter_groups.get_all(max_items=10))
+    seeded_ids = {group.id for group in seeded_parameter_groups}
+    results = poll_until(
+        lambda: [
+            group
+            for group in client.parameter_groups.get_all(text=seed_prefix, max_items=100)
+            if group.id in seeded_ids
+        ]
+    )
     assert_valid_parameter_groups(results, ParameterGroup)
 
 
@@ -152,6 +164,26 @@ def test_parameter_group_search(
     )
     assert_valid_parameter_groups(results, ParameterGroupSearchItem)
     assert results[0].id == pg.id
+
+
+def test_parameter_group_search_with_source_field_keeps_results_readable(
+    client: Albert, seed_prefix: str, seeded_parameter_groups: list[ParameterGroup]
+):
+    """Test that a field selection without the name still returns each group with its name."""
+    seeded = {pg.id: pg for pg in seeded_parameter_groups}
+    hits = poll_until(
+        lambda: [
+            hit
+            for hit in client.parameter_groups.search(
+                text=seed_prefix, source_field=["albertId"], max_items=50
+            )
+            if hit.id in seeded
+        ]
+    )
+    assert hits, "Expected seeded parameter groups in the narrowed search results"
+
+    for hit in hits:
+        assert hit.name == seeded[hit.id].name
 
 
 def test_hydrate_pg(client: Albert, seed_prefix: str, seeded_parameter_groups):
@@ -564,6 +596,72 @@ def test_update_keeps_repeated_parameter_rows(
 
         assert updated.name == f"{seed_prefix} - Repeated Rows PG renamed"
         assert sorted((p.sequence, p.short_name) for p in updated.parameters) == before
+    finally:
+        with suppress(NotFoundError):
+            client.parameter_groups.delete(id=pg.id)
+
+
+def test_create_with_special_type_saves_special_parameter(
+    client: Albert, seed_prefix: str, static_consumeable_parameter
+):
+    """Test that creating a group with a special_type parameter saves that parameter (AI-3305)."""
+    pg = client.parameter_groups.create(
+        parameter_group=ParameterGroup(
+            name=f"{seed_prefix} - Special Type Create PG",
+            type=PGType.GENERAL,
+            parameters=[
+                ParameterValue(
+                    parameter=static_consumeable_parameter,
+                    category=ParameterCategory.SPECIAL,
+                    special_type=SpecialParameterType.CONSUMABLES,
+                    short_name="Substrate",
+                )
+            ],
+        )
+    )
+    try:
+        fetched = client.parameter_groups.get_by_id(id=pg.id)
+
+        assert [(p.id, p.category, p.short_name) for p in fetched.parameters] == [
+            (static_consumeable_parameter.id, ParameterCategory.SPECIAL, "Substrate")
+        ]
+    finally:
+        with suppress(NotFoundError):
+            client.parameter_groups.delete(id=pg.id)
+
+
+def test_update_appends_special_parameter_with_special_type(
+    client: Albert, seed_prefix: str, static_consumeable_parameter
+):
+    """Test that appending a special_type parameter on update saves it (AI-3305)."""
+    pg = client.parameter_groups.create(
+        parameter_group=ParameterGroup(
+            name=f"{seed_prefix} - Special Type Append PG",
+            type=PGType.GENERAL,
+            parameters=[
+                ParameterValue(
+                    parameter=static_consumeable_parameter,
+                    category=ParameterCategory.SPECIAL,
+                    short_name="Mold",
+                )
+            ],
+        )
+    )
+    try:
+        fetched = client.parameter_groups.get_by_id(id=pg.id)
+        fetched.parameters.append(
+            ParameterValue(
+                id=static_consumeable_parameter.id,
+                category=ParameterCategory.SPECIAL,
+                special_type=SpecialParameterType.CONSUMABLES,
+                short_name="Substrate",
+            )
+        )
+
+        client.parameter_groups.update(parameter_group=fetched)
+
+        reread = client.parameter_groups.get_by_id(id=pg.id)
+        assert sorted(p.short_name for p in reread.parameters) == ["Mold", "Substrate"]
     finally:
         with suppress(NotFoundError):
             client.parameter_groups.delete(id=pg.id)

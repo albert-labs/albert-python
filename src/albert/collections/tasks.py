@@ -30,7 +30,7 @@ from albert.core.shared.identifiers import (
     WorkflowId,
     remove_id_prefix,
 )
-from albert.core.utils import ensure_list
+from albert.core.utils import ensure_list, with_required_fields
 from albert.exceptions import (
     AlbertException,
     AlbertHTTPError,
@@ -2363,7 +2363,8 @@ class TaskCollection(BaseCollection):
         linked_to : list[str], optional
             Filter by linked entity ID(s).
         source_field : str or list[str], optional
-            Restrict which fields are returned in the response.
+            Limit the fields filled in on each result. The fields every result needs
+            (its ID, name and category) are always included.
         witness_status : list[str], optional
             Filter by witness status (e.g. ``"witnessed"``).
         metadata_filters : dict[str, Any], optional
@@ -2422,7 +2423,7 @@ class TaskCollection(BaseCollection):
             "hasAttachment": ensure_list(has_attachment),
             "hasNotes": ensure_list(has_notes),
             "linkedTo": linked_to,
-            "sourceField": ensure_list(source_field),
+            "sourceField": with_required_fields(source_field, model=TaskSearchItem),
             "witnessStatus": witness_status,
         }
 
@@ -2583,7 +2584,9 @@ class TaskCollection(BaseCollection):
         linked_to : list[str], optional
             Filter by linked entity ID(s).
         source_field : str or list[str], optional
-            Restrict which fields are returned in the response.
+            Accepted for parity with
+            [`search`][albert.collections.tasks.TaskCollection.search]. Returned tasks
+            are always fully populated.
         witness_status : list[str], optional
             Filter by witness status (e.g. ``"witnessed"``).
         metadata_filters : dict[str, Any], optional

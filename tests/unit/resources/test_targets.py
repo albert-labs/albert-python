@@ -6,6 +6,7 @@ from albert.resources.targets import (
     Criterion,
     NumericRange,
     Target,
+    TargetParameter,
     TargetType,
 )
 
@@ -141,3 +142,22 @@ class TestTargetLabelId:
 
         assert target.label == "Needs"
         assert target.label_id is None
+
+
+def test_target_parameter_special_type_parses_but_is_not_serialized():
+    """Test that special_type is read from a payload but excluded when saving (AI-3305)."""
+    parameter = TargetParameter.model_validate(
+        {"id": "PRM4", "category": "Special", "specialType": "Equipment", "sequence": "ROW1"}
+    )
+
+    assert parameter.special_type == "Equipment"
+    assert parameter.model_dump(by_alias=True, exclude_none=True, mode="json") == {
+        "id": "PRM4",
+        "category": "Special",
+        "sequence": "ROW1",
+    }
+
+
+def test_target_parameter_special_type_not_in_json_schema():
+    """Test that specialType is hidden from the model schema."""
+    assert "specialType" not in TargetParameter.model_json_schema(by_alias=True)["properties"]

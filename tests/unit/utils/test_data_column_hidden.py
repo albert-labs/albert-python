@@ -33,6 +33,7 @@ def _patch_bodies() -> list[dict]:
 def test_hidden_patch_matrix():
     assert _data_column_hidden_patch(_dc(hidden=False), _dc(hidden=False)) is None
     assert _data_column_hidden_patch(_dc(hidden=True), _dc(hidden=True)) is None
+    assert _data_column_hidden_patch(_dc(hidden=True), _dc()) is None
     patch = _data_column_hidden_patch(_dc(hidden=False), _dc(hidden=True))
     assert patch.model_dump(mode="json", by_alias=True, exclude_none=True) == {
         "operation": "update",

@@ -931,8 +931,10 @@ class SubstanceV4Response(BaseAlbertModel):
 class SubstanceV4Identifier(BaseAlbertModel):
     """An identifier entry for creating a substance."""
 
-    attribute_name: Literal["casID", "ecListNo", "ts"] = Field(..., alias="attributeName")
-    """The identifier type. One of ``casID``, ``ecListNo``, ``ts``."""
+    attribute_name: Literal["casID", "ecListNo", "ts", "inciname"] = Field(
+        ..., alias="attributeName"
+    )
+    """The identifier type. One of ``casID``, ``ecListNo``, ``ts``, ``inciname``."""
 
     value: str
     """The identifier value."""
@@ -959,7 +961,7 @@ class SubstanceV4Create(BaseAlbertModel):
     """Defines a new substance to create."""
 
     identifiers: list[SubstanceV4Identifier]
-    """At least one identifier (casID, ecListNo, or ts)."""
+    """At least one identifier (casID, ecListNo, ts, or inciname)."""
 
     attributes: list[SubstanceV4Attribute]
     """Attribute data to associate with the substance."""

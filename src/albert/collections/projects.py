@@ -18,7 +18,7 @@ from albert.core.shared.identifiers import (
 )
 from albert.core.shared.models.patch import PatchDatum, PatchOperation
 from albert.core.shared.types import SerializeAsEntityLink
-from albert.core.utils import ensure_list
+from albert.core.utils import ensure_list, with_required_fields
 from albert.exceptions import AlbertHTTPError, BadRequestError, NotFoundError
 from albert.resources.acls import ACL
 from albert.resources.locations import Location
@@ -221,6 +221,9 @@ class ProjectCollection(BaseCollection):
         ``locations`` is replaced as a complete list: set it to the full set of
         locations the project should have. A project keeps at least one location
         and can hold at most 20.
+
+        Every ``acl`` entry needs an ``fgc`` role. To revoke access, remove the
+        entry from ``acl`` instead of clearing its role.
         """
         existing_project = self.get_by_id(id=project.id)
         patch_data = self._generate_patch_payload(existing=existing_project, updated=project)
@@ -280,6 +283,10 @@ class ProjectCollection(BaseCollection):
         to_delete = set(existing_ids) - set(updated_ids)
         to_update = set(existing_ids).intersection(updated_ids)
 
+        for entry in updated_entries:
+            if entry.id in to_add and entry.fgc is None:
+                raise ValueError(f"Adding ACL entry '{entry.id}' requires an fgc role.")
+
         operations: list[dict[str, Any]] = []
 
         if to_add:
@@ -306,8 +313,16 @@ class ProjectCollection(BaseCollection):
 
         for entry_id in to_update:
             existing_fgc = next(entry.fgc for entry in existing_entries if entry.id == entry_id)
-            updated_fgc = next(entry.fgc for entry in updated_entries if entry.id == entry_id)
+            updated_entry = next(entry for entry in updated_entries if entry.id == entry_id)
+            if "fgc" not in updated_entry.model_fields_set:
+                continue
+            updated_fgc = updated_entry.fgc
             if existing_fgc != updated_fgc:
+                if updated_fgc is None:
+                    raise ValueError(
+                        f"A role cannot be cleared for ACL entry '{entry_id}'. "
+                        "To revoke access, remove the ACL entry instead."
+                    )
                 operations.append(
                     {
                         "attribute": "fgc",
@@ -657,7 +672,8 @@ class ProjectCollection(BaseCollection):
         linked_to_grid : str, optional
             Text for linked-to dropdown search in grid/report flows.
         source_field : list[str], optional
-            Restrict which fields are returned in the response.
+            Limit the fields filled in on each result. The fields every result needs
+            (such as its ID) are always included.
         order_by : OrderBy, optional
             Sort order. Default is DESCENDING.
         sort_by : str, optional
@@ -700,7 +716,7 @@ class ProjectCollection(BaseCollection):
             "additionalField": additional_field,
             "formulaAccess": formula_access,
             "linkedToGrid": linked_to_grid,
-            "sourceField": source_field,
+            "sourceField": with_required_fields(source_field, model=ProjectSearchItem),
         }
         if metadata_filters is not None:
             payload["metadataFilters"] = {"metadata": metadata_filters}
@@ -908,7 +924,9 @@ class ProjectCollection(BaseCollection):
         linked_to_grid : str, optional
             Text for linked-to dropdown search in grid/report flows.
         source_field : list[str], optional
-            Restrict which fields are returned in the response.
+            Accepted for parity with
+            [`search`][albert.collections.projects.ProjectCollection.search]. Returned projects
+            are always fully populated.
         order_by : OrderBy, optional
             Sort order. Default is DESCENDING.
         sort_by : str, optional

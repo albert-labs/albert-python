@@ -38,10 +38,23 @@ def assert_valid_inventory_items(returned_list: list[InventoryItem]):
         assert isinstance(item.id, str)
 
 
-def test_inventory_get_all_with_pagination(client: Albert):
+def test_inventory_get_all_with_pagination(client: Albert, seeded_inventory: list[InventoryItem]):
     """Test inventory get_all respects pagination and item type."""
-    results = list(client.inventory.get_all(max_items=10))
-    assert len(results) <= 10
+    seeded_ids = {item.id for item in seeded_inventory}
+    max_items = 3
+    assert len(seeded_ids) > max_items
+    results = poll_until(
+        lambda: [
+            result
+            for result in client.inventory.get_all(
+                albert_id=[item.id.removeprefix("INV") for item in seeded_inventory],
+                max_items=max_items,
+            )
+            if result.id in seeded_ids
+        ],
+        predicate=lambda results: len(results) == max_items,
+    )
+    assert len(results) == max_items
     assert_valid_inventory_items(results)
 
 
@@ -83,15 +96,17 @@ def test_inventory_get_all_with_filters(
         )
 
     results = poll_until(
-        lambda: list(
-            client.inventory.get_all(
+        lambda: [
+            item
+            for item in client.inventory.get_all(
                 text=test_item.name,
                 category=InventoryCategory.CONSUMABLES,
                 cas=matching_cas,
                 company=test_item.company,
-                max_items=10,
+                max_items=100,
             )
-        )
+            if normalize_inv_id(item.id) == test_item.id
+        ]
     )
 
     assert_valid_inventory_items(results)
@@ -125,13 +140,15 @@ def test_inventory_get_all_with_filters(
             list(
                 client.inventory.get_all(
                     text=seed_prefix,
+                    albert_id=[item.id.removeprefix("INV") for item in seeded_inventory],
                     created_by=static_user.id,
                     max_items=100,
                 )
             )
-        )
+        ),
+        predicate=lambda results: {normalize_inv_id(item.id) for item in results} == seeded_ids,
     )
-    assert hydrated_by_creator
+    assert {normalize_inv_id(item.id) for item in hydrated_by_creator} == seeded_ids
 
     facets = client.inventory.get_all_facets(text=seed_prefix, created_by=static_user.id)
     assert facets
@@ -169,6 +186,26 @@ def test_inventory_hydration_from_search(client: Albert, seed_prefix: str, seede
         hydrated = partial.hydrate()
         assert hydrated.id == f"INV{partial.id}"
         assert hydrated.name == partial.name
+
+
+def test_inventory_search_with_source_field_keeps_results_readable(
+    client: Albert, seed_prefix: str, seeded_inventory
+):
+    """Test that a field selection without the ID still returns each item with its ID."""
+    seeded = {i.id: i for i in seeded_inventory}
+    hits = poll_until(
+        lambda: [
+            p
+            for p in client.inventory.search(
+                text=seed_prefix, source_field=["name"], max_items=100
+            )
+            if f"INV{p.id}" in seeded
+        ]
+    )
+    assert hits, "Expected seeded inventory in the narrowed search results"
+
+    for p in hits:
+        assert p.name == seeded[f"INV{p.id}"].name
 
 
 def test_inventory_search_with_name_only_storage_location_filter(

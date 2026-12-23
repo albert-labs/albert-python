@@ -1,9 +1,9 @@
-# Substances v3 → v4 (🧪Beta)
+# Substances v3 → v4
 
-!!! warning "Beta Feature"
-    `substances_v4` is currently in beta. The v3 `client.substances` collection
-    continues to work without any changes. Adopting `substances_v4` now is
-    entirely opt-in — you can migrate at your own pace before SDK 2.0.
+!!! note "Migration is optional"
+    The v3 `client.substances` collection continues to work without any changes.
+    Adopting `substances_v4` now is entirely opt-in, so you can migrate at your own
+    pace before SDK 2.0.
 
 ## What's changing
 
@@ -18,7 +18,7 @@ that simply do not exist in v3.
 
 | SDK version | What's available |
 |---|---|
-| 1.x (current) | Both `client.substances` (v3) and `client.substances_v4` (beta) are available |
+| 1.x (current) | Both `client.substances` (v3) and `client.substances_v4` are available |
 | 2.0 (planned) | `substances_v4` is renamed to `substances`; v3 is removed |
 
 Migrating now means your code is ready for 2.0 with only a rename.

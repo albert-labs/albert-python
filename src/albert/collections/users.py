@@ -12,7 +12,7 @@ from albert.core.shared.enums import OrderBy, PaginationMode, Status
 from albert.core.shared.identifiers import UserId
 from albert.core.shared.models.base import BaseResource
 from albert.core.shared.models.patch import PatchDatum, PatchOperation, PatchPayload
-from albert.core.utils import find_stack_level
+from albert.core.utils import find_stack_level, with_required_fields
 from albert.exceptions import AlbertHTTPError
 from albert.resources.users import User, UserFilterType, UserSearchItem
 
@@ -240,7 +240,8 @@ class UserCollection(BaseCollection):
             ``{"grade": {"name": ["Premium"]}}``. Multiple values on one field match
             any of them (OR); different fields must all match (AND).
         source_field : list[str], optional
-            Restrict which fields are returned in the response.
+            Limit the fields filled in on each result. The fields every result needs
+            (such as its ID) are always included.
         witnesser : list[str], optional
             Filter by witnesser status.
         max_items : int, optional
@@ -269,7 +270,7 @@ class UserCollection(BaseCollection):
             "containsText": contains_text,
             "mentions": mentions,
             "additionalField": additional_field,
-            "sourceField": source_field,
+            "sourceField": with_required_fields(source_field, model=UserSearchItem),
             "witnesser": witnesser,
             "offset": offset,
         }
