@@ -327,6 +327,57 @@ def test_get_by_id_preserves_metadata_list_item_names(
         client.inventory.delete(id=created.id)
 
 
+def test_update_partial_metadata_preserves_omitted_keys(
+    client: Albert,
+    seed_prefix: str,
+    static_custom_fields,
+    static_lists,
+    seeded_companies,
+):
+    """Test clearing one metadata key preserves the other keys."""
+    string_field = next(
+        field
+        for field in static_custom_fields
+        if field.service == ServiceType.INVENTORIES and field.field_type == FieldType.STRING
+    )
+    list_field = next(
+        field
+        for field in static_custom_fields
+        if field.service == ServiceType.INVENTORIES and field.field_type == FieldType.LIST
+    )
+    list_item = next(item for item in static_lists if item.list_type == list_field.name)
+    created = client.inventory.create(
+        inventory_item=InventoryItem(
+            name=f"{seed_prefix} - Partial metadata update",
+            category=InventoryCategory.RAW_MATERIALS,
+            company=seeded_companies[0],
+            metadata={
+                string_field.name: "clear-me",
+                list_field.name: [EntityLink(id=list_item.id)],
+            },
+        ),
+        avoid_duplicates=False,
+    )
+
+    try:
+        assert created.metadata[string_field.name] == "clear-me"
+        assert [link.id for link in created.metadata[list_field.name]] == [list_item.id]
+
+        updated = client.inventory.update(
+            inventory_item=InventoryItem(
+                id=created.id,
+                category=InventoryCategory.RAW_MATERIALS,
+                metadata={string_field.name: None},
+            )
+        )
+
+        assert updated.metadata.get(string_field.name) is None
+        assert [link.id for link in updated.metadata[list_field.name]] == [list_item.id]
+    finally:
+        with suppress(NotFoundError):
+            client.inventory.delete(id=created.id)
+
+
 def test_reactivate_inventory(client: Albert, seed_prefix: str, seeded_companies: list[Company]):
     """Test reactivating a deleted inventory item restores access."""
     created = client.inventory.create(

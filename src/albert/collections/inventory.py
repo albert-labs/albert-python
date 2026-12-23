@@ -1837,6 +1837,10 @@ class InventoryCollection(BaseCollection):
         """
 
         _updatable_attributes_special = {"company", "tags", "cas", "acls"}
+        if updated.metadata:
+            updated = updated.model_copy(
+                update={"metadata": {**(existing.metadata or {}), **updated.metadata}}
+            )
         payload = self._generate_patch_payload(existing=existing, updated=updated)
         payload = payload.model_dump(mode="json", by_alias=True)
         if (
@@ -2029,6 +2033,8 @@ class InventoryCollection(BaseCollection):
         ``cas_category``, ``inventory_function``.
         ``substance_id`` can be set when adding a new CAS entry; it is not
         patchable on existing entries.
+        Omitted ``metadata`` keys are left unchanged. Set a key to ``None`` to
+        clear only that key.
 
         Any tags that do not yet exist in Albert are created automatically.
         """
