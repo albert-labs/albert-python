@@ -262,11 +262,16 @@ class DescriptorCollection(BaseCollection):
         fractions used, in the order the constituents were submitted.
 
         Fingerprints and other descriptors with many values per molecule, and
-        ``shape_3d`` descriptors, cannot be averaged and are rejected, as are very
-        large constituent molecules. A descriptor that cannot be averaged, or whose
-        value (any component, for a small vector) could not be calculated for a
-        constituent, is left out of that mixture's results and listed in
-        ``omitted`` with its reason. Every returned value is complete.
+        ``shape_3d`` descriptors, cannot be averaged and are rejected. A descriptor
+        whose value (any component, for a small vector) could not be calculated for
+        a constituent is left out of that mixture's results and listed in ``omitted``
+        with its reason, as is one that cannot be averaged. Every returned value is
+        complete.
+
+        A constituent with an invalid SMILES or a very large molecule does not fail
+        the call: only the mixtures that contain it come back without values, with
+        ``reason`` set and ``failed_components`` giving the constituent positions.
+        Check ``reason`` on each result before reading its values.
 
         !!! example
             ```python

@@ -4,6 +4,7 @@ from albert.resources.descriptors import (
     MixtureBasis,
     MixtureComponent,
     MixtureDescriptors,
+    MixtureFailureReason,
     MixtureInput,
     MixtureOmissionReason,
 )
@@ -123,3 +124,29 @@ def test_mixture_descriptors_parses_omitted_reasons() -> None:
     )
     assert result.omitted[0].reason is MixtureOmissionReason.NOT_MIXABLE
     assert result.omitted[1].reason is MixtureOmissionReason.COMPONENT_FAILED
+
+
+def test_mixture_descriptors_parses_a_failed_mixture() -> None:
+    """A mixture that could not be calculated carries its reason and the positions."""
+    result = MixtureDescriptors.model_validate(
+        {
+            "id": "INV1",
+            "basis": "mass",
+            "fractions": [],
+            "descriptors": [],
+            "omitted": [],
+            "reason": "invalidStructure",
+            "failed_components": [1, 2],
+        }
+    )
+    assert result.reason is MixtureFailureReason.INVALID_STRUCTURE
+    assert result.failed_components == [1, 2]
+
+
+def test_mixture_descriptors_without_a_failure_defaults_to_none() -> None:
+    """A successful result, including one from a service without these fields, has no reason."""
+    result = MixtureDescriptors.model_validate(
+        {"id": "INV1", "basis": "mass", "fractions": [1.0], "descriptors": []}
+    )
+    assert result.reason is None
+    assert result.failed_components == []

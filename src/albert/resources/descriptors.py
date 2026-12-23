@@ -204,6 +204,19 @@ class MixtureOmissionReason(str, Enum):
     """The value could not be calculated for at least one constituent."""
 
 
+class MixtureFailureReason(str, Enum):
+    """Why no values could be calculated for a mixture."""
+
+    INVALID_STRUCTURE = "invalidStructure"
+    """A constituent SMILES is not a valid structure."""
+
+    MOLECULE_TOO_LARGE = "moleculeTooLarge"
+    """A constituent molecule is too large to calculate."""
+
+    MOLAR_MASS_UNAVAILABLE = "molarMassUnavailable"
+    """On the mole basis, a constituent's molar mass could not be calculated."""
+
+
 class OmittedDescriptor(BaseAlbertModel):
     """A descriptor left out of a mixture's averaged results, with the reason."""
 
@@ -231,6 +244,17 @@ class MixtureDescriptors(BaseAlbertModel):
 
     omitted: list[OmittedDescriptor] = Field(default_factory=list)
     """Descriptors left out of ``descriptors``, each with its reason."""
+
+    reason: MixtureFailureReason | None = None
+    """Set when no values could be calculated for this mixture.
+
+    ``fractions``, ``descriptors`` and ``omitted`` are then empty. Other mixtures in the
+    same call are unaffected. When a mixture has more than one kind of failure,
+    ``INVALID_STRUCTURE`` is reported.
+    """
+
+    failed_components: list[int] = Field(default_factory=list)
+    """Positions, starting at 0, of the constituents behind ``reason``, in submitted order."""
 
 
 class CalculateMixturesResponse(BaseAlbertModel):
