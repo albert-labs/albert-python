@@ -261,11 +261,12 @@ class DescriptorCollection(BaseCollection):
         gives the number-average molecular weight. Each result echoes the
         fractions used, in the order the constituents were submitted.
 
-        Fingerprints and other descriptors with many values per molecule cannot be
-        averaged and are rejected. A descriptor that cannot be averaged or whose value
-        could not be calculated for a constituent is left out of that mixture's
-        results and listed in ``omitted`` with its reason; for a small vector
-        descriptor, only the affected components are null.
+        Fingerprints and other descriptors with many values per molecule, and
+        ``shape_3d`` descriptors, cannot be averaged and are rejected, as are very
+        large constituent molecules. A descriptor that cannot be averaged, or whose
+        value (any component, for a small vector) could not be calculated for a
+        constituent, is left out of that mixture's results and listed in
+        ``omitted`` with its reason. Every returned value is complete.
 
         !!! example
             ```python
