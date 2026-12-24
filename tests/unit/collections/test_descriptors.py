@@ -85,8 +85,10 @@ def test_mixtures_payload_omits_config_and_unset_id() -> None:
     payload = _mixtures_payload(
         mixtures=[mixture], names=None, families=None, presets=None, basis=MixtureBasis.MOLE
     )
-    assert "config" not in payload
-    assert payload["mixtures"] == [{"composition": [{"smiles": "CCO", "weight": 100}]}]
+    assert payload == {
+        "mixtures": [{"composition": [{"smiles": "CCO", "weight": 100}]}],
+        "basis": "mole",
+    }
 
 
 def test_calculate_payload_sends_presets() -> None:

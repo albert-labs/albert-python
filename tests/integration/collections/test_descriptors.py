@@ -78,7 +78,7 @@ def test_calculate_unknown_name_is_rejected(client: Albert) -> None:
 
 @pytest.mark.xfail(
     reason="Mixture averaging rolls out with the platform's next descriptor-service release (ML-2298)",
-    strict=False,
+    strict=True,
 )
 def test_calculate_mixtures_averages_over_composition(client: Albert) -> None:
     """Test that a mixture's descriptors are averaged over its constituents."""
@@ -98,16 +98,19 @@ def test_calculate_mixtures_averages_over_composition(client: Albert) -> None:
     assert [r.id for r in results] == ["blend", None]
     blend, pure = results
     assert blend.basis.value == "mass"
-    assert len(blend.fractions) == 2
-    assert sum(blend.fractions) == pytest.approx(1.0)
+    assert blend.fractions == pytest.approx([0.7, 0.3])
     assert pure.fractions == [1.0]
-    ethanol = client.descriptors.calculate(smiles=["CCO"], names=["MolecularWeight"])
-    assert pure.descriptors[0].value.value == pytest.approx(ethanol[0].descriptors[0].value.value)
+    ethanol, water = (
+        r.descriptors[0].value.value
+        for r in client.descriptors.calculate(smiles=["CCO", "O"], names=["MolecularWeight"])
+    )
+    assert blend.descriptors[0].value.value == pytest.approx(0.7 * ethanol + 0.3 * water)
+    assert pure.descriptors[0].value.value == pytest.approx(ethanol)
 
 
 @pytest.mark.xfail(
     reason="Mixture averaging rolls out with the platform's next descriptor-service release (ML-2298)",
-    strict=False,
+    strict=True,
 )
 def test_calculate_mixtures_by_preset_reports_omission_reasons(client: Albert) -> None:
     """A preset expands to its bundle; non-averagable members are omitted with their reason."""
@@ -125,7 +128,7 @@ def test_calculate_mixtures_by_preset_reports_omission_reasons(client: Albert) -
 
 @pytest.mark.xfail(
     reason="Preset membership on the descriptor catalog rolls out with the next descriptor-service release (ML-2298)",
-    strict=False,
+    strict=True,
 )
 def test_list_descriptor_info_includes_presets(client: Albert) -> None:
     """Test that catalog entries carry their application preset tags."""
