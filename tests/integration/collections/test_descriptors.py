@@ -76,10 +76,6 @@ def test_calculate_unknown_name_is_rejected(client: Albert) -> None:
         client.descriptors.calculate(smiles=["CCO"], names=["NotADescriptor"])
 
 
-@pytest.mark.xfail(
-    reason="Mixture averaging rolls out with the platform's next descriptor-service release (ML-2298)",
-    strict=True,
-)
 def test_calculate_mixtures_averages_over_composition(client: Albert) -> None:
     """Test that a mixture's descriptors are averaged over its constituents."""
     results = client.descriptors.calculate_mixtures(
@@ -108,10 +104,6 @@ def test_calculate_mixtures_averages_over_composition(client: Albert) -> None:
     assert pure.descriptors[0].value.value == pytest.approx(ethanol)
 
 
-@pytest.mark.xfail(
-    reason="Mixture averaging rolls out with the platform's next descriptor-service release (ML-2298)",
-    strict=True,
-)
 def test_calculate_mixtures_by_preset_reports_omission_reasons(client: Albert) -> None:
     """A preset expands to its bundle; non-averagable members are omitted with their reason."""
     results = client.descriptors.calculate_mixtures(
@@ -126,10 +118,6 @@ def test_calculate_mixtures_by_preset_reports_omission_reasons(client: Albert) -
     assert reasons["AverageSiOxidationState"] is MixtureOmissionReason.NOT_MIXABLE
 
 
-@pytest.mark.xfail(
-    reason="Preset membership on the descriptor catalog rolls out with the next descriptor-service release (ML-2298)",
-    strict=True,
-)
 def test_list_descriptor_info_includes_presets(client: Albert) -> None:
     """Test that catalog entries carry their application preset tags."""
     items = {item.name: item for item in client.descriptors.list_info(all=True)}
