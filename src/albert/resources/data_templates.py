@@ -144,7 +144,12 @@ class DataColumnValue(BaseResource):
     """The unit family reference. Required together with ``unit`` when unit management is enabled."""
 
     calculation: str | None = None
-    """A calculation expression for a computed column."""
+    """A calculation expression for a computed column.
+
+    Use ``COL<n>`` references to visible, calculatable columns in the same template,
+    for example ``=COL1`` or ``=COL1 * 2``. Free-text equations are not supported.
+    References cannot point to the computed column itself or form circular dependencies.
+    """
 
     sequence: str | None = Field(default=None)
     """The column's position within the template. Assigned by Albert."""
