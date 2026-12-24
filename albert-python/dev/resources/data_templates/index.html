@@ -10193,7 +10193,7 @@ Data. When constructing one, provide either <code>data_column</code> or <code>da
 </span><span id="__span-0-937"><a id="__codelineno-0-937" name="__codelineno-0-937" href="#__codelineno-0-937"></a><span class="w">        </span><span class="p">}</span>
 </span><span id="__span-0-938"><a id="__codelineno-0-938" name="__codelineno-0-938" href="#__codelineno-0-938"></a><span class="w">      </span><span class="p">],</span>
 </span><span id="__span-0-939"><a id="__codelineno-0-939" name="__codelineno-0-939" href="#__codelineno-0-939"></a><span class="w">      </span><span class="nt">"default"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
-</span><span id="__span-0-940"><a id="__codelineno-0-940" name="__codelineno-0-940" href="#__codelineno-0-940"></a><span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A calculation expression for a computed column."</span><span class="p">,</span>
+</span><span id="__span-0-940"><a id="__codelineno-0-940" name="__codelineno-0-940" href="#__codelineno-0-940"></a><span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A calculation expression for a computed column.\n\nUse ``COL&lt;n&gt;`` references to visible, calculatable columns in the same template,\nfor example ``=COL1`` or ``=COL1 * 2``. Free-text equations are not supported.\nReferences cannot point to the computed column itself or form circular dependencies."</span><span class="p">,</span>
 </span><span id="__span-0-941"><a id="__codelineno-0-941" name="__codelineno-0-941" href="#__codelineno-0-941"></a><span class="w">      </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Calculation"</span>
 </span><span id="__span-0-942"><a id="__codelineno-0-942" name="__codelineno-0-942" href="#__codelineno-0-942"></a><span class="w">    </span><span class="p">},</span>
 </span><span id="__span-0-943"><a id="__codelineno-0-943" name="__codelineno-0-943" href="#__codelineno-0-943"></a><span class="w">    </span><span class="nt">"sequence"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
@@ -10587,6 +10587,9 @@ Data. When constructing one, provide either <code>data_column</code> or <code>da
     <div class="doc doc-contents ">
 
         <p>A calculation expression for a computed column.</p>
+<p>Use <code>COL&lt;n&gt;</code> references to visible, calculatable columns in the same template,
+for example <code>=COL1</code> or <code>=COL1 * 2</code>. Free-text equations are not supported.
+References cannot point to the computed column itself or form circular dependencies.</p>
 
     </div>
 
@@ -10779,31 +10782,31 @@ Data. When constructing one, provide either <code>data_column</code> or <code>da
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/albert/resources/data_templates.py</code></summary>
-              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-174">174</a></span>
-<span class="normal"><a href="#__codelineno-0-175">175</a></span>
-<span class="normal"><a href="#__codelineno-0-176">176</a></span>
-<span class="normal"><a href="#__codelineno-0-177">177</a></span>
-<span class="normal"><a href="#__codelineno-0-178">178</a></span>
-<span class="normal"><a href="#__codelineno-0-179">179</a></span>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-179">179</a></span>
 <span class="normal"><a href="#__codelineno-0-180">180</a></span>
 <span class="normal"><a href="#__codelineno-0-181">181</a></span>
 <span class="normal"><a href="#__codelineno-0-182">182</a></span>
 <span class="normal"><a href="#__codelineno-0-183">183</a></span>
 <span class="normal"><a href="#__codelineno-0-184">184</a></span>
 <span class="normal"><a href="#__codelineno-0-185">185</a></span>
-<span class="normal"><a href="#__codelineno-0-186">186</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="__span-0-174"><a id="__codelineno-0-174" name="__codelineno-0-174"></a><span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"after"</span><span class="p">)</span>
-</span><span id="__span-0-175"><a id="__codelineno-0-175" name="__codelineno-0-175"></a><span class="k">def</span><span class="w"> </span><span class="nf">check_for_id</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-</span><span id="__span-0-176"><a id="__codelineno-0-176" name="__codelineno-0-176"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_column_id</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_column</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="__span-0-177"><a id="__codelineno-0-177" name="__codelineno-0-177"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Either data_column_id or data_column must be set"</span><span class="p">)</span>
-</span><span id="__span-0-178"><a id="__codelineno-0-178" name="__codelineno-0-178"></a>    <span class="k">elif</span> <span class="p">(</span>
-</span><span id="__span-0-179"><a id="__codelineno-0-179" name="__codelineno-0-179"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">data_column_id</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-</span><span id="__span-0-180"><a id="__codelineno-0-180" name="__codelineno-0-180"></a>        <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_column</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-</span><span id="__span-0-181"><a id="__codelineno-0-181" name="__codelineno-0-181"></a>        <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_column</span><span class="o">.</span><span class="n">id</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_column_id</span>
-</span><span id="__span-0-182"><a id="__codelineno-0-182" name="__codelineno-0-182"></a>    <span class="p">):</span>
-</span><span id="__span-0-183"><a id="__codelineno-0-183" name="__codelineno-0-183"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"If both are provided, data_column_id and data_column.id must match"</span><span class="p">)</span>
-</span><span id="__span-0-184"><a id="__codelineno-0-184" name="__codelineno-0-184"></a>    <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_column_id</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="__span-0-185"><a id="__codelineno-0-185" name="__codelineno-0-185"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">data_column_id</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_column</span><span class="o">.</span><span class="n">id</span>
-</span><span id="__span-0-186"><a id="__codelineno-0-186" name="__codelineno-0-186"></a>    <span class="k">return</span> <span class="bp">self</span>
+<span class="normal"><a href="#__codelineno-0-186">186</a></span>
+<span class="normal"><a href="#__codelineno-0-187">187</a></span>
+<span class="normal"><a href="#__codelineno-0-188">188</a></span>
+<span class="normal"><a href="#__codelineno-0-189">189</a></span>
+<span class="normal"><a href="#__codelineno-0-190">190</a></span>
+<span class="normal"><a href="#__codelineno-0-191">191</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="__span-0-179"><a id="__codelineno-0-179" name="__codelineno-0-179"></a><span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"after"</span><span class="p">)</span>
+</span><span id="__span-0-180"><a id="__codelineno-0-180" name="__codelineno-0-180"></a><span class="k">def</span><span class="w"> </span><span class="nf">check_for_id</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+</span><span id="__span-0-181"><a id="__codelineno-0-181" name="__codelineno-0-181"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_column_id</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_column</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__span-0-182"><a id="__codelineno-0-182" name="__codelineno-0-182"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Either data_column_id or data_column must be set"</span><span class="p">)</span>
+</span><span id="__span-0-183"><a id="__codelineno-0-183" name="__codelineno-0-183"></a>    <span class="k">elif</span> <span class="p">(</span>
+</span><span id="__span-0-184"><a id="__codelineno-0-184" name="__codelineno-0-184"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">data_column_id</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+</span><span id="__span-0-185"><a id="__codelineno-0-185" name="__codelineno-0-185"></a>        <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_column</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+</span><span id="__span-0-186"><a id="__codelineno-0-186" name="__codelineno-0-186"></a>        <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_column</span><span class="o">.</span><span class="n">id</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_column_id</span>
+</span><span id="__span-0-187"><a id="__codelineno-0-187" name="__codelineno-0-187"></a>    <span class="p">):</span>
+</span><span id="__span-0-188"><a id="__codelineno-0-188" name="__codelineno-0-188"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"If both are provided, data_column_id and data_column.id must match"</span><span class="p">)</span>
+</span><span id="__span-0-189"><a id="__codelineno-0-189" name="__codelineno-0-189"></a>    <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_column_id</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__span-0-190"><a id="__codelineno-0-190" name="__codelineno-0-190"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">data_column_id</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_column</span><span class="o">.</span><span class="n">id</span>
+</span><span id="__span-0-191"><a id="__codelineno-0-191" name="__codelineno-0-191"></a>    <span class="k">return</span> <span class="bp">self</span>
 </span></code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -12010,7 +12013,7 @@ into the Workflow's setpoints.</p>
 </span><span id="__span-0-1152"><a id="__codelineno-0-1152" name="__codelineno-0-1152" href="#__codelineno-0-1152"></a><span class="w">            </span><span class="p">}</span>
 </span><span id="__span-0-1153"><a id="__codelineno-0-1153" name="__codelineno-0-1153" href="#__codelineno-0-1153"></a><span class="w">          </span><span class="p">],</span>
 </span><span id="__span-0-1154"><a id="__codelineno-0-1154" name="__codelineno-0-1154" href="#__codelineno-0-1154"></a><span class="w">          </span><span class="nt">"default"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
-</span><span id="__span-0-1155"><a id="__codelineno-0-1155" name="__codelineno-0-1155" href="#__codelineno-0-1155"></a><span class="w">          </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A calculation expression for a computed column."</span><span class="p">,</span>
+</span><span id="__span-0-1155"><a id="__codelineno-0-1155" name="__codelineno-0-1155" href="#__codelineno-0-1155"></a><span class="w">          </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A calculation expression for a computed column.\n\nUse ``COL&lt;n&gt;`` references to visible, calculatable columns in the same template,\nfor example ``=COL1`` or ``=COL1 * 2``. Free-text equations are not supported.\nReferences cannot point to the computed column itself or form circular dependencies."</span><span class="p">,</span>
 </span><span id="__span-0-1156"><a id="__codelineno-0-1156" name="__codelineno-0-1156" href="#__codelineno-0-1156"></a><span class="w">          </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Calculation"</span>
 </span><span id="__span-0-1157"><a id="__codelineno-0-1157" name="__codelineno-0-1157" href="#__codelineno-0-1157"></a><span class="w">        </span><span class="p">},</span>
 </span><span id="__span-0-1158"><a id="__codelineno-0-1158" name="__codelineno-0-1158" href="#__codelineno-0-1158"></a><span class="w">        </span><span class="nt">"sequence"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
