@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Annotated, Any, Literal
 
-from pydantic import AliasChoices, Field, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 
 from albert.core.base import BaseAlbertModel
 from albert.core.shared.enums import SecurityClass, Status
@@ -37,13 +37,33 @@ class DataTemplateInventory(EntityLink):
     """The batch size to use for this inventory item."""
 
     sheet: list[Sheet | EntityLink] | None = Field(default=None)
-    """Sheets associated with this inventory item in the template."""
+    """Sheets associated with this inventory item in the template. A single sheet ID is exposed as a one-item list."""
 
     category: InventoryCategory | None = Field(default=None)
     """The inventory category of the item."""
 
     lots: list[CustomTemplateInventoryLot] | None = Field(default=None, alias="Lots")
     """Lots associated with this inventory item in the template."""
+
+    @field_validator("sheet", mode="before")
+    @classmethod
+    def _wrap_single_sheet(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return [{"id": value}]
+        return value
+
+
+def _drop_inventory_rows_without_ids(value: Any) -> Any:
+    if not isinstance(value, list):
+        return value
+    return [
+        item
+        for item in value
+        if not isinstance(item, dict)
+        or item.get("id")
+        or item.get("albertId")
+        or any(item_value is not None for item_value in item.values())
+    ]
 
 
 class DesignLink(EntityLink):
@@ -266,8 +286,15 @@ class QCBatchData(BaseTaggedResource):
     location: SerializeAsEntityLink[Location] | None = Field(alias="Location", default=None)
     batch_size_unit: str | None = Field(alias="batchSizeUnit", default=None)
     batch_size: str | None = Field(alias="batchSize", default=None)
-    priority: Priority  # enum?!
+    priority: Priority | None = Field(default=None)
+    """The default priority for tasks created from the template."""
+
     name: str | None = Field(default=None)
+
+    @field_validator("inventories", mode="before")
+    @classmethod
+    def _drop_empty_inventory_rows(cls, value: Any) -> Any:
+        return _drop_inventory_rows_without_ids(value)
 
 
 class BatchData(BaseTaggedResource):
@@ -279,10 +306,17 @@ class BatchData(BaseTaggedResource):
     location: SerializeAsEntityLink[Location] | None = Field(alias="Location", default=None)
     batch_size_unit: str = Field(alias="batchSizeUnit", default=None)
     inventories: list[DataTemplateInventory] | None = Field(default=None, alias="Inventories")
-    priority: Priority  # enum?!
+    priority: Priority | None = Field(default=None)
+    """The default priority for tasks created from the template."""
+
     workflow: list[EntityLink] = Field(default=None, alias="Workflow")
     notes: str | None = Field(default=None)
     due_date: str | None = Field(alias="dueDate", default=None)
+
+    @field_validator("inventories", mode="before")
+    @classmethod
+    def _drop_empty_inventory_rows(cls, value: Any) -> Any:
+        return _drop_inventory_rows_without_ids(value)
 
 
 class PropertyData(BaseTaggedResource):
@@ -291,13 +325,20 @@ class PropertyData(BaseTaggedResource):
     blocks: list[Block] = Field(default_factory=list, alias="Blocks")  # Needs to be it's own class
     increased_intervals: bool | None = Field(default=None, alias="increasedIntervals")
     """Whether this template uses the increased intervals combination behavior. When true, each block in ``blocks`` may carry ``intervals_start_from``, ``rules``, and ``overrides`` controlling which interval combinations are generated for tasks created from this template."""
-    priority: Priority  # enum?!
+    priority: Priority | None = Field(default=None)
+    """The default priority for tasks created from the template."""
+
     location: SerializeAsEntityLink[Location] | None = Field(alias="Location", default=None)
     assigned_to: SerializeAsEntityLink[User] | None = Field(alias="AssignedTo", default=None)
     project: SerializeAsEntityLink[Project] | None = Field(alias="Project", default=None)
     inventories: list[DataTemplateInventory] | None = Field(default=None, alias="Inventories")
     due_date: str | None = Field(alias="dueDate", default=None)
     notes: str | None = Field(default=None)
+
+    @field_validator("inventories", mode="before")
+    @classmethod
+    def _drop_empty_inventory_rows(cls, value: Any) -> Any:
+        return _drop_inventory_rows_without_ids(value)
 
 
 class SheetData(BaseTaggedResource):

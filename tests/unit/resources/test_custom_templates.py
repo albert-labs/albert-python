@@ -2,10 +2,13 @@ import pytest
 from pydantic import ValidationError
 
 from albert.resources.custom_templates import (
+    BatchData,
     CustomTemplate,
+    DataTemplateInventory,
     GeneralData,
     NotebookData,
     PropertyData,
+    QCBatchData,
     TemplateCategory,
 )
 
@@ -83,3 +86,94 @@ def test_notebook_data_accepts_current_and_legacy_id_keys(wire_key):
     data = NotebookData.model_validate({wire_key: "NTB123", "category": "Notebook"})
 
     assert data.id == "NTB123"
+
+
+@pytest.mark.parametrize(
+    ("model_class", "category"),
+    [
+        (PropertyData, "Property"),
+        (BatchData, "Batch"),
+        (QCBatchData, "BatchWithQC"),
+    ],
+)
+def test_task_template_data_priority_is_optional(model_class, category):
+    """Test that task template data accepts a missing priority."""
+    data = model_class.model_validate({"category": category})
+
+    assert data.priority is None
+
+
+@pytest.mark.parametrize(
+    ("model_class", "category"),
+    [
+        (PropertyData, "Property"),
+        (BatchData, "Batch"),
+        (QCBatchData, "BatchWithQC"),
+    ],
+)
+def test_task_template_data_drops_inventory_rows_without_ids(model_class, category):
+    """Test that empty inventory rows are ignored without dropping valid rows."""
+    data = model_class.model_validate(
+        {
+            "category": category,
+            "Inventories": [
+                {"batchSize": None},
+                {"id": "INV123", "batchSize": 2},
+            ],
+        }
+    )
+
+    assert [inventory.id for inventory in data.inventories] == ["INV123"]
+    assert data.inventories[0].batch_size == 2
+
+
+def test_inventory_edit_with_values_but_no_id_is_rejected() -> None:
+    """Test that an invalid inventory edit cannot silently clear the stored rows."""
+    template = CustomTemplate.model_validate(
+        {
+            "name": "tpl",
+            "category": "Batch",
+            "Data": {
+                "category": "Batch",
+                "Inventories": [{"id": "INV123"}],
+            },
+        }
+    )
+
+    with pytest.raises(ValidationError):
+        template.data.inventories = [{"batchSize": 2}]
+
+    assert [inventory.id for inventory in template.data.inventories] == ["INV123"]
+
+
+def test_data_template_inventory_wraps_a_single_sheet_id():
+    """Test that a scalar sheet ID parses as a one-item sheet list."""
+    inventory = DataTemplateInventory.model_validate({"id": "INV123", "sheet": "WKS840"})
+
+    assert [sheet.id for sheet in inventory.sheet] == ["WKS840"]
+    assert inventory.model_dump(mode="json", by_alias=True, exclude_none=True) == {
+        "id": "INV123",
+        "sheet": [{"id": "WKS840"}],
+    }
+
+
+def test_data_template_inventory_preserves_a_sheet_list():
+    """Test that sheet lists retain their existing values."""
+    inventory = DataTemplateInventory.model_validate(
+        {"id": "INV123", "sheet": [{"id": "WKS840"}, {"id": "WKS841"}]}
+    )
+
+    assert [sheet.id for sheet in inventory.sheet] == ["WKS840", "WKS841"]
+
+
+def test_data_template_inventory_preserves_missing_sheet():
+    """Test that an omitted sheet remains unset."""
+    inventory = DataTemplateInventory.model_validate({"id": "INV123"})
+
+    assert inventory.sheet is None
+
+
+def test_data_template_inventory_rejects_an_invalid_sheet_scalar():
+    """Test that a non-string scalar sheet value is rejected."""
+    with pytest.raises(ValidationError):
+        DataTemplateInventory.model_validate({"id": "INV123", "sheet": 123})
