@@ -180,7 +180,7 @@ class MixtureComponent(BaseAlbertModel):
     smiles: str
     """SMILES of the constituent."""
 
-    weight: float = Field(gt=0)
+    weight: float = Field(gt=0, allow_inf_nan=False)
     """Relative amount on any consistent scale, such as the percent composition of a raw material."""
 
 
