@@ -211,10 +211,10 @@ class CasAmount(BaseAlbertModel):
     """Business-controlled functions associated with the CAS in this inventory context (e.g. what role the substance plays). Values come from a managed list."""
 
     type: str | None = Field(default=None)
-    """The CAS type. Can be retrieved from the CAS collection before construction."""
+    """The CAS classification type, such as ``Notified C&L`` or ``REACH|001``. Copy it from the chosen CAS record. Unsupported values are rejected."""
 
     classification_type: str | None = Field(default=None, alias="classificationType")
-    """The EU classification source for the CAS: harmonized, notified, or REACH."""
+    """The EU classification source for the CAS, such as ``Harmonised C&L``, ``Notified C&L`` or ``REACH|001``. Copy it from the chosen CAS record. Unsupported values are rejected."""
 
     substance_id: str | None = Field(default=None, alias="substanceId")
     """The substance ID linked to this CAS entry."""
