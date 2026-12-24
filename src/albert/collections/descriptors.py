@@ -66,7 +66,10 @@ def _mixtures_payload(
     on the wire.
     """
     payload: dict[str, Any] = {
-        "mixtures": [mixture.model_dump(mode="json", exclude_none=True) for mixture in mixtures],
+        "mixtures": [
+            mixture.model_dump(by_alias=True, mode="json", exclude_none=True)
+            for mixture in mixtures
+        ],
         "basis": basis.value,
     }
     config = _selection_config(names=names, families=families, presets=presets)
