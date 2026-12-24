@@ -113,8 +113,8 @@ class DescriptorInfo(BaseAlbertModel):
     presets: list[str] = Field(default_factory=list)
     """Application preset tags this descriptor belongs to (for example ``surface_asd``).
 
-    Presets are curated task bundles. To apply one, filter the catalog on this field
-    and pass the matching names to ``calculate``. They are not valid family values.
+    Presets are curated task bundles. To apply one, pass its tag in ``presets`` to
+    ``calculate`` or ``calculate_mixtures``. They are not valid family values.
     """
 
     unit: str | None = Field(default=None)
