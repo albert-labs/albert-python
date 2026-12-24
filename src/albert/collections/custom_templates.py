@@ -370,6 +370,17 @@ class CustomTemplatesCollection(BaseCollection):
             ],
         )
 
+    @staticmethod
+    def _normalize_get_all_category(
+        *, category: TemplateCategory | str | None
+    ) -> TemplateCategory | str | None:
+        """Resolve task category aliases for fully populated template listings."""
+        if category == TemplateCategory.PROPERTY_LIST:
+            return TemplateCategory.PROPERTY
+        if category == "Batch Task":
+            return TemplateCategory.BATCH
+        return category
+
     def get_all(
         self,
         *,
@@ -413,7 +424,7 @@ class CustomTemplatesCollection(BaseCollection):
         params = {
             "startKey": start_key,
             "createdBy": created_by,
-            "category": category,
+            "category": self._normalize_get_all_category(category=category),
         }
         params["name"] = ensure_list(name)
 

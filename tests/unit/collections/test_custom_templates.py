@@ -131,6 +131,44 @@ def test_fold_tags_into_data_noops_without_data_section() -> None:
     assert [t.id for t in template.tags] == ["TAG1"]
 
 
+@pytest.mark.parametrize(
+    ("category", "expected"),
+    [
+        pytest.param(
+            TemplateCategory.PROPERTY_LIST,
+            TemplateCategory.PROPERTY,
+            id="property-task-enum",
+        ),
+        pytest.param("Property Task", TemplateCategory.PROPERTY, id="property-task-string"),
+        pytest.param("Batch Task", TemplateCategory.BATCH, id="batch-task-string"),
+    ],
+)
+def test_normalize_get_all_category_maps_task_labels(
+    category: TemplateCategory | str, expected: TemplateCategory
+) -> None:
+    """Test that task category labels map to their list categories."""
+    assert CustomTemplatesCollection._normalize_get_all_category(category=category) == expected
+
+
+@pytest.mark.parametrize(
+    "category",
+    [
+        None,
+        TemplateCategory.PROPERTY,
+        TemplateCategory.BATCH,
+        TemplateCategory.SHEET,
+        TemplateCategory.NOTEBOOK,
+        TemplateCategory.GENERAL,
+        TemplateCategory.QC_BATCH,
+    ],
+)
+def test_normalize_get_all_category_preserves_other_values(
+    category: TemplateCategory | None,
+) -> None:
+    """Test that categories without aliases remain unchanged."""
+    assert CustomTemplatesCollection._normalize_get_all_category(category=category) == category
+
+
 def test_patch_empty_when_no_set_field_differs() -> None:
     """Test that no patch operations are generated when nothing set differs."""
     existing = _property_template()
