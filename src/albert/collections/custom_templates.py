@@ -386,7 +386,7 @@ class CustomTemplatesCollection(BaseCollection):
         *,
         name: str | list[str] | None = None,
         created_by: str | None = None,
-        category: TemplateCategory | None = None,
+        category: TemplateCategory | str | None = None,
         start_key: str | None = None,
         max_items: int | None = None,
     ) -> Iterator[CustomTemplate]:
@@ -408,8 +408,9 @@ class CustomTemplatesCollection(BaseCollection):
             Filter by template name(s).
         created_by : str, optional
             Filter by creator ID.
-        category : TemplateCategory, optional
-            Filter by template category.
+        category : TemplateCategory or str, optional
+            Filter by template category. ``"Property Task"`` and ``"Batch Task"``
+            are accepted as aliases for ``"Property"`` and ``"Batch"``.
         start_key : str, optional
             Provide the ``lastKey`` from a previous request to resume pagination.
         max_items : int, optional
