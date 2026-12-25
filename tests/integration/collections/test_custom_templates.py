@@ -7,6 +7,7 @@ from albert.client import Albert
 from albert.exceptions import NotFoundError
 from albert.resources.acls import ACL, AccessControlLevel
 from albert.resources.custom_templates import (
+    BatchData,
     Block,
     CustomTemplate,
     CustomTemplateSearchItem,
@@ -65,6 +66,89 @@ def test_custom_template_get_all(client: Albert, seeded_custom_templates: list[C
         expected_data_type=_CustomTemplateDataUnion,
     )
     assert len(results)
+
+
+@pytest.mark.parametrize(
+    "category",
+    [TemplateCategory.PROPERTY_LIST, "Property Task"],
+    ids=["enum", "string"],
+)
+def test_custom_template_get_all_property_task_category(
+    client: Albert, seed_prefix: str, category: TemplateCategory | str
+):
+    """Test property task category aliases match the property category."""
+    name = f"{seed_prefix}-property-list"
+    created: list[CustomTemplate] = []
+    try:
+        created = client.custom_templates.create(
+            custom_template=CustomTemplate(
+                name=name,
+                category=TemplateCategory.PROPERTY,
+                data=PropertyData(name=name),
+            )
+        )
+        template_id = created[0].id
+        canonical_results = poll_until(
+            lambda: [
+                template
+                for template in client.custom_templates.get_all(
+                    name=name, category=TemplateCategory.PROPERTY
+                )
+                if template.id == template_id
+            ]
+        )
+        alias_results = poll_until(
+            lambda: [
+                template
+                for template in client.custom_templates.get_all(name=name, category=category)
+                if template.id == template_id
+            ]
+        )
+
+        assert [template.id for template in canonical_results] == [template_id]
+        assert [template.id for template in alias_results] == [template_id]
+    finally:
+        for template in created:
+            with suppress(NotFoundError):
+                client.custom_templates.delete(id=template.id)
+
+
+def test_custom_template_get_all_batch_task_category(client: Albert, seed_prefix: str):
+    """Test the batch task category alias matches the batch category."""
+    name = f"{seed_prefix}-batch-list"
+    created: list[CustomTemplate] = []
+    try:
+        created = client.custom_templates.create(
+            custom_template=CustomTemplate(
+                name=name,
+                category=TemplateCategory.BATCH,
+                data=BatchData(name=name, batch_size_unit="g"),
+            )
+        )
+        template_id = created[0].id
+        canonical_results = poll_until(
+            lambda: [
+                template
+                for template in client.custom_templates.get_all(
+                    name=name, category=TemplateCategory.BATCH
+                )
+                if template.id == template_id
+            ]
+        )
+        alias_results = poll_until(
+            lambda: [
+                template
+                for template in client.custom_templates.get_all(name=name, category="Batch Task")
+                if template.id == template_id
+            ]
+        )
+
+        assert [template.id for template in canonical_results] == [template_id]
+        assert [template.id for template in alias_results] == [template_id]
+    finally:
+        for template in created:
+            with suppress(NotFoundError):
+                client.custom_templates.delete(id=template.id)
 
 
 def test_custom_template_search(client: Albert, seeded_custom_templates: list[CustomTemplate]):

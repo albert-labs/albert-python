@@ -131,6 +131,44 @@ def test_fold_tags_into_data_noops_without_data_section() -> None:
     assert [t.id for t in template.tags] == ["TAG1"]
 
 
+_GET_ALL_CATEGORY_EXPECTATIONS = {
+    TemplateCategory.PROPERTY_LIST: TemplateCategory.PROPERTY,
+    TemplateCategory.PROPERTY: TemplateCategory.PROPERTY,
+    TemplateCategory.BATCH: TemplateCategory.BATCH,
+    TemplateCategory.SHEET: TemplateCategory.SHEET,
+    TemplateCategory.NOTEBOOK: TemplateCategory.NOTEBOOK,
+    TemplateCategory.GENERAL: TemplateCategory.GENERAL,
+    TemplateCategory.QC_BATCH: TemplateCategory.QC_BATCH,
+}
+
+
+@pytest.mark.parametrize(
+    ("category", "expected"),
+    [
+        pytest.param("Property Task", TemplateCategory.PROPERTY, id="property-task"),
+        pytest.param("Batch Task", TemplateCategory.BATCH, id="batch-task"),
+    ],
+)
+def test_normalize_get_all_category_maps_task_label_strings(
+    category: str, expected: TemplateCategory
+) -> None:
+    """Test that task category label strings map to their list categories."""
+    assert CustomTemplatesCollection._normalize_get_all_category(category=category) == expected
+
+
+@pytest.mark.parametrize("category", list(TemplateCategory))
+def test_normalize_get_all_category_handles_every_enum(category: TemplateCategory) -> None:
+    """Test that every template category has explicit list behavior."""
+    expected = _GET_ALL_CATEGORY_EXPECTATIONS[category]
+
+    assert CustomTemplatesCollection._normalize_get_all_category(category=category) == expected
+
+
+def test_normalize_get_all_category_preserves_none() -> None:
+    """Test that an omitted category remains omitted."""
+    assert CustomTemplatesCollection._normalize_get_all_category(category=None) is None
+
+
 def test_patch_empty_when_no_set_field_differs() -> None:
     """Test that no patch operations are generated when nothing set differs."""
     existing = _property_template()
