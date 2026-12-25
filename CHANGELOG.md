@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.83.0](https://github.com/albert-labs/albert-python/compare/v1.82.0...v1.83.0) (2026-12-25)
+
+
+### Features
+
+* **design_spaces:** add get_inventory for a space's effective inventory ([#1050](https://github.com/albert-labs/albert-python/issues/1050)) ([37e9eec](https://github.com/albert-labs/albert-python/commit/37e9eec149c928dcde927cf8eb185c3a58188b8c))
+* **design-spaces:** add optional version to apply for conflict-safe edits ([#1051](https://github.com/albert-labs/albert-python/issues/1051)) ([ee885ef](https://github.com/albert-labs/albert-python/commit/ee885ef249bfe9770cc20b6b0f14f009e723b14f))
+
+
+### Bug Fixes
+
+* **custom-templates:** accept saved template variations ([#1045](https://github.com/albert-labs/albert-python/issues/1045)) ([e21d594](https://github.com/albert-labs/albert-python/commit/e21d594701a737593ce711deef4ae3028baebf4d))
+* **inventory:** preserve omitted metadata keys on update ([#1059](https://github.com/albert-labs/albert-python/issues/1059)) ([5ead766](https://github.com/albert-labs/albert-python/commit/5ead766d7da155ab0c3498c0d75c8a75c9ab2811))
+* **inventory:** save CAS classification on create and warn when missing ([#1022](https://github.com/albert-labs/albert-python/issues/1022)) ([4b6d6f4](https://github.com/albert-labs/albert-python/commit/4b6d6f4d2f7025f2db8b22a5a1bc801f07670db0))
+* **product-design:** accept a single functionValue string in unpacked products ([#1042](https://github.com/albert-labs/albert-python/issues/1042)) ([8d1165b](https://github.com/albert-labs/albert-python/commit/8d1165badf3b7b434032242cc504b56be4aa9e33))
+* **tasks:** send batch size changes for kept inventory items on task update (AI-3368) ([#1043](https://github.com/albert-labs/albert-python/issues/1043)) ([fd8b8b9](https://github.com/albert-labs/albert-python/commit/fd8b8b9d5883d42bd10ae70834c3e2ae4e44d18b))
+
+
+### Documentation
+
+* **agents:** align docstring example with wording rules ([#1062](https://github.com/albert-labs/albert-python/issues/1062)) ([8a0e14e](https://github.com/albert-labs/albert-python/commit/8a0e14e53993f4f694203ef9f7d7b01eb01743a2))
+* **data-templates:** document calculation expression rules ([#1058](https://github.com/albert-labs/albert-python/issues/1058)) ([07b9baa](https://github.com/albert-labs/albert-python/commit/07b9baa91d5afb8bb4fc87939dd40266cc6f799b))
+* **property-data:** document bulk write value limit ([#1057](https://github.com/albert-labs/albert-python/issues/1057)) ([eeef35b](https://github.com/albert-labs/albert-python/commit/eeef35b481e1da0856a71c55c1488eadb53521c1))
+
 ## [1.82.0](https://github.com/albert-labs/albert-python/compare/v1.81.2...v1.82.0) (2026-12-18)
 
 
