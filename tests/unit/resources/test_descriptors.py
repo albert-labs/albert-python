@@ -8,6 +8,7 @@ from albert.resources.descriptors import (
     DescriptorValue,
     IntegerDescriptorValue,
     IntegerListDescriptorValue,
+    MixtureComponent,
     NumericDescriptorValue,
     NumericListDescriptorValue,
     StringDescriptorValue,
@@ -123,3 +124,10 @@ def test_descriptor_value_rejects_an_unknown_tag() -> None:
         DescriptorValue.model_validate(
             {"name": "MolecularWeight", "value": {"type": "matrix", "value": 1}}
         )
+
+
+@pytest.mark.parametrize("weight", [float("inf"), float("nan"), 0, -1])
+def test_mixture_component_rejects_a_non_finite_or_non_positive_weight(weight: float) -> None:
+    """Test that a weight must be a finite positive number, so the request can be sent."""
+    with pytest.raises(ValidationError):
+        MixtureComponent(smiles="CCO", weight=weight)
