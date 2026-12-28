@@ -443,6 +443,44 @@ class SmartDatasetTargetBest(BaseAlbertModel):
     """The sample's mean value."""
 
 
+class SmartDatasetTargetReach(str, Enum):
+    """Whether a target's past samples reach its goal.
+
+    Attributes
+    ----------
+    IN_REACH : str
+        At least one past sample meets the goal.
+    NEARLY_IN_REACH : str
+        No past sample meets the goal, but the best past value is within 20% of the
+        target's historical range from it.
+    OUT_OF_REACH : str
+        The best past value misses the goal by more than 20% of the historical range,
+        or no past sample's value is in the goal's set.
+    NOT_ASSESSED : str
+        The goal was not assessed: no goal, a text equals goal, no samples, or no gap.
+
+    An in-set goal reads only ``IN_REACH`` (a past sample's value is in the set) or
+    ``OUT_OF_REACH`` (none is): there is no gap to measure, so it is never nearly in
+    reach and carries no proposed objective.
+    """
+
+    IN_REACH = "in_reach"
+    NEARLY_IN_REACH = "nearly_in_reach"
+    OUT_OF_REACH = "out_of_reach"
+    NOT_ASSESSED = "not_assessed"
+
+
+class SmartDatasetProposedObjective(BaseAlbertModel):
+    """A proposed, more conservative goal for an out-of-reach target."""
+
+    operator: Literal["gt", "gte", "lt", "lte"]
+    """The goal's operator: the same as the target's at least (``gt``, ``gte``) or at most
+    (``lt``, ``lte``) goal."""
+
+    value: float
+    """The proposed goal value: 10% past the best past value, rounded toward it."""
+
+
 class SmartDatasetTargetSummaryEntry(BaseAlbertModel):
     """How one target's samples compare to its goal."""
 
@@ -478,6 +516,14 @@ class SmartDatasetTargetSummaryEntry(BaseAlbertModel):
 
     relative_gap: float | None = Field(default=None)
     """``gap`` divided by ``stats.range``. ``None`` when the range is 0 or ``gap`` is ``None``."""
+
+    reach: SmartDatasetTargetReach | str | None = Field(union_mode="left_to_right", default=None)
+    """Whether the target's past samples reach its goal. ``None`` on summaries from before
+    this field existed; a reach this version does not know yet is kept as plain text."""
+
+    proposed_objective: SmartDatasetProposedObjective | None = Field(default=None)
+    """A proposed, more conservative goal. Set only for an out-of-reach at least
+    (``gt``/``gte``) or at most (``lt``/``lte``) goal; ``None`` otherwise."""
 
 
 class SmartDatasetMeetsAllTargets(BaseAlbertModel):

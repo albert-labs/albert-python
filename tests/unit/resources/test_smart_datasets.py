@@ -21,8 +21,10 @@ from albert.resources.smart_datasets import (
     SmartDatasetMeasureOptions,
     SmartDatasetNumericValue,
     SmartDatasetObjectiveSource,
+    SmartDatasetProposedObjective,
     SmartDatasetScope,
     SmartDatasetTargetAssociations,
+    SmartDatasetTargetReach,
     SmartDatasetTargetSummary,
     SmartDatasetVariableDataType,
 )
@@ -105,6 +107,8 @@ SUMMARY = {
             "best": {"identifier": "INV1#LOT2#WFL3", "value": 88.4},
             "gap": -3.4,
             "relative_gap": -0.124,
+            "reach": "in_reach",
+            "proposed_objective": None,
         },
         "TAR2": {
             "objective": {"operator": "in-set", "value": ["ENM1"], "source": "target"},
@@ -116,6 +120,8 @@ SUMMARY = {
             "best": None,
             "gap": None,
             "relative_gap": None,
+            "reach": "not_assessed",
+            "proposed_objective": None,
         },
         "TAR3": {
             "objective": None,
@@ -174,6 +180,55 @@ def test_target_summary_parses_a_target_without_a_goal():
     entry = SmartDatasetTargetSummary.model_validate(SUMMARY).targets["TAR3"]
 
     assert entry.objective is None
+
+
+def test_target_summary_parses_reach_and_proposed_objective():
+    """Test that a target's reach and proposed objective parse, when present."""
+    summary = SmartDatasetTargetSummary.model_validate(SUMMARY)
+
+    assert summary.targets["TAR1"].reach == SmartDatasetTargetReach.IN_REACH
+    assert summary.targets["TAR1"].proposed_objective is None
+    assert summary.targets["TAR2"].reach == SmartDatasetTargetReach.NOT_ASSESSED
+
+
+def test_target_summary_parses_an_out_of_reach_proposal():
+    """Test that an out-of-reach target's proposed objective keeps operator and value."""
+    raw = {
+        **SUMMARY,
+        "targets": {
+            "TAR9": {
+                **SUMMARY["targets"]["TAR1"],
+                "num_meets_target": 0,
+                "reach": "out_of_reach",
+                "proposed_objective": {"operator": "gte", "value": 55},
+            }
+        },
+    }
+
+    entry = SmartDatasetTargetSummary.model_validate(raw).targets["TAR9"]
+
+    assert entry.reach == SmartDatasetTargetReach.OUT_OF_REACH
+    assert entry.proposed_objective == SmartDatasetProposedObjective(operator="gte", value=55)
+
+
+def test_target_summary_without_reach_fields_parses_as_none():
+    """Test that a summary from before the reach fields still parses, as None."""
+    entry = SmartDatasetTargetSummary.model_validate(SUMMARY).targets["TAR3"]
+
+    assert entry.reach is None
+    assert entry.proposed_objective is None
+
+
+def test_target_summary_keeps_an_unknown_reach_as_text():
+    """Test that a reach this version does not know yet is kept as plain text."""
+    raw = {
+        **SUMMARY,
+        "targets": {"TAR9": {**SUMMARY["targets"]["TAR1"], "reach": "nearly_there"}},
+    }
+
+    entry = SmartDatasetTargetSummary.model_validate(raw).targets["TAR9"]
+
+    assert entry.reach == "nearly_there"
 
 
 def test_target_summary_parses_sample_values_by_kind():
