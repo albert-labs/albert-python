@@ -22,6 +22,7 @@ from albert.collections.descriptors import DescriptorCollection
 from albert.collections.design_candidate_sets import DesignCandidateSetCollection
 from albert.collections.design_candidates import DesignCandidateCollection
 from albert.collections.design_model_configs import DesignModelConfigCollection
+from albert.collections.design_model_evaluations import DesignModelEvaluationCollection
 from albert.collections.design_runs import DesignRunCollection, DesignRunV4Collection
 from albert.collections.design_spaces import DesignSpaceCollection
 from albert.collections.entity_types import EntityTypeCollection
@@ -379,6 +380,11 @@ class Albert:
     def design_model_configs(self) -> DesignModelConfigCollection:
         """Design model configs on the v4 design service."""
         return DesignModelConfigCollection(session=self.session)
+
+    @property
+    def design_model_evaluations(self) -> DesignModelEvaluationCollection:
+        """Design model evaluations on the v4 design service."""
+        return DesignModelEvaluationCollection(session=self.session)
 
     @property
     def design_spaces(self) -> DesignSpaceCollection:

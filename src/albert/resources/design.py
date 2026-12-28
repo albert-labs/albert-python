@@ -48,6 +48,8 @@ class DesignRunViolationCode(StrEnum):
     JOB_TIMEOUT = "job_timeout"
     RESULT_PERSISTENCE_FAILED = "result_persistence_failed"
     ESTIMATOR_DOWNGRADED = "estimator_downgraded"
+    METRIC_NOT_APPLICABLE = "metric_not_applicable"
+    DEGENERATE_IMPORTANCES = "degenerate_importances"
     UNKNOWN_REFERENCE = "unknown_reference"
     REFERENCE_NOT_PUBLISHED = "reference_not_published"
     UNSUPPORTED_OPERAND = "unsupported_operand"
