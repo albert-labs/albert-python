@@ -21,6 +21,7 @@ _ALBERT_PREFIXES = {
     "DesignCandidateId": "DCN",
     "DesignCandidateSetId": "DCS",
     "DesignModelConfigId": "DMC",
+    "DesignModelEvaluationId": "DME",
     "DesignRunId": "DSR",
     "DesignSpaceId": "DSP",
     "DocumentId": "DOC",
@@ -338,6 +339,13 @@ def ensure_design_model_config_id(id: str) -> str:
 
 
 DesignModelConfigId = Annotated[str, AfterValidator(ensure_design_model_config_id)]
+
+
+def ensure_design_model_evaluation_id(id: str) -> str:
+    return _ensure_uuid_albert_id(id, "DesignModelEvaluationId")
+
+
+DesignModelEvaluationId = Annotated[str, AfterValidator(ensure_design_model_evaluation_id)]
 
 
 def ensure_design_run_id(id: str) -> str:
