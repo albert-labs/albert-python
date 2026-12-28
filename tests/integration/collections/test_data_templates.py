@@ -465,37 +465,33 @@ def calculation_dt(client: Albert, seeded_data_columns: list[DataColumn], seed_p
         client.data_templates.delete(id=dt.id)
 
 
-def test_update_delete_data_column(
-    client: Albert, seeded_data_columns: list[DataColumn], seed_prefix: str
+@pytest.mark.parametrize("column_count_to_delete", [1, 2])
+def test_update_delete_data_columns(
+    client: Albert,
+    seeded_data_columns: list[DataColumn],
+    seed_prefix: str,
+    column_count_to_delete: int,
 ):
-    """Test removing a data column from a data template via update."""
+    """Test removing data columns from a data template via update."""
     dt = client.data_templates.create(
         data_template=DataTemplate(
-            name=f"{seed_prefix} - Delete Column Test",
+            name=f"{seed_prefix} - Delete Columns Test",
             data_column_values=[
                 DataColumnValue(data_column=seeded_data_columns[0]),
                 DataColumnValue(data_column=seeded_data_columns[1]),
+                DataColumnValue(data_column=seeded_data_columns[2]),
             ],
         )
     )
     try:
-        original_count = len(dt.data_column_values)
-        column_to_delete = next(
-            x for x in dt.data_column_values if x.data_column_id == seeded_data_columns[1].id
-        )
+        assert len(dt.data_column_values) > column_count_to_delete
+        kept_columns = dt.data_column_values[:-column_count_to_delete]
+        expected_column_ids = {x.data_column_id for x in kept_columns}
 
-        dt.data_column_values = [
-            x for x in dt.data_column_values if x.data_column_id != column_to_delete.data_column_id
-        ]
+        dt.data_column_values = kept_columns
         updated_dt = client.data_templates.update(data_template=dt)
 
-        assert len(updated_dt.data_column_values) == original_count - 1
-        assert column_to_delete.data_column_id not in [
-            x.data_column_id for x in updated_dt.data_column_values
-        ]
-        assert seeded_data_columns[0].id in [
-            x.data_column_id for x in updated_dt.data_column_values
-        ]
+        assert {x.data_column_id for x in updated_dt.data_column_values} == expected_column_ids
     finally:
         with suppress(NotFoundError):
             client.data_templates.delete(id=dt.id)

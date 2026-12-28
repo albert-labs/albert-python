@@ -893,19 +893,15 @@ def test_generate_data_column_patches_new_column_is_not_patched():
     assert new_cols[0].value == "30"
 
 
-def test_generate_data_column_patches_deleted_columns_emit_one_op_each():
-    """Test that each deleted column emits its own single-sequence delete op.
-
-    The backend only accepts one "datacolumns" delete op per sequence per
-    request, so deletions must never be batched into a single oldValue list.
-    """
+def test_generate_data_column_patches_deleted_columns_emit_one_combined_op():
+    """Test that deleted columns emit one delete op containing every sequence."""
     initial = [_dc(sequence="1"), _dc(sequence="2")]
 
     patches, _, _ = generate_data_column_patches(initial, [])
 
-    delete_ops = [p for p in patches if p.attribute == "datacolumns"]
-    assert len(delete_ops) == 2
-    assert {tuple(op.old_value) for op in delete_ops} == {("1",), ("2",)}
+    assert patches == [
+        DTPatchDatum(operation="delete", attribute="datacolumns", oldValue=["1", "2"])
+    ]
 
 
 def test_generate_data_column_patches_unchanged_column_emits_nothing():
