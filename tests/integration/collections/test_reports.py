@@ -101,7 +101,6 @@ def test_run_report_lists_an_item_with_its_minimum(client: Albert, seed_prefix: 
         return [row for row in rows if row.get("Inventory Name") == item.name]
 
     try:
-        # create_many sends minimums in the shape the API accepts; create does not yet.
         (item,) = client.inventory.create_many(
             inventory_items=[
                 InventoryItem(

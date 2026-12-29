@@ -55,6 +55,7 @@ from albert.utils.instructions import (
 from albert.utils.inventory import (
     _build_bulk_create_item_payload,
     _build_cas_patch_operations,
+    _build_minimum_patch_operations,
     _offset_bulk_result_indices,
     _split_bulk_create_results,
     _split_bulk_patch_operations,
@@ -140,7 +141,7 @@ class InventoryCollection(BaseCollection):
     update(inventory_item) -> InventoryItem
         Update an existing item.
     update_many(inventory_items) -> list[InventoryItem]
-        Update multiple items, fetching current state in one batched call.
+        Update multiple items.
     delete(id) -> None
         Delete an item by its ID.
     reactivate(id) -> InventoryItem
@@ -614,9 +615,15 @@ class InventoryCollection(BaseCollection):
         response = self.session.get(url)
         return InventoryItem(**response.json())
 
+    @staticmethod
+    def _deserialize_bulk_inventory_item(item: dict[str, Any]) -> InventoryItem:
+        if not item.get("Minimum"):
+            item = {key: value for key, value in item.items() if key != "Minimum"}
+        return InventoryItem(**item)
+
     @validate_call
     def get_by_ids(self, *, ids: list[InventoryId]) -> list[InventoryItem]:
-        """Get multiple fully populated inventory items by their IDs.
+        """Get multiple inventory items by their IDs.
 
         Arbitrarily long ID lists are supported. Items not found are omitted
         from the result, and a warning lists the IDs that were skipped.
@@ -648,7 +655,9 @@ class InventoryCollection(BaseCollection):
                 # Missing IDs are dropped unless the whole batch is missing, which is
                 # reported as not found; omit it like any other missing ID.
                 continue
-            inventory.extend([InventoryItem(**item) for item in response.json()["Items"]])
+            inventory.extend(
+                [self._deserialize_bulk_inventory_item(item) for item in response.json()["Items"]]
+            )
 
         found = {item.id if item.id.startswith("INV") else f"INV{item.id}" for item in inventory}
         skipped = [item_id for item_id in dict.fromkeys(ids) if item_id not in found]
@@ -1859,7 +1868,7 @@ class InventoryCollection(BaseCollection):
             Request data for the PATCH operation.
         """
 
-        _updatable_attributes_special = {"company", "tags", "cas", "acls"}
+        _updatable_attributes_special = {"company", "tags", "cas", "acls", "minimum"}
         if updated.metadata:
             updated = updated.model_copy(
                 update={"metadata": {**(existing.metadata or {}), **updated.metadata}}
@@ -1878,7 +1887,12 @@ class InventoryCollection(BaseCollection):
                 continue
             old_value = getattr(existing, attribute)
             new_value = getattr(updated, attribute)
-            if attribute == "cas":
+            if attribute == "minimum":
+                minimum_operations = _build_minimum_patch_operations(
+                    existing=old_value, updated=new_value
+                )
+                payload["data"].extend(minimum_operations)
+            elif attribute == "cas":
                 cas_operations = _build_cas_patch_operations(existing=old_value, updated=new_value)
                 payload["data"].extend(cas_operations)
             elif attribute == "acls":
@@ -2048,8 +2062,9 @@ class InventoryCollection(BaseCollection):
         Notes
         -----
         The following fields can be updated: ``acls``, ``alias``, ``company``,
-        ``description``, ``is_formula_override``, ``metadata``, ``name``,
-        ``security_class``, ``tags``, ``unit_category``.
+        ``description``, ``is_formula_override``, ``metadata``, ``minimum``, ``name``,
+        ``security_class``, ``tags``, ``unit_category``. Minimums are matched by
+        Location. Set ``minimum`` to ``None`` or ``[]`` to clear all Locations.
         Note that ``unit_category`` cannot be changed to or from ``volume``,
         and ``density`` is fixed at creation.
         On individual CAS entries (via ``cas``): ``min``, ``max``, ``target``,
@@ -2131,10 +2146,7 @@ class InventoryCollection(BaseCollection):
     def update_many(self, *, inventory_items: list[InventoryItem]) -> list[InventoryItem]:
         """Update multiple inventory items.
 
-        Same per-item semantics as [`update`][albert.collections.inventory.InventoryCollection.update],
-        but the current state of all items is fetched up front in batched calls
-        and the updated items are re-fetched the same way, so updating N items
-        avoids N individual read round-trips.
+        Same per-item semantics as [`update`][albert.collections.inventory.InventoryCollection.update].
 
         !!! example
             ```python
@@ -2178,13 +2190,16 @@ class InventoryCollection(BaseCollection):
         if not inventory_items:
             return []
         ids = [item.id for item in inventory_items]
+        minimum_item_ids = {
+            item.id for item in inventory_items if "minimum" in item.model_fields_set
+        }
         existing_by_id = {item.id: item for item in self.get_by_ids(ids=ids)}
         patch_payloads = []
         for inventory_item in inventory_items:
             if "tags" in inventory_item.model_fields_set and inventory_item.tags:
                 inventory_item.tags = resolve_tags(session=self.session, tags=inventory_item.tags)
             current_object = existing_by_id.get(inventory_item.id)
-            if current_object is None:
+            if current_object is None or inventory_item.id in minimum_item_ids:
                 # Raises NotFoundError, matching update() on an unknown ID.
                 current_object = self.get_by_id(id=inventory_item.id)
             patch_payloads.append(
@@ -2196,7 +2211,10 @@ class InventoryCollection(BaseCollection):
                 )
             )
         self._apply_inventory_patch_payloads(patch_payloads=patch_payloads)
-        return self.get_by_ids(ids=ids)
+        updated_by_id = {item.id: item for item in self.get_by_ids(ids=ids)}
+        for inventory_id in minimum_item_ids:
+            updated_by_id[inventory_id] = self.get_by_id(id=inventory_id)
+        return list(updated_by_id.values())
 
     @validate_call
     def get_instructions(
