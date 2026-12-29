@@ -22,11 +22,6 @@ ignore_in_ten0 = pytest.mark.skip(
     reason="Design functionality is not available in the TEN0 test environment.",
 )
 
-names_not_on_dev = pytest.mark.xfail(
-    strict=False,
-    reason="The names read is not yet available in dev (ML-2394). Remove the marker once it deploys.",
-)
-
 
 def _create_published_config(
     client: Albert, parent_id: str, dataset: SmartDataset
@@ -207,7 +202,6 @@ def test_get_predictions_returns_held_out_rows_once_complete(
 
 
 @ignore_in_ten0
-@names_not_on_dev
 def test_get_names_resolves_every_id_the_record_mentions(
     client: Albert, seeded_projects: list[Project], seeded_smart_dataset: SmartDataset
 ) -> None:
