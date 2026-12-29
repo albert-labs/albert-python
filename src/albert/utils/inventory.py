@@ -4,7 +4,7 @@ from typing import Any
 
 from albert.core.shared.models.base import BaseResource, EntityLink
 from albert.core.utils import find_stack_level
-from albert.resources.inventory import CasAmount, InventoryItem
+from albert.resources.inventory import CasAmount, InventoryItem, InventoryMinimum
 
 
 def _cas_identifier(cas_amount: CasAmount) -> str | None:
@@ -434,5 +434,46 @@ def _build_cas_patch_operations(
                 updated=updated_lookup[identifier],
             )
         )
+
+    return operations
+
+
+def _build_minimum_patch_operations(
+    *,
+    existing: list[InventoryMinimum] | None,
+    updated: list[InventoryMinimum] | None,
+) -> list[dict[str, Any]]:
+    """Build per-location operations for changed inventory minimums."""
+    existing_by_location = {minimum.id: minimum for minimum in existing or []}
+    updated_by_location = {minimum.id: minimum for minimum in updated or []}
+
+    operations: list[dict[str, Any]] = []
+    for location_id, updated_minimum in updated_by_location.items():
+        existing_minimum = existing_by_location.get(location_id)
+        if existing_minimum is None:
+            operations.append(
+                {
+                    "attribute": "minimum",
+                    "entityId": location_id,
+                    "operation": "add",
+                    "newValue": str(updated_minimum.minimum),
+                }
+            )
+        elif existing_minimum.minimum != updated_minimum.minimum:
+            operations.append(
+                {
+                    "attribute": "minimum",
+                    "entityId": location_id,
+                    "operation": "update",
+                    "oldValue": str(existing_minimum.minimum),
+                    "newValue": str(updated_minimum.minimum),
+                }
+            )
+
+    for location_id in existing_by_location:
+        if location_id not in updated_by_location:
+            operations.append(
+                {"attribute": "minimum", "entityId": location_id, "operation": "delete"}
+            )
 
     return operations

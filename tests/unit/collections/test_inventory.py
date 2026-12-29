@@ -22,7 +22,12 @@ from albert.exceptions import AlbertHTTPError, AlbertPartialError
 from albert.resources.acls import ACL, AccessControlLevel
 from albert.resources.cas import Cas
 from albert.resources.companies import Company
-from albert.resources.inventory import CasAmount, InventoryCategory, InventoryItem
+from albert.resources.inventory import (
+    CasAmount,
+    InventoryCategory,
+    InventoryItem,
+    InventoryMinimum,
+)
 from albert.resources.locations import Location
 from albert.resources.storage_locations import StorageLocationFilter
 from albert.resources.tags import Tag
@@ -137,6 +142,110 @@ def test_unchanged_scalar_attribute_emits_no_op(offline_session) -> None:
     """Test that an unchanged scalar attribute emits no patch operation."""
     existing = _item(description="same")
     updated = _item(description="same")
+
+    payload = _collection(offline_session)._generate_inventory_patch_payload(
+        existing=existing, updated=updated
+    )
+
+    assert payload["data"] == []
+
+
+# --- per-location minimums ---
+
+
+def test_unset_minimum_emits_no_op(offline_session) -> None:
+    """Test that an unset minimum leaves existing location values untouched."""
+    existing = _item(minimum=[InventoryMinimum(id="LOC1", minimum=10)])
+    updated = _item()
+
+    payload = _collection(offline_session)._generate_inventory_patch_payload(
+        existing=existing, updated=updated
+    )
+
+    assert payload["data"] == []
+
+
+def test_added_minimum_emits_add(offline_session) -> None:
+    """Test that a new location minimum emits an add operation."""
+    existing = _item(minimum=[])
+    updated = _item(minimum=[InventoryMinimum(id="LOC1", minimum=10)])
+
+    payload = _collection(offline_session)._generate_inventory_patch_payload(
+        existing=existing, updated=updated
+    )
+
+    assert payload["data"] == [
+        {
+            "attribute": "minimum",
+            "entityId": "LOC1",
+            "operation": "add",
+            "newValue": "10.0",
+        }
+    ]
+
+
+def test_changed_minimum_emits_update(offline_session) -> None:
+    """Test that a changed location minimum emits an update with both values."""
+    existing = _item(minimum=[InventoryMinimum(id="LOC1", minimum=10)])
+    updated = _item(minimum=[InventoryMinimum(id="LOC1", minimum=15)])
+
+    payload = _collection(offline_session)._generate_inventory_patch_payload(
+        existing=existing, updated=updated
+    )
+
+    assert payload["data"] == [
+        {
+            "attribute": "minimum",
+            "entityId": "LOC1",
+            "operation": "update",
+            "oldValue": "10.0",
+            "newValue": "15.0",
+        }
+    ]
+
+
+def test_removed_minimum_emits_delete(offline_session) -> None:
+    """Test that removing one location minimum leaves the other locations unchanged."""
+    existing = _item(
+        minimum=[
+            InventoryMinimum(id="LOC1", minimum=10),
+            InventoryMinimum(id="LOC2", minimum=20),
+        ]
+    )
+    updated = _item(minimum=[InventoryMinimum(id="LOC2", minimum=20)])
+
+    payload = _collection(offline_session)._generate_inventory_patch_payload(
+        existing=existing, updated=updated
+    )
+
+    assert payload["data"] == [{"attribute": "minimum", "entityId": "LOC1", "operation": "delete"}]
+
+
+@pytest.mark.parametrize("updated_minimum", [None, []], ids=["none", "empty-list"])
+def test_explicitly_empty_minimum_deletes_all_locations(offline_session, updated_minimum) -> None:
+    """Test that explicitly clearing minimums deletes every existing location."""
+    existing = _item(
+        minimum=[
+            InventoryMinimum(id="LOC1", minimum=10),
+            InventoryMinimum(id="LOC2", minimum=20),
+        ]
+    )
+    updated = _item(minimum=updated_minimum)
+
+    payload = _collection(offline_session)._generate_inventory_patch_payload(
+        existing=existing, updated=updated
+    )
+
+    assert payload["data"] == [
+        {"attribute": "minimum", "entityId": "LOC1", "operation": "delete"},
+        {"attribute": "minimum", "entityId": "LOC2", "operation": "delete"},
+    ]
+
+
+def test_unchanged_minimum_emits_no_op(offline_session) -> None:
+    """Test that unchanged location minimums emit no operations."""
+    existing = _item(minimum=[InventoryMinimum(id="LOC1", minimum=10)])
+    updated = _item(minimum=[InventoryMinimum(id="LOC1", minimum=10)])
 
     payload = _collection(offline_session)._generate_inventory_patch_payload(
         existing=existing, updated=updated
@@ -1186,6 +1295,29 @@ _NOT_FOUND = {"errors": [{"msg": "No Record Found"}]}
 
 def _ids_item(item_id: str) -> dict:
     return {"albertId": item_id, "name": item_id, "category": "RawMaterials"}
+
+
+@responses.activate
+def test_get_by_ids_empty_minimum_is_not_marked_as_set(offline_session) -> None:
+    """Test that an empty bulk minimum does not become an explicit clear operation."""
+    item = {**_ids_item("INVA1"), "Minimum": []}
+    responses.get(_IDS_URL, json={"Items": [item]})
+
+    result = InventoryCollection(session=offline_session).get_by_ids(ids=["INVA1"])
+
+    assert result[0].minimum is None
+    assert "minimum" not in result[0].model_fields_set
+
+
+@responses.activate
+def test_get_by_ids_deserializes_populated_minimum(offline_session) -> None:
+    """Test that populated bulk minimums are preserved when available."""
+    item = {**_ids_item("INVA1"), "Minimum": [{"id": "LOC1", "minimum": 10}]}
+    responses.get(_IDS_URL, json={"Items": [item]})
+
+    result = InventoryCollection(session=offline_session).get_by_ids(ids=["INVA1"])
+
+    assert result[0].minimum == [InventoryMinimum(id="LOC1", minimum=10)]
 
 
 @responses.activate

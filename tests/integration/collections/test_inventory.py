@@ -18,6 +18,7 @@ from albert.resources.facet import FacetItem, FacetValue
 from albert.resources.inventory import (
     CasAmount,
     InventoryItem,
+    InventoryMinimum,
     InventoryUnitCategory,
 )
 from albert.resources.lots import Lot
@@ -37,6 +38,11 @@ def assert_valid_inventory_items(returned_list: list[InventoryItem]):
         assert isinstance(item, InventoryItem)
         assert isinstance(item.name, (str | None))
         assert isinstance(item.id, str)
+
+
+def _minimums_by_location(item: InventoryItem) -> dict[str, float]:
+    assert item.minimum is not None
+    return {minimum.id: minimum.minimum for minimum in item.minimum}
 
 
 def test_inventory_get_all_with_pagination(client: Albert, seeded_inventory: list[InventoryItem]):
@@ -742,6 +748,76 @@ def test_create_volume_inventory_item(
     finally:
         with suppress(NotFoundError, BadRequestError):
             client.inventory.delete(id=created.id)
+
+
+def test_inventory_minimum_create_read_and_update(
+    client: Albert,
+    seed_prefix: str,
+    seeded_companies: list[Company],
+    seeded_locations,
+):
+    """Test creating, reading, updating, and clearing per-location minimums."""
+    first_location = seeded_locations[0]
+    second_location = seeded_locations[1]
+    created = None
+    try:
+        created = client.inventory.create(
+            inventory_item=InventoryItem(
+                name=f"{seed_prefix} - Minimums {uuid4()}",
+                category=InventoryCategory.RAW_MATERIALS,
+                security_class=SecurityClass.SHARED,
+                company=seeded_companies[0],
+                minimum=[
+                    InventoryMinimum(id=first_location.id, minimum=10),
+                    InventoryMinimum(id=second_location.id, minimum=20),
+                ],
+            ),
+            avoid_duplicates=False,
+        )
+        initial_minimums = {first_location.id: 10.0, second_location.id: 20.0}
+        assert _minimums_by_location(created) == initial_minimums
+
+        fetched = client.inventory.get_by_id(id=created.id)
+        assert _minimums_by_location(fetched) == initial_minimums
+
+        bulk_fetched = client.inventory.get_by_ids(ids=[created.id])[0]
+        bulk_fetched.description = "Preserve stored minimums"
+        preserved = client.inventory.update(inventory_item=bulk_fetched)
+        assert preserved.description == "Preserve stored minimums"
+        assert _minimums_by_location(preserved) == initial_minimums
+
+        preserved.minimum = [
+            InventoryMinimum(id=first_location.id, minimum=15),
+            InventoryMinimum(id=second_location.id, minimum=25),
+        ]
+        updated = client.inventory.update_many(inventory_items=[preserved])[0]
+        updated_minimums = {first_location.id: 15.0, second_location.id: 25.0}
+        assert _minimums_by_location(updated) == updated_minimums
+        assert _minimums_by_location(client.inventory.get_by_id(id=created.id)) == (
+            updated_minimums
+        )
+
+        updated.minimum = [InventoryMinimum(id=second_location.id, minimum=25)]
+        removed = client.inventory.update(inventory_item=updated)
+        assert _minimums_by_location(removed) == {second_location.id: 25.0}
+
+        removed.minimum = [
+            InventoryMinimum(id=first_location.id, minimum=30),
+            InventoryMinimum(id=second_location.id, minimum=25),
+        ]
+        readded = client.inventory.update(inventory_item=removed)
+        assert _minimums_by_location(readded) == {
+            first_location.id: 30.0,
+            second_location.id: 25.0,
+        }
+
+        readded.minimum = None
+        cleared = client.inventory.update(inventory_item=readded)
+        assert cleared.minimum == []
+    finally:
+        if created is not None:
+            with suppress(NotFoundError, BadRequestError):
+                client.inventory.delete(id=created.id)
 
 
 def test_create_saves_cas_classification(

@@ -383,7 +383,7 @@ class InventoryItem(BaseTaggedResource):
     company: SerializeAsEntityLink[Company] | None = Field(default=None, alias="Company")
     """The manufacturing Company associated with the item (links to the Company collection). Accepts a [`Company`][albert.resources.companies.Company] or a name string; a string is turned into a Company that is first-or-created on save."""
 
-    minimum: list[InventoryMinimum] | None = Field(default=None)  # To do
+    minimum: list[InventoryMinimum] | None = Field(default=None, alias="Minimum")
     """Per-Location reorder thresholds for the item. See [`InventoryMinimum`][albert.resources.inventory.InventoryMinimum]."""
 
     alias: str | None = Field(default=None)

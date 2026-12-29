@@ -192,6 +192,26 @@ def test_inventory_minimum_matching_id_and_location_is_accepted():
     assert minimum.id == "LOC1"
 
 
+def test_inventory_item_minimum_round_trips_wire_format():
+    """Test that inventory minimums serialize and parse using the platform field name."""
+    item = InventoryItem(
+        category=InventoryCategory.RAW_MATERIALS,
+        minimum=[InventoryMinimum(id="LOC1", minimum=10)],
+    )
+
+    dumped = item.model_dump(by_alias=True, mode="json", exclude_none=True)
+    parsed = InventoryItem.model_validate(
+        {
+            "category": "RawMaterials",
+            "Minimum": [{"id": "LOC1", "name": "Boston Lab", "minimum": 10}],
+        }
+    )
+
+    assert dumped["Minimum"] == [{"id": "LOC1", "minimum": 10.0}]
+    assert "minimum" not in dumped
+    assert parsed.minimum == item.minimum
+
+
 def test_inventory_company_string_is_coerced_to_company():
     """Test that a bare company name string is coerced into a Company object."""
     item = InventoryItem(name="Test", category=InventoryCategory.RAW_MATERIALS, company="Acme")
