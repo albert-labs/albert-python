@@ -172,8 +172,9 @@ class EvaluationCalibration(BaseAlbertModel):
     """Uncertainty calibration of the predictive distribution. Numeric targets only."""
 
     coverage1_sigma: float = Field(alias="coverage1Sigma")
-    """Share of held-out actuals within one predicted standard deviation; about
-    ``0.68`` when calibrated."""
+    """Share of held-out actuals inside the central 68.27% predictive interval (the
+    ±1 sigma band of a normal); about ``0.68`` when calibrated, for any predictive
+    shape."""
 
 
 class FeatureImportance(BaseAlbertModel):
@@ -233,10 +234,11 @@ class EvaluationTargetResult(BaseAlbertModel):
     """The requested metrics."""
 
     baseline: list[EvaluationMetric] | None = Field(default=None)
-    """The same metrics computed for a trivial predictor (the training-fold mean for
-    numeric targets, the majority class for categorical ones). A target whose metrics
-    look acceptable only because they match the baseline has no signal. Absent on
-    records written before it was captured."""
+    """Categorical targets only: the same metrics computed for the training-fold
+    majority class. On imbalanced classes a majority-class guess can score well, so a
+    target whose metrics only match the baseline has no signal. Absent on numeric
+    targets, where ``r2_unclipped`` and ``amp`` already compare the model with
+    predicting the mean, and on records written before it was captured."""
 
     calibration: EvaluationCalibration | None = Field(default=None)
     """Uncertainty calibration. Numeric targets only; absent otherwise and on records
@@ -278,7 +280,8 @@ class PredictionRow(BaseAlbertModel):
     """The predicted value, in the same shape as ``actual``."""
 
     uncertainty: float | None = Field(default=None)
-    """Predictive standard deviation. Numeric rows only."""
+    """Predictive spread: the standard deviation for a normal predictive, the
+    normal-equivalent IQR/1.349 otherwise. Numeric rows only."""
 
     probability: float | None = Field(default=None)
     """Probability of the predicted class. Categorical rows only."""
