@@ -134,8 +134,32 @@ def test_task_template_data_drops_inventory_rows_without_ids(model_class, catego
     assert data.inventories[0].batch_size == 2
 
 
-def test_inventory_edit_with_values_but_no_id_is_rejected() -> None:
-    """Test that an invalid inventory edit cannot silently clear the stored rows."""
+@pytest.mark.parametrize(
+    ("model_class", "category"),
+    [
+        (PropertyData, "Property"),
+        (BatchData, "Batch"),
+        (QCBatchData, "BatchWithQC"),
+    ],
+)
+def test_task_template_data_keeps_inventory_rows_with_values_but_no_id(model_class, category):
+    """Test that an inventory row with a batch size and no item keeps its batch size."""
+    data = model_class.model_validate(
+        {
+            "category": category,
+            "Inventories": [{"batchSize": 5}, {"id": "INV123", "batchSize": 2}],
+        }
+    )
+
+    assert [(row.id, row.batch_size) for row in data.inventories] == [(None, 5), ("INV123", 2)]
+    assert data.model_dump(mode="json", by_alias=True, exclude_none=True)["Inventories"] == [
+        {"batchSize": 5.0},
+        {"id": "INV123", "batchSize": 2.0},
+    ]
+
+
+def test_inventory_edit_with_values_but_no_id_is_kept() -> None:
+    """Test that an inventory edit with a batch size and no item replaces the rows, not clears them."""
     template = CustomTemplate.model_validate(
         {
             "name": "tpl",
@@ -147,10 +171,9 @@ def test_inventory_edit_with_values_but_no_id_is_rejected() -> None:
         }
     )
 
-    with pytest.raises(ValidationError):
-        template.data.inventories = [{"batchSize": 2}]
+    template.data.inventories = [{"batchSize": 2}]
 
-    assert [inventory.id for inventory in template.data.inventories] == ["INV123"]
+    assert [(row.id, row.batch_size) for row in template.data.inventories] == [(None, 2)]
 
 
 def test_data_template_inventory_wraps_a_single_sheet_id():

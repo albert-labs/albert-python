@@ -33,6 +33,9 @@ class CustomTemplateInventoryLot(BaseAlbertModel):
 class DataTemplateInventory(EntityLink):
     """An inventory item reference within a custom template, with batch and lot details."""
 
+    id: str | None = None
+    """The Albert ID of the inventory item. ``None`` on a row that only presets a batch size; the item is chosen when a task is created from the template."""
+
     batch_size: float | None = Field(default=None, alias="batchSize")
     """The batch size to use for this inventory item."""
 
