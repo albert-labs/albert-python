@@ -44,6 +44,7 @@ from albert.utils.tasks import (
     added_block_modes,
     build_property_payload,
     build_quantity_used_data,
+    build_task_create_payload,
     build_task_metadata,
     check_batch_size_changes,
     child_workflow_block_ids,
@@ -113,6 +114,113 @@ def test_mirror_project_from_parent_id_accepts_lowercase_prefix():
     result = mirror_project_from_parent_id(payload=payload, parent_id="pro1")
 
     assert result == {"name": "Task", "Project": {"id": "pro1"}}
+
+
+# ---------------------------------------------------------------------------
+# build_task_create_payload
+# ---------------------------------------------------------------------------
+
+
+def test_build_task_create_payload_sends_block_workflow_ids_only():
+    """Test block workflows read with a name and category are sent by ID only."""
+    task = PropertyTask(
+        name="Task",
+        blocks=[
+            {
+                "Datatemplate": [{"id": "DAT1"}],
+                "Workflow": [{"id": "WFL2", "name": "Cure", "category": "FINAL"}],
+            }
+        ],
+    )
+
+    payload = build_task_create_payload(task=task)
+
+    assert payload == {
+        "name": "Task",
+        "category": "Property",
+        "Metadata": {},
+        "Sources": [],
+        "Blocks": [{"Datatemplate": [{"id": "DAT1"}], "Workflow": [{"id": "WFL2"}]}],
+    }
+
+
+def test_build_task_create_payload_sends_task_workflow_ids_only():
+    """Test batch task workflows read with a name and category are sent by ID only."""
+    task = BatchTask(
+        name="Batch",
+        workflows=[{"id": "WFL3", "name": "Mix", "category": "FINAL"}],
+        blocks=[
+            {"Datatemplate": [{"id": "DAT1"}], "Workflow": [Workflow(id="WFL2", name="Cure")]}
+        ],
+    )
+
+    payload = build_task_create_payload(task=task)
+
+    assert payload == {
+        "name": "Batch",
+        "category": "Batch",
+        "Metadata": {},
+        "Sources": [],
+        "Workflow": [{"id": "WFL3"}],
+        "Blocks": [{"Datatemplate": [{"id": "DAT1"}], "Workflow": [{"id": "WFL2"}]}],
+    }
+
+
+def test_build_task_create_payload_keeps_every_workflow_entry_in_order():
+    """Test both workflow entries of a task read back are still sent, in order."""
+    task = BatchTask(
+        name="Batch",
+        workflows=[
+            {"id": "WFL1", "category": "FINAL"},
+            {"id": "WFL1", "category": "INITIAL"},
+        ],
+        blocks=[
+            {
+                "Datatemplate": [{"id": "DAT1"}],
+                "Workflow": [
+                    {"id": "WFL4", "name": "Cure v2", "category": "FINAL"},
+                    {"id": "WFL2", "name": "Cure", "category": "INITIAL"},
+                ],
+            }
+        ],
+    )
+
+    payload = build_task_create_payload(task=task)
+
+    assert (payload["Workflow"], payload["Blocks"][0]["Workflow"]) == (
+        [{"id": "WFL1"}, {"id": "WFL1"}],
+        [{"id": "WFL4"}, {"id": "WFL2"}],
+    )
+
+
+def test_build_task_create_payload_links_project_parent():
+    """Test a task created under a project is linked to that project."""
+    task = PropertyTask(
+        name="Task",
+        parent_id="PRO1",
+        blocks=[{"Datatemplate": [{"id": "DAT1"}], "Workflow": [EntityLink(id="WFL1")]}],
+    )
+
+    payload = build_task_create_payload(task=task)
+
+    assert payload == {
+        "name": "Task",
+        "category": "Property",
+        "Metadata": {},
+        "Sources": [],
+        "parentId": "PRO1",
+        "Project": {"id": "PRO1"},
+        "Blocks": [{"Datatemplate": [{"id": "DAT1"}], "Workflow": [{"id": "WFL1"}]}],
+    }
+
+
+def test_build_task_create_payload_leaves_task_without_workflows_unchanged():
+    """Test a task with no workflows or blocks is sent as dumped."""
+    task = GeneralTask(name="Calibrate")
+
+    payload = build_task_create_payload(task=task)
+
+    assert payload == task.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 
 # ---------------------------------------------------------------------------

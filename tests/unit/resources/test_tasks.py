@@ -2,7 +2,9 @@
 
 import pytest
 from pydantic import ValidationError
+from pydantic_core import PydanticSerializationError
 
+from albert.core.shared.models.base import EntityLink
 from albert.resources.tasks import (
     BatchTask,
     GeneralTask,
@@ -12,6 +14,8 @@ from albert.resources.tasks import (
     TaskAdapter,
     TaskCategory,
 )
+from albert.resources.workflows import Workflow
+from albert.utils.tasks import build_task_create_payload
 
 # Mirrors GET /api/v3/tasks/multi/{id} for a reaction batch task (api-task
 # getMultiTaskById.js: reaction fields, hydrated output-lot inventory rows).
@@ -169,11 +173,11 @@ def test_block_parses_unknown_combinations_mode():
     assert task.blocks[0].combinations_mode == "future"
 
 
-def test_block_read_only_interval_fields_excluded_from_dump():
+def test_block_read_only_interval_fields_excluded_from_create_payload():
     """Test combinations mode and previous workflow never serialize into a create payload."""
     task = PropertyTask(name="Task", blocks=[CHILD_WORKFLOWS_BLOCK_PAYLOAD])
 
-    dumped = task.model_dump(mode="json", by_alias=True, exclude_none=True)
+    dumped = build_task_create_payload(task=task)
 
     assert dumped["Blocks"] == [
         {
@@ -182,3 +186,108 @@ def test_block_read_only_interval_fields_excluded_from_dump():
             "Workflow": [{"id": "WFL2"}],
         }
     ]
+
+
+# A task read from the platform lists each workflow twice: the current one (FINAL) and
+# the one the task started from (INITIAL). Both share an ID until the workflow changes.
+WORKFLOW_SLOTS_BLOCK_PAYLOAD = {
+    "id": "BLK1",
+    "Datatemplate": [{"id": "DAT1"}],
+    "Workflow": [
+        {"id": "WFL2", "name": "Cure", "category": "FINAL"},
+        {"id": "WFL2", "name": "Cure", "category": "INITIAL"},
+    ],
+}
+
+
+def test_block_dump_keeps_workflow_name_and_category():
+    """Test a block dump tells its FINAL and INITIAL workflow entries apart."""
+    task = PropertyTask(name="Task", blocks=[WORKFLOW_SLOTS_BLOCK_PAYLOAD])
+
+    dumped = task.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+    assert dumped["Blocks"] == [
+        {
+            "id": "BLK1",
+            "Datatemplate": [{"id": "DAT1"}],
+            "Workflow": [
+                {"id": "WFL2", "name": "Cure", "category": "FINAL"},
+                {"id": "WFL2", "name": "Cure", "category": "INITIAL"},
+            ],
+        }
+    ]
+
+
+def test_batch_task_dump_keeps_workflow_category():
+    """Test a batch task dump tells its FINAL and INITIAL workflow entries apart."""
+    task = BatchTask(
+        name="Batch",
+        workflows=[
+            {"id": "WFL1", "name": None, "category": "FINAL"},
+            {"id": "WFL1", "name": None, "category": "INITIAL"},
+        ],
+    )
+
+    dumped = task.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+    assert dumped["Workflow"] == [
+        {"id": "WFL1", "category": "FINAL"},
+        {"id": "WFL1", "category": "INITIAL"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("workflow", "expected"),
+    [
+        pytest.param(EntityLink(id="WFL1"), {"id": "WFL1"}, id="entity-link"),
+        pytest.param(
+            Workflow(id="WFL2", name="Cure"), {"id": "WFL2", "name": "Cure"}, id="named-workflow"
+        ),
+        pytest.param(
+            {"id": "WFL1", "name": None, "category": "FINAL"},
+            {"id": "WFL1", "category": "FINAL"},
+            id="unnamed-read-entry",
+        ),
+    ],
+)
+def test_block_dump_omits_unset_workflow_name_and_category(workflow, expected):
+    """Test a block workflow entry dumps only the name and category it has."""
+    task = PropertyTask(
+        name="Task", blocks=[{"Datatemplate": [{"id": "DAT1"}], "Workflow": [workflow]}]
+    )
+
+    dumped = task.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+    assert dumped["Blocks"][0]["Workflow"] == [expected]
+
+
+def test_block_dump_raises_for_unsaved_workflow():
+    """Test a block whose workflow has no ID cannot be dumped."""
+    task = PropertyTask(
+        name="Task",
+        blocks=[{"Datatemplate": [{"id": "DAT1"}], "Workflow": [Workflow(name="New")]}],
+    )
+
+    with pytest.raises(PydanticSerializationError, match="non-null 'id' is required"):
+        task.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
+def test_task_dump_round_trips_workflow_categories():
+    """Test a dumped task parses back with the same FINAL and INITIAL workflow entries."""
+    task = TaskAdapter.validate_python(
+        {
+            "albertId": "TASBT1",
+            "name": "Batch",
+            "category": "Batch",
+            "Workflow": [
+                {"id": "WFL1", "category": "FINAL"},
+                {"id": "WFL1", "category": "INITIAL"},
+            ],
+            "Blocks": [WORKFLOW_SLOTS_BLOCK_PAYLOAD],
+        }
+    )
+    dumped = task.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+    reparsed = TaskAdapter.validate_python(dumped)
+
+    assert (reparsed.workflows, reparsed.blocks) == (task.workflows, task.blocks)

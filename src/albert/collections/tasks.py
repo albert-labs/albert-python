@@ -79,6 +79,7 @@ from albert.utils.tasks import (
     added_block_modes,
     build_property_payload,
     build_quantity_used_data,
+    build_task_create_payload,
     build_task_metadata,
     check_batch_size_changes,
     child_workflow_block_ids,
@@ -89,7 +90,6 @@ from albert.utils.tasks import (
     get_current_workflow_id,
     interleave_task_blocks,
     map_csv_headers_to_columns,
-    mirror_project_from_parent_id,
     resolve_attachment,
     resolve_task_block,
     resolve_unassigned_task_state,
@@ -315,10 +315,7 @@ class TaskCollection(BaseCollection):
         """Create a task without generating the combinations of its blocks."""
         if task.tags:
             task.tags = resolve_tags(session=self.session, tags=task.tags)
-        payload = mirror_project_from_parent_id(
-            payload=task.model_dump(mode="json", by_alias=True, exclude_none=True),
-            parent_id=task.parent_id,
-        )
+        payload = build_task_create_payload(task=task)
         if task.assigned_to is None:
             payload["state"] = resolve_unassigned_task_state(state=task.state).value
         url = f"{self.base_path}/multi?category={task.category.value}"
@@ -407,13 +404,7 @@ class TaskCollection(BaseCollection):
             if t.tags:
                 t.tags = resolve_tags(session=self.session, tags=t.tags)
         task = tasks[0]
-        payload = [
-            mirror_project_from_parent_id(
-                payload=t.model_dump(mode="json", by_alias=True, exclude_none=True),
-                parent_id=t.parent_id,
-            )
-            for t in tasks
-        ]
+        payload = [build_task_create_payload(task=t) for t in tasks]
         for t, item in zip(tasks, payload, strict=True):
             if t.assigned_to is None:
                 item["state"] = resolve_unassigned_task_state(state=t.state).value

@@ -52,6 +52,24 @@ def mirror_project_from_parent_id(*, payload: dict, parent_id: str | None) -> di
     return payload
 
 
+def build_task_create_payload(*, task: BaseTask) -> dict[str, Any]:
+    """Build the create payload for a task, linking its workflows by ID only.
+
+    A task dump keeps each workflow's ``name`` and ``category`` so reads can tell
+    the ``"FINAL"`` and ``"INITIAL"`` entries apart. The platform rejects both keys
+    when a task is created, so the task and block workflows carry only their IDs.
+    """
+    payload = mirror_project_from_parent_id(
+        payload=task.model_dump(mode="json", by_alias=True, exclude_none=True),
+        parent_id=task.parent_id,
+    )
+    if "Workflow" in payload:
+        payload["Workflow"] = [{"id": workflow["id"]} for workflow in payload["Workflow"]]
+    for block in payload.get("Blocks", []):
+        block["Workflow"] = [{"id": workflow["id"]} for workflow in block["Workflow"]]
+    return payload
+
+
 def resolve_unassigned_task_state(*, state: TaskState | None) -> TaskState:
     """Resolve the create-time lifecycle state for a task that has no assignee.
 
