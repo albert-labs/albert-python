@@ -454,6 +454,30 @@ class DesignRunV4Collection(DesignRunCollection):
         [`create_optimization`][albert.collections.design_runs.DesignRunV4Collection.create_optimization],
         and returns the queued run.
 
+        Parameters
+        ----------
+        smart_dataset_id : SmartDatasetId
+            The smart dataset whose experiment history anchors the run.
+        name : str, optional
+            Display name for the run. A name is generated when ``None``.
+        anchor_targets : list[str], optional
+            Performance target ids; only experiments measured on every listed target
+            count as historical anchors for diversity.
+        settings : DOERunSettings, optional
+            Run sizing for space-filling sampling. See
+            [`DOERunSettings`][albert.resources.design.DOERunSettings].
+        chat_session : ChatSessionRef, optional
+            Chat session to notify when the run completes. See
+            [`ChatSessionRef`][albert.resources.chats.ChatSessionRef].
+        parent_id : ProjectId
+            The project (format ``PRO...``) that owns the run and controls access to it.
+        design_space_id : DesignSpaceId, optional
+            A published design space (format ``DSP...``) to sample from. When ``None``, a
+            space derived from the dataset is used.
+        design_model_config_id : DesignModelConfigId, optional
+            A published design model config (format ``DMC...``) to model with. When
+            ``None``, a config derived from the dataset is used.
+
         Returns
         -------
         DesignRun
@@ -498,6 +522,24 @@ class DesignRunV4Collection(DesignRunCollection):
         [`create_optimization`][albert.collections.design_runs.DesignRunV4Collection.create_optimization]
         and returns a preflight result with ``valid`` and ``violations``.
 
+        Parameters
+        ----------
+        smart_dataset_id : SmartDatasetId
+            The smart dataset used to train the surrogate model.
+        objectives : dict[TargetId, DesignObjective], optional
+            Per-target objectives for the optimization run, each carrying an optional
+            ``weight``. See [`DesignObjective`][albert.resources.design.DesignObjective].
+        settings : OptimizationRunSettings, optional
+            Run sizing for candidate generation and selection.
+        parent_id : ProjectId
+            The project (format ``PRO...``) that owns the run and controls access to it.
+        design_space_id : DesignSpaceId, optional
+            A published design space (format ``DSP...``) to sample from. When ``None``, a
+            space derived from the dataset is used.
+        design_model_config_id : DesignModelConfigId, optional
+            A published design model config (format ``DMC...``) to model with. When
+            ``None``, a config derived from the dataset is used.
+
         Returns
         -------
         DesignRunValidationResponse
@@ -541,6 +583,25 @@ class DesignRunV4Collection(DesignRunCollection):
         Takes the same arguments as
         [`create_doe`][albert.collections.design_runs.DesignRunV4Collection.create_doe]
         and returns a preflight result with ``valid`` and ``violations``.
+
+        Parameters
+        ----------
+        smart_dataset_id : SmartDatasetId
+            The smart dataset whose experiment history anchors the run.
+        anchor_targets : list[str], optional
+            Performance target ids that narrow which existing rows count as historical
+            anchors for diversity.
+        settings : DOERunSettings, optional
+            Run sizing for space-filling sampling. See
+            [`DOERunSettings`][albert.resources.design.DOERunSettings].
+        parent_id : ProjectId
+            The project (format ``PRO...``) that owns the run and controls access to it.
+        design_space_id : DesignSpaceId, optional
+            A published design space (format ``DSP...``) to sample from. When ``None``, a
+            space derived from the dataset is used.
+        design_model_config_id : DesignModelConfigId, optional
+            A published design model config (format ``DMC...``) to model with. When
+            ``None``, a config derived from the dataset is used.
 
         Returns
         -------
