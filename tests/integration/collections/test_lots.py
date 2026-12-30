@@ -84,11 +84,12 @@ def test_search_from_on_hand(client: Albert, seeded_lots: list[Lot]):
     barcode_ids = [seeded_lots[0].external_barcode_id, seeded_lots[1].external_barcode_id]
 
     # Wait for the seeded lots to become visible in search before asserting on the filter.
-    poll_until(
+    visible = poll_until(
         lambda: list(client.lots.search(external_barcode_id=barcode_ids, max_items=100)),
         predicate=lambda items: seeded_lots[0].id in {item.id for item in items},
         timeout=60.0,
     )
+    assert seeded_lots[0].id in {item.id for item in visible}
 
     # seeded_lots[0] has 90 on hand, seeded_lots[1] has 400.
     results = poll_until(
@@ -106,9 +107,6 @@ def test_search_from_on_hand(client: Albert, seeded_lots: list[Lot]):
     assert seeded_lots[0].id not in result_ids
 
 
-@pytest.mark.skip(
-    reason="SDK-286: lot search intermittently returns only a subset of seeded lots."
-)
 def test_search_by_inventory_id(client: Albert, seeded_lots: list[Lot]):
     """Test that search(inventory_id=...) matches lots by their standard parent Inventory ID."""
     seeded_ids = {lot.id for lot in seeded_lots}
