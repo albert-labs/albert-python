@@ -96,6 +96,8 @@ class SmartDataset(BaseResource):
     pointer record. A SmartDataset is not itself an input to Albert Breakthrough."""
 
     type: Literal["smart"] = "smart"
+    """Resource type marker. Always ``"smart"``."""
+
     id: SmartDatasetId | None = Field(default=None)
     """The unique identifier of the smart dataset (format ``SDT...``)."""
 

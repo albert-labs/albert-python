@@ -794,10 +794,19 @@ class PutOperation(str, Enum):
 
 class PutBlockDatum(BaseAlbertModel):
     id: str
+    """ID of the block to update or delete."""
+
     operation: PutOperation
+    """Whether the block is updated or deleted."""
+
     type: BlockType | None = Field(default=None, alias="blockType")
+    """The type of the block. Serialized as ``blockType``."""
+
     content: NotebookContent | None = Field(default=None)
+    """The content of the block. Omitted when deleting a block."""
+
     previous_block_id: str | None = Field(default=None, alias="previousBlockId")
+    """ID of the block this block follows, which sets its position in the notebook."""
 
     @model_validator(mode="after")
     def content_matches_type(self) -> PutBlockDatum:
@@ -821,6 +830,7 @@ class PutBlockDatum(BaseAlbertModel):
 
 class PutBlockPayload(BaseAlbertModel):
     data: list[PutBlockDatum]
+    """The block operations to apply to the notebook."""
 
     def model_dump(self, **kwargs) -> dict[str, Any]:
         """model_dump to ensure only top-level None attrs are removed on PutBlockDatum."""

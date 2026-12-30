@@ -156,9 +156,17 @@ class DataColumnValue(BaseResource):
 
     script: bool | None = None
     db_metadata: CurveDBMetadata | None = Field(default=None, alias="athena")
+    """Storage details of the column's curve results. Populated for curve columns."""
+
     storage_key_reference: StorageKeyReference | None = Field(default=None, alias="s3Key")
+    """Storage keys of the files attached to the column's result."""
+
     job: JobSummary | None = None
+    """Summary of the background job that processes the column's result."""
+
     csv_mapping: dict[str, str] | CSVMapping | None = Field(default=None, alias="csvMapping")
+    """Mapping of CSV headers to data column IDs used when importing the column's data."""
+
     validation: list[ValueValidation] | None = Field(default_factory=list)
     """Validation rules applied to the column value (e.g. enum options, numeric range)."""
 
@@ -175,6 +183,7 @@ class DataColumnValue(BaseResource):
         validation_alias=AliasChoices("Created", "Added"),
         serialization_alias="Added",
     )
+    """Audit information about when the column was added to the template."""
 
     @model_validator(mode="after")
     def check_for_id(self):
@@ -298,6 +307,8 @@ class CurveExample(BaseAlbertModel):
         ```"""
 
     type: Literal[DataType.CURVE] = DataType.CURVE
+    """Data type of the example. Always ``DataType.CURVE``."""
+
     mode: ImportMode = ImportMode.CSV
     """``ImportMode.CSV`` ingests the CSV directly; ``ImportMode.SCRIPT`` runs the attached script first (requires a script attachment on the column). Defaults to CSV."""
 
@@ -334,6 +345,8 @@ class ImageExample(BaseAlbertModel):
         ```"""
 
     type: Literal[DataType.IMAGE] = DataType.IMAGE
+    """Data type of the example. Always ``DataType.IMAGE``."""
+
     file_path: str | Path
     """Local path to the source image file."""
 

@@ -86,8 +86,13 @@ class PropertyDataStorageKey(BaseAlbertModel):
     """Storage references (preview, thumbnail, original) for an uploaded media file."""
 
     preview: str | None = Field(default=None)
+    """Storage key of the preview rendition of the file."""
+
     thumb: str | None = Field(default=None)
+    """Storage key of the thumbnail rendition of the file."""
+
     original: str | None = Field(default=None)
+    """Storage key of the original uploaded file."""
 
 
 class PropertyData(BaseAlbertModel):
@@ -264,9 +269,16 @@ class CustomInventoryDataColumn(BaseAlbertModel):
     """A single custom (non-task) property value stored on an inventory item."""
 
     data_column_id: DataColumnId = Field(alias="id")
+    """The data column (format `DAC...`)."""
+
     data_column_name: str = Field(alias="name")
+    """Name of the data column."""
+
     property_data: PropertyValue = Field(alias="PropertyData")
+    """The stored value for the data column."""
+
     unit: SerializeAsEntityLink[Unit] | None | dict = Field(alias="Unit", default_factory=dict)
+    """The unit the value is recorded in."""
 
 
 class CustomData(BaseAlbertModel):
@@ -287,7 +299,10 @@ class PropertyDataInventoryInformation(BaseAlbertModel):
     """The inventory item and lot a task's property data was measured against."""
 
     inventory_id: str | None = Field(alias="id", default=None)
+    """The inventory item (format `INV...`)."""
+
     lot_id: str | None = Field(alias="lotId", default=None)
+    """The lot of the inventory item (format `LOT...`)."""
 
 
 ################# Returned from GET /api/v3/propertydata ##################
@@ -672,6 +687,7 @@ class TaskPropertyValue(BaseAlbertModel):
     """A single value wrapper for a task data column result."""
 
     value: str | None = Field(default=None)
+    """The result value, as a string."""
 
 
 class ImagePropertyValue(BaseAlbertModel):
@@ -719,16 +735,25 @@ class ImagePropertyValuePayload(BaseAlbertModel):
     """Internal upload payload for an image property value (file name + storage key)."""
 
     file_name: str = Field(alias="fileName")
+    """Name of the uploaded image file."""
+
     s3_key: StorageKeyReference = Field(alias="s3Key")
+    """Storage key of the uploaded image."""
 
 
 class CurvePropertyValuePayload(BaseAlbertModel):
     """Internal upload payload for a curve property value (file, storage key, job, mapping)."""
 
     file_name: str = Field(alias="fileName")
+    """Name of the uploaded CSV file."""
+
     s3_key: StorageKeyReference = Field(alias="s3Key")
+    """Storage key of the uploaded CSV file."""
+
     job_id: str = Field(alias="jobId")
     csv_mapping: dict[str, str] = Field(alias="csvMapping")
+    """Mapping from CSV headers to curve result identifiers."""
+
     athena: CurveDBMetadata
 
 
@@ -751,6 +776,7 @@ class TaskDataColumnValue(TaskDataColumn):
     """A task data column reference paired with its value."""
 
     value: TaskPropertyValue = Field(alias="Value")
+    """The value to store for the data column. A plain string is accepted and wrapped automatically."""
 
     @field_validator("value", mode="before")
     def set_string_value(cls, v):
@@ -766,7 +792,10 @@ class TaskTrialData(BaseAlbertModel):
     """A trial's worth of task data column values for writing to a task."""
 
     trial_number: int | None = Field(alias="trialNo", default=None)
+    """The trial the values belong to."""
+
     data_columns: list[TaskDataColumnValue] = Field(alias="DataColumns", default_factory=list)
+    """The data column values recorded for the trial."""
 
 
 class InventoryDataColumn(BaseAlbertModel):
@@ -962,25 +991,45 @@ class WorkflowItem(BaseAlbertModel):
     """One parameter setpoint captured in a property data search result's workflow."""
 
     name: str
+    """Name of the parameter."""
+
     id: ParameterId
+    """The parameter (format `PRM...`)."""
+
     value: str | None = Field(default=None)
+    """The setpoint value of the parameter."""
+
     parameter_group_id: str | None = Field(default=None, alias="parameterGroupId")
     """The parameter group or data template ID (format ``PRG...`` or ``DAT...``)."""
     value_numeric: float | None = Field(default=None, alias="valueNumeric")
+    """The setpoint value as a number, when it is numeric."""
+
     unit_name: str | None = Field(default=None, alias="unitName")
+    """Name of the unit of the setpoint."""
+
     unit_id: UnitId | None = Field(default=None, alias="unitId")
+    """The unit of the setpoint (format `UNI...`)."""
 
 
 class PropertyDataResult(BaseAlbertModel):
     """The single measured result carried by a [`PropertyDataSearchItem`][albert.resources.property_data.PropertyDataSearchItem]."""
 
     value_numeric: float | None = Field(None, alias="valueNumeric")
+    """The measured value as a number, when it is numeric."""
+
     name: str
+    """Name of the data column the result was measured for."""
+
     # This is not the actual PTD id it is the DAC this result is capturing
     data_column_id: DataColumnId = Field(..., alias="id")
+    """The data column the result was measured for (format `DAC...`)."""
+
     value: str | None = None
+    """The measured value, as stored."""
+
     trial: Any = None
     value_string: str | None = Field(None, alias="valueString")
+    """The measured value as text, when it is not numeric."""
 
 
 class PropertyDataSearchItem(BaseAlbertModel):

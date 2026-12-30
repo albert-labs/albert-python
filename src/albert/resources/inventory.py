@@ -168,6 +168,7 @@ class CasAuditFieldsWithEmail(AuditFields):
     """The audit fields for a CAS resource with email"""
 
     email: str | None = Field(default=None)
+    """Email address of the user who made the change."""
 
 
 class CasAmount(BaseAlbertModel):
@@ -635,8 +636,13 @@ class InventorySearchPictogramItem(BaseAlbertModel):
     """A hazard pictogram entry returned on an [`InventorySearchItem`][albert.resources.inventory.InventorySearchItem]."""
 
     id: str
+    """ID of the hazard pictogram."""
+
     name: str
+    """Name of the hazard pictogram."""
+
     status: str | None = Field(default=None)
+    """Lifecycle status of the pictogram."""
 
 
 # This class is very similar to the UnNumber class,
@@ -647,10 +653,19 @@ class InventorySearchSDSItem(BaseAlbertModel):
     """Safety Data Sheet summary fields returned on an [`InventorySearchItem`][albert.resources.inventory.InventorySearchItem]."""
 
     un_number: str | None = Field(default=None, alias="unNumber")
+    """UN number of the material, used for shipping hazardous goods."""
+
     storage_class_name: str | None = Field(default=None, alias="storageClassName")
+    """Name of the storage class of the material."""
+
     shipping_description: str | None = Field(default=None, alias="shippingDescription")
+    """Proper shipping description of the material."""
+
     storage_class_number: str | None = Field(default=None, alias="storageClassNumber")
+    """Number of the storage class of the material."""
+
     un_classification: str | None = Field(default=None, alias="unClassification")
+    """UN hazard classification of the material."""
 
 
 class InventorySearchCompositeMatch(BaseAlbertModel):

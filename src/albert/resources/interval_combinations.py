@@ -89,9 +89,17 @@ class Condition(NamedTuple):
     """
 
     parameter: str
+    """Name or short name of the parameter the condition applies to."""
+
     operator: RuleOperator | str
+    """Comparison operator, as a ``RuleOperator`` or its string value."""
+
     value: str | float | int | None = None
+    """Value the parameter is compared against."""
+
     unit: str | Unit | None = None
+    """Unit of the value, as a unit name or a ``Unit``."""
+
     group: str | None = None
 
 
