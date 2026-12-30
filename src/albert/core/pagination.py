@@ -1,4 +1,5 @@
 import json as jsonlib
+import warnings
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from typing import Any, Literal, TypeVar
 
@@ -8,11 +9,31 @@ from albert.core.async_session import AsyncAlbertSession
 from albert.core.logging import logger
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import PaginationMode
+from albert.core.utils import find_stack_level
 from albert.exceptions import AlbertException
 
 ItemType = TypeVar("ItemType")
 OutType = TypeVar("OutType")
 DEFAULT_LIMIT = 1000
+
+OFFSET_DEPRECATION_MESSAGE = (
+    "The `offset` parameter is deprecated and will be removed in SDK 2.0. "
+    "Iterate the results instead, and use `max_items` to limit how many are returned."
+)
+
+
+def warn_deprecated_offset(offset: int | None) -> None:
+    """Warn when a caller passes the deprecated ``offset`` parameter.
+
+    Parameters
+    ----------
+    offset : int | None
+        The value the caller passed, or ``None`` when it was omitted.
+    """
+    if offset is not None:
+        warnings.warn(
+            OFFSET_DEPRECATION_MESSAGE, DeprecationWarning, stacklevel=find_stack_level()
+        )
 
 
 class AlbertPaginator(Iterator[ItemType]):

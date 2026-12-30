@@ -7,7 +7,7 @@ from pydantic import validate_call
 from albert.collections.base import BaseCollection
 from albert.collections.personalization import PersonalizationCollection
 from albert.core.logging import logger
-from albert.core.pagination import AlbertPaginator, MappedPaginator
+from albert.core.pagination import AlbertPaginator, MappedPaginator, warn_deprecated_offset
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import OrderBy, PaginationMode
 from albert.core.shared.identifiers import (
@@ -678,6 +678,9 @@ class ProjectCollection(BaseCollection):
             Sort order. Default is DESCENDING.
         sort_by : str, optional
             Field to sort by.
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
         max_items : int, optional
             Maximum number of items to return in total. If None, fetches all available items.
 
@@ -686,6 +689,7 @@ class ProjectCollection(BaseCollection):
         Iterator[ProjectSearchItem]
             An iterator of matching partial (unhydrated) project results.
         """
+        warn_deprecated_offset(offset)
         # Always POST — same path as the Albert UI (searchProjectsWithPost). GET search
         # sometimes ignores ``limit`` (defaults to 25) and returns empty for offset>0.
         payload: dict[str, Any] = {
@@ -779,6 +783,9 @@ class ProjectCollection(BaseCollection):
             Sort order. Default is DESCENDING.
         sort_by : str, optional
             Field to sort by (for example ``createdAt``).
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
         max_items : int, optional
             Maximum number of items to return in total. If None, fetches all.
 
@@ -787,6 +794,7 @@ class ProjectCollection(BaseCollection):
         Iterator[DocumentSearchItem]
             Matching document search results.
         """
+        warn_deprecated_offset(offset)
         query_params = {
             "linkedTo": linked_to,
             "text": text,
@@ -931,6 +939,9 @@ class ProjectCollection(BaseCollection):
             Sort order. Default is DESCENDING.
         sort_by : str, optional
             Field to sort by.
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
         max_items : int, optional
             Maximum number of items to return in total. If None, fetches all available items.
 

@@ -6,7 +6,7 @@ from requests import Response
 from albert.collections.base import BaseCollection
 from albert.collections.tags import TagCollection
 from albert.core.logging import logger
-from albert.core.pagination import AlbertPaginator
+from albert.core.pagination import AlbertPaginator, warn_deprecated_offset
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import OrderBy, PaginationMode, Status
 from albert.core.shared.identifiers import CustomTemplateId
@@ -273,7 +273,7 @@ class CustomTemplatesCollection(BaseCollection):
         self,
         *,
         text: str | None = None,
-        offset: int | None = 0,
+        offset: int | None = None,
         sort_by: str | None = None,
         order_by: OrderBy | None = None,
         status: Status | None = None,
@@ -307,6 +307,9 @@ class CustomTemplatesCollection(BaseCollection):
         ----------
         text : str, optional
             Free-text search term.
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
         sort_by : str, optional
             Field to sort on.
         order_by : OrderBy, optional
@@ -341,10 +344,11 @@ class CustomTemplatesCollection(BaseCollection):
         Iterator[CustomTemplateSearchItem]
             A lazily paginated iterator of partially populated search results.
         """
+        warn_deprecated_offset(offset)
 
         params = {
             "text": text,
-            "offset": offset,
+            "offset": offset or 0,
             "sortBy": sort_by,
             "order": order_by,
             "status": status,

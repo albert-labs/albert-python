@@ -3,7 +3,7 @@ from collections.abc import Iterator
 from pydantic import validate_call
 
 from albert.collections.base import BaseCollection
-from albert.core.pagination import AlbertPaginator
+from albert.core.pagination import AlbertPaginator, warn_deprecated_offset
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import OrderBy, PaginationMode
 from albert.core.shared.identifiers import BTInsightId
@@ -217,6 +217,9 @@ class BTInsightCollection(BaseCollection):
             Filter by model session ID(s) (format ``MDS...``).
         tag : str or list[str], optional
             Filter by tag name(s).
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
         max_items : int, optional
             Maximum number of items to return in total. If None, iterates over all
             matches.
@@ -226,6 +229,7 @@ class BTInsightCollection(BaseCollection):
         Iterator[BTInsight]
             A lazily paginated iterator of matching insights.
         """
+        warn_deprecated_offset(offset)
         params = {
             "offset": offset,
             "order": order_by,

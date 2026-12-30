@@ -7,7 +7,7 @@ from pydantic import validate_call
 
 from albert.collections.base import BaseCollection
 from albert.core.logging import logger
-from albert.core.pagination import AlbertPaginator, MappedPaginator
+from albert.core.pagination import AlbertPaginator, MappedPaginator, warn_deprecated_offset
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import OrderBy, PaginationMode
 from albert.core.shared.identifiers import ParameterGroupId, UserId
@@ -299,6 +299,9 @@ class ParameterGroupCollection(BaseCollection):
             Filter by custom field values.
         order_by : OrderBy, optional
             Sort direction. Default ``OrderBy.DESCENDING``.
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
         max_items : int, optional
             Maximum number of items to return in total. If None, iterates over all
             matches.
@@ -309,6 +312,7 @@ class ParameterGroupCollection(BaseCollection):
             Partially populated search results. Call ``.hydrate()`` on an item to
             fetch its full [`ParameterGroup`][albert.resources.parameter_groups.ParameterGroup].
         """
+        warn_deprecated_offset(offset)
         payload = {
             "offset": offset,
             "order": order_by,
@@ -475,6 +479,9 @@ class ParameterGroupCollection(BaseCollection):
             Filter by custom field values.
         order_by : OrderBy, optional
             Sort direction. Default ``OrderBy.DESCENDING``.
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
         max_items : int, optional
             Maximum number of items to return in total. If None, iterates over all
             matches.
