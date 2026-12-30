@@ -14,6 +14,7 @@ from albert.utils.projects import (
     build_default_smart_dataset_scope,
     drop_empty_intent_values,
     goal_patch_operations,
+    goal_with_set_lists,
     in_project_reference_formula_payload,
     linked_reference_formula_payload,
     parse_linked_parent_project_ids,
@@ -469,6 +470,73 @@ def test_goal_patch_operations_keeps_ref_when_role_is_unset():
     updated = _updated(goal=ProjectGoal(refs=[ProjectGoalRef(id="INV1", entity_type="inventory")]))
 
     assert _ops(existing, updated) == []
+
+
+def test_goal_patch_operations_carries_stored_role_when_entity_type_changes():
+    """Test that a replaced reference keeps the stored role when the caller left it unset."""
+    existing = _existing(Goal={"types": [], "refs": [_ref("PRO2", "task", "include")]})
+    updated = _updated(goal=ProjectGoal(refs=[ProjectGoalRef(id="PRO2", entity_type="project")]))
+
+    assert _ops(existing, updated) == [
+        {"operation": "delete", "attribute": "Goal.refs", "newValue": "PRO2"},
+        {
+            "operation": "add",
+            "attribute": "Goal.refs",
+            "newValue": {"id": "PRO2", "entityType": "project", "role": "include"},
+        },
+    ]
+
+
+def test_goal_patch_operations_clears_role_when_entity_type_changes_with_explicit_none():
+    """Test that an explicit None role is not replaced by the stored role."""
+    existing = _existing(Goal={"types": [], "refs": [_ref("PRO2", "task", "include")]})
+    updated = _updated(
+        goal=ProjectGoal(refs=[ProjectGoalRef(id="PRO2", entity_type="project", role=None)])
+    )
+
+    assert _ops(existing, updated) == [
+        {"operation": "delete", "attribute": "Goal.refs", "newValue": "PRO2"},
+        {
+            "operation": "add",
+            "attribute": "Goal.refs",
+            "newValue": {"id": "PRO2", "entityType": "project"},
+        },
+    ]
+
+
+def test_goal_patch_operations_sees_types_and_refs_appended_after_construction():
+    """Test that lists appended to a goal built with only content are sent."""
+    existing = _existing(Goal={"content": "Cut cost", "types": [], "refs": []})
+    goal = ProjectGoal(content="Cut cost")
+    goal.types.append("costOptimization")
+    goal.refs.append(ProjectGoalRef(id="INV1", entity_type="inventory"))
+
+    assert _ops(existing, _updated(goal=goal)) == [
+        {"operation": "add", "attribute": "Goal.types", "newValue": "costOptimization"},
+        {
+            "operation": "add",
+            "attribute": "Goal.refs",
+            "newValue": {"id": "INV1", "entityType": "inventory"},
+        },
+    ]
+
+
+def test_goal_patch_operations_leaves_untouched_empty_lists_alone():
+    """Test that default empty lists on a goal with only content change nothing."""
+    existing = _existing(Goal={"content": "Cut cost", "types": ["costOptimization"], "refs": []})
+
+    assert _ops(existing, _updated(goal=ProjectGoal(content="Cut cost"))) == []
+
+
+def test_goal_with_set_lists_marks_only_non_empty_lists():
+    """Test that only appended lists count as set and the caller's goal is not changed."""
+    goal = ProjectGoal(content="Cut cost")
+    goal.types.append("costOptimization")
+
+    marked = goal_with_set_lists(goal)
+
+    assert marked.model_fields_set == {"content", "types"}
+    assert goal.model_fields_set == {"content"}
 
 
 def test_goal_patch_operations_ignores_surrounding_whitespace_in_content():

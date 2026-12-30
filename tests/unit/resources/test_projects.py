@@ -1,9 +1,11 @@
 import pytest
+from pydantic import ValidationError
 
 from albert.resources.projects import (
     GoalRefEntityType,
     GoalRefRole,
     Project,
+    ProvenanceEntry,
     ProvenanceOrigin,
     ReferenceFormula,
     ReferenceFormulaType,
@@ -124,6 +126,12 @@ def test_project_parses_project_intent_fields():
     assert project.provenance.project_type.confirmed_by == "USR1"
     assert project.provenance.goal.content.origin == ProvenanceOrigin.AGENT
     assert project.provenance.goal.content.confirmed_at is None
+
+
+def test_provenance_entry_rejects_an_invalid_user_id():
+    """Test that a confirmedBy value with the ID prefix of another record is rejected."""
+    with pytest.raises(ValidationError):
+        ProvenanceEntry.model_validate({"origin": "user", "confirmedBy": "INV1"})
 
 
 def test_project_without_project_intent_fields_parses():

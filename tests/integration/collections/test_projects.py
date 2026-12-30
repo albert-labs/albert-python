@@ -665,17 +665,20 @@ def test_reference_projects_lifecycle(client: Albert, seeded_locations, seed_pre
             locations=[EntityLink(id=seeded_locations[0].id)],
         )
     )
-    source = client.projects.create(
-        project=Project(
-            description=f"{seed_prefix} - Reference Source Project",
-            locations=[EntityLink(id=seeded_locations[0].id)],
-        )
-    )
+    source = None
+    reference_added = False
     try:
+        source = client.projects.create(
+            project=Project(
+                description=f"{seed_prefix} - Reference Source Project",
+                locations=[EntityLink(id=seeded_locations[0].id)],
+            )
+        )
         with skip_when_project_intent_off():
             added = client.projects.add_reference_project(
                 project_id=host.id, ref_project_id=source.id
             )
+        reference_added = True
         assert added.project_id == host.id
         assert added.ref_project_id == source.id
         assert added.origin == ReferenceProjectOrigin.USER
@@ -691,6 +694,13 @@ def test_reference_projects_lifecycle(client: Albert, seeded_locations, seed_pre
         client.projects.delete_reference_project(project_id=host.id, ref_project_id=source.id)
         assert client.projects.get_all_reference_projects(project_id=host.id) == []
     finally:
+        if reference_added:
+            with suppress(NotFoundError):
+                client.projects.delete_reference_project(
+                    project_id=host.id, ref_project_id=source.id
+                )
         for project in (host, source):
+            if project is None:
+                continue
             with suppress(NotFoundError):
                 client.projects.delete(id=project.id)

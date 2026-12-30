@@ -15,7 +15,12 @@ from albert.core.shared.models.patch import PatchDatum, PatchOperation
 from albert.resources.smart_datasets import SmartDatasetScope
 
 if TYPE_CHECKING:
-    from albert.resources.projects import Project, ReferenceFormulaType
+    from albert.resources.projects import (
+        Project,
+        ProjectGoal,
+        ProjectGoalRef,
+        ReferenceFormulaType,
+    )
 
 _PROJECT_TYPE_ATTRIBUTE = "projectType"
 _GOAL_CONTENT_ATTRIBUTE = "Goal.content"
@@ -198,6 +203,32 @@ def build_default_smart_dataset_scope(
     )
 
 
+def goal_with_set_lists(goal: ProjectGoal) -> ProjectGoal:
+    """Return the goal with its non-empty ``types`` and ``refs`` counted as set.
+
+    A list that was added to after the goal was built is not marked as set, so
+    a create or update would skip it. An empty list keeps its meaning: set
+    explicitly it clears the list, and left alone it changes nothing.
+
+    Parameters
+    ----------
+    goal : ProjectGoal
+        The goal to check.
+
+    Returns
+    -------
+    ProjectGoal
+        The same goal when nothing needs marking, otherwise a copy that
+        counts the non-empty lists as set. The goal passed in is not changed.
+    """
+    names = {name for name in ("types", "refs") if getattr(goal, name)}
+    if names <= goal.model_fields_set:
+        return goal
+    marked = goal.model_copy()
+    marked.model_fields_set.update(names)
+    return marked
+
+
 def goal_patch_operations(*, existing: Project, updated: Project) -> list[PatchDatum]:
     """Build the changes that turn a project's type and goal into the updated ones.
 
@@ -248,7 +279,7 @@ def goal_patch_operations(*, existing: Project, updated: Project) -> list[PatchD
 
     if "goal" in updated.model_fields_set:
         old = existing.goal
-        new = updated.goal
+        new = updated.goal if updated.goal is None else goal_with_set_lists(updated.goal)
         if new is None:
             if old is not None and (old.content is not None or old.types or old.refs):
                 raise ValueError("The goal cannot be cleared. Leave goal unset to keep it.")
@@ -311,7 +342,7 @@ def goal_patch_operations(*, existing: Project, updated: Project) -> list[PatchD
                     PatchDatum(
                         attribute=_GOAL_REFS_ATTRIBUTE,
                         operation=PatchOperation.ADD,
-                        new_value=ref.model_dump(by_alias=True, exclude_none=True, mode="json"),
+                        new_value=_ref_to_add(ref, old_refs.get(ref.id)),
                     )
                     for ref in new.refs
                     if ref.id not in old_refs or ref.id in changed_ids
@@ -325,6 +356,17 @@ def goal_patch_operations(*, existing: Project, updated: Project) -> list[PatchD
         *removed_refs,
         *added_refs,
     ]
+
+
+def _ref_to_add(ref: ProjectGoalRef, stored: ProjectGoalRef | None) -> dict[str, Any]:
+    """Build the body of an added reference.
+
+    A reference that replaces a stored one keeps the stored role when the caller
+    left the role unset. An explicit ``None`` still clears it.
+    """
+    if stored is not None and "role" not in ref.model_fields_set:
+        ref = ref.model_copy(update={"role": stored.role})
+    return ref.model_dump(by_alias=True, exclude_none=True, mode="json")
 
 
 def _update_datum(attribute: str, old_value: str | None, new_value: str) -> PatchDatum:

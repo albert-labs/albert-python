@@ -19,7 +19,7 @@ from albert.core.shared.identifiers import (
 from albert.core.shared.models.patch import PatchDatum, PatchOperation
 from albert.core.shared.types import SerializeAsEntityLink
 from albert.core.utils import ensure_list, with_required_fields
-from albert.exceptions import AlbertHTTPError, BadRequestError, NotFoundError
+from albert.exceptions import AlbertException, AlbertHTTPError, BadRequestError, NotFoundError
 from albert.resources.acls import ACL
 from albert.resources.locations import Location
 from albert.resources.personalization import Personalization, PersonalizationCategory
@@ -34,11 +34,15 @@ from albert.resources.projects import (
 from albert.utils.projects import (
     drop_empty_intent_values,
     goal_patch_operations,
+    goal_with_set_lists,
     in_project_reference_formula_payload,
     linked_reference_formula_payload,
     reference_formula_path,
     reference_formula_type_value,
 )
+
+_MAX_PATCH_OPERATIONS = 100
+"""The most operations the platform accepts in one project PATCH."""
 
 
 class ProjectCollection(BaseCollection):
@@ -164,6 +168,8 @@ class ProjectCollection(BaseCollection):
         Project
             The newly created project, populated with its assigned Project ID.
         """
+        if project.goal is not None:
+            project = project.model_copy(update={"goal": goal_with_set_lists(project.goal)})
         body = drop_empty_intent_values(
             project.model_dump(by_alias=True, exclude_unset=True, mode="json")
         )
@@ -243,6 +249,18 @@ class ProjectCollection(BaseCollection):
 
         Every ``acl`` entry needs an ``fgc`` role. To revoke access, remove the
         entry from ``acl`` instead of clearing its role.
+
+        ``update`` compares your project with the version it reads at the time
+        of the call, not with the version you read earlier. ``types`` and
+        ``refs`` are replaced as complete lists, so an entry that another writer
+        added after your read is removed. Read the project right before you
+        change it.
+
+        An update is not atomic. It can make several calls: the main changes,
+        each location removal, then the ``acl`` changes. If a later call fails,
+        the changes from the earlier calls stay stored, including ``goal`` and
+        ``project_type``. After an error, read the project again before you retry.
+        An update with more than 100 changes is sent in more than one call.
         """
         existing_project = self.get_by_id(id=project.id)
         patch_data = self._generate_patch_payload(existing=existing_project, updated=project)
@@ -268,8 +286,9 @@ class ProjectCollection(BaseCollection):
                 updated=project.acl,
             )
 
-        if patch_payload["data"]:
-            self.session.patch(url, json=patch_payload)
+        for start in range(0, len(patch_payload["data"]), _MAX_PATCH_OPERATIONS):
+            chunk = patch_payload["data"][start : start + _MAX_PATCH_OPERATIONS]
+            self.session.patch(url, json={**patch_payload, "data": chunk})
 
         for location_id in location_removals:
             removal = PatchDatum(
@@ -1502,10 +1521,13 @@ class ProjectCollection(BaseCollection):
             The referenced projects.
         """
         response = self.session.get(f"{self.base_path}/{project_id}/referenceProjects")
-        return [
-            ReferenceProject(**{**item, "projectId": project_id})
-            for item in response.json().get("Items", [])
-        ]
+        payload = response.json()
+        if not isinstance(payload, dict) or "Items" not in payload:
+            raise AlbertException(
+                f"Unexpected response when listing reference projects of {project_id}: "
+                "the 'Items' list is missing."
+            )
+        return [ReferenceProject(**{**item, "projectId": project_id}) for item in payload["Items"]]
 
     @validate_call
     def delete_reference_project(

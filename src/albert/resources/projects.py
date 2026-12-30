@@ -6,7 +6,13 @@ from enum import Enum
 from pydantic import Field, PrivateAttr, field_validator
 
 from albert.core.base import BaseAlbertModel
-from albert.core.shared.identifiers import AttachmentId, InventoryId, ProjectId, WorksheetId
+from albert.core.shared.identifiers import (
+    AttachmentId,
+    InventoryId,
+    ProjectId,
+    UserId,
+    WorksheetId,
+)
 from albert.core.shared.models.base import AuditFields, BaseSessionResource, EntityLinkWithName
 from albert.core.shared.types import MetadataItem, SerializeAsEntityLink
 from albert.resources._mixins import HydrationMixin
@@ -216,7 +222,7 @@ class ProvenanceEntry(BaseAlbertModel):
     origin: ProvenanceOrigin | str = Field(union_mode="left_to_right")
     """Who wrote the value."""
 
-    confirmed_by: str | None = Field(default=None, alias="confirmedBy")
+    confirmed_by: UserId | None = Field(default=None, alias="confirmedBy")
     """The ID of the user who wrote the value. Only present when ``origin`` is ``user``."""
 
     confirmed_at: datetime | None = Field(default=None, alias="confirmedAt")
