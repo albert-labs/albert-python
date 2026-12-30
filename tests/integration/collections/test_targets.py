@@ -1,4 +1,3 @@
-import re
 from contextlib import contextmanager, suppress
 
 import pytest
@@ -25,42 +24,28 @@ from albert.resources.targets import (
 pytestmark = pytest.mark.xdist_group("datatemplates")
 
 
-# The wire fields that the extended target types add: the top-level fields, and the
-# nested ones of ``Subject``, ``When`` and ``IntentSource``.
-_EXTENDED_TARGET_FIELDS = (
-    "Subject",
-    "When",
-    "category",
-    "intent",
-    "IntentSource",
-    "supersedes",
-    "tagIds",
-    "useReciprocal",
-    "all",
-    "any",
-    "not",
-    "attachmentId",
-    "chatSessionId",
-    "automationId",
-)
-
-
 @contextmanager
-def skip_when_extended_types_off():
+def skip_when_extended_types_off(*, new_fields: tuple[str, ...]):
     """Skip the test when the extended target types are not available.
 
-    Skips when the feature is not enabled for the tenant, or when the environment
-    rejects one of the fields that the extended types add. An error about any other
-    property still fails the test, so a wrong field name sent by the SDK is not hidden.
+    Skips when the feature is not enabled for the tenant. It also skips on an
+    "additional properties" 400, but only when the error lists as many of them as
+    ``new_fields``. The platform does not name the property, it adds one entry per
+    unknown top-level property. One entry more means the SDK sent another unknown
+    field, and the test fails.
+
+    Parameters
+    ----------
+    new_fields : tuple[str, ...]
+        The new top-level wire fields this call sends, for example
+        ``("Subject", "When", "category")``. Pass ``()`` for a call that sends none.
     """
     try:
         yield
     except BadRequestError as e:
         if "not enabled" in str(e):
             pytest.skip(f"extended target types are not enabled on this tenant: {e}")
-        if "additional properties" in str(e) and any(
-            re.search(rf"\b{field}\b", str(e)) for field in _EXTENDED_TARGET_FIELDS
-        ):
+        if new_fields and str(e).count("additional properties") == len(new_fields):
             pytest.skip(f"this environment does not know the new target fields: {e}")
         raise
 
@@ -234,7 +219,7 @@ def test_target_create_with_special_type_parameter(
 
 def test_target_create_calculated(client: Albert, seed_prefix: str):
     """Test creating a calculated target with a subject and a condition, then reading it back."""
-    with skip_when_extended_types_off():
+    with skip_when_extended_types_off(new_fields=("Subject", "When", "category")):
         created = client.targets.create(
             target=Target(
                 name=f"{seed_prefix} - Calculated Target",
@@ -267,7 +252,7 @@ def test_target_create_calculated(client: Albert, seed_prefix: str):
 
 def test_target_create_unstructured(client: Albert, seed_prefix: str):
     """Test creating an unstructured target with its intent and source, then reading it back."""
-    with skip_when_extended_types_off():
+    with skip_when_extended_types_off(new_fields=("intent", "IntentSource")):
         created = client.targets.create(
             target=Target(
                 name=f"{seed_prefix} - Unstructured Target",

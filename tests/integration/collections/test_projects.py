@@ -1,4 +1,3 @@
-import re
 from contextlib import contextmanager, suppress
 
 import pytest
@@ -28,29 +27,32 @@ from tests.utils.wait import poll_until
 pytestmark = pytest.mark.xdist_group("projects")
 
 
-# The wire fields that project intent adds to a project body.
-_PROJECT_INTENT_FIELDS = ("projectType", "Goal")
-
-
 @contextmanager
-def skip_when_project_intent_off(*, reference_route: bool = False):
+def skip_when_project_intent_off(*, new_fields: tuple[str, ...], reference_route: bool = False):
     """Skip the test when project intent is not available.
 
-    Skips when the feature is not enabled for the tenant, or when the environment
-    rejects one of the fields that project intent adds (``projectType``, ``Goal``).
-    An error about any other property still fails the test, so a wrong field name
-    sent by the SDK is not hidden. Pass ``reference_route=True`` for calls to the
-    reference project route: an HTML 404 from that route means the environment does
-    not have it yet.
+    Skips when the feature is not enabled for the tenant. It also skips on an
+    "additional properties" 400, but only when the error lists as many of them as
+    ``new_fields``. The platform does not name the property, it adds one entry per
+    unknown top-level property. One entry more means the SDK sent another unknown
+    field, and the test fails.
+
+    Parameters
+    ----------
+    new_fields : tuple[str, ...]
+        The new top-level wire fields this call sends, for example
+        ``("projectType", "Goal")``. Pass ``()`` for a call that sends none, so the
+        additional-properties skip cannot fire.
+    reference_route : bool
+        Set for calls to the reference project route. An HTML 404 from that route
+        means the environment does not have it yet.
     """
     try:
         yield
     except BadRequestError as e:
         if "not enabled" in str(e):
             pytest.skip(f"project intent is not enabled on this tenant: {e}")
-        if "additional properties" in str(e) and any(
-            re.search(rf"\b{field}\b", str(e)) for field in _PROJECT_INTENT_FIELDS
-        ):
+        if new_fields and str(e).count("additional properties") == len(new_fields):
             pytest.skip(f"this environment does not know the project intent fields: {e}")
         raise
     except NotFoundError as e:
@@ -558,7 +560,7 @@ def test_create_project_with_type_and_goal(
     client: Albert, seeded_locations, seeded_projects: list[Project], seed_prefix: str
 ):
     """Test creating a project with a type and goal, and reading back its provenance."""
-    with skip_when_project_intent_off():
+    with skip_when_project_intent_off(new_fields=("projectType", "Goal")):
         created = client.projects.create(
             project=Project(
                 description=f"{seed_prefix} - Project With Goal",
@@ -598,7 +600,7 @@ def test_update_project_type_and_goal(
 ):
     """Test changing each part of the project type and goal with update()."""
     ref_id = seeded_projects[0].id
-    with skip_when_project_intent_off():
+    with skip_when_project_intent_off(new_fields=("projectType", "Goal")):
         project = client.projects.create(
             project=Project(
                 description=f"{seed_prefix} - Project To Update Goal",
@@ -685,7 +687,7 @@ def test_reference_projects_lifecycle(client: Albert, seeded_locations, seed_pre
                 locations=[EntityLink(id=seeded_locations[0].id)],
             )
         )
-        with skip_when_project_intent_off(reference_route=True):
+        with skip_when_project_intent_off(new_fields=(), reference_route=True):
             added = client.projects.add_reference_project(
                 project_id=host.id, ref_project_id=source.id
             )
