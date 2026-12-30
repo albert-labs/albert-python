@@ -98,7 +98,9 @@ Environment variables:
 
 * `ALBERT_CLIENT_ID`
 * `ALBERT_CLIENT_SECRET`
-* `ALBERT_BASE_URL` (optional; defaults to `https://app.albertinvent.com`
+* `ALBERT_BASE_URL`
+
+All three are required. If any is missing, `from_env()` returns `None`.
 
 ---
 
