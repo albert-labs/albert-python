@@ -121,6 +121,26 @@ class FieldMapping(BaseAlbertModel):
     display_name: str = Field(..., alias="displayName", description="Display name for the field")
 
 
+class ReportTemplateCustomField(BaseAlbertModel):
+    """A set of custom fields included in a report template, with an optional column prefix.
+
+    Each entry in the ``custom_fields`` of a
+    [`ReportTemplate`][albert.resources.report_templates.ReportTemplate] is either a bare
+    alias such as ``"INV"`` or this object. The object form adds a second set from the same
+    module (``INV1`` next to ``INV``), or tells same-named fields from different modules
+    apart by giving each set its own column prefix.
+    """
+
+    alias: str
+    """The alias of this set of custom fields, one per module instance (e.g. ``"INV"``, ``"INV1"``, ``"USR"``)."""
+
+    prefix: str | None = None
+    """The column header prefix for this set's fields (e.g. ``"Ingredient"``). ``None`` when the columns have no prefix."""
+
+    module: str | None = None
+    """The custom fields module of this set. When ``None``, the platform uses the alias without its trailing digits (``INV1`` uses ``INV``)."""
+
+
 class ReportTemplate(BaseResource):
     """A reusable report configuration in Albert.
 
@@ -157,9 +177,11 @@ class ReportTemplate(BaseResource):
     sub_category: ReportTemplateSubCategory | None = Field(
         default=None, alias="subCategory", description="Sub-category of the report template"
     )
-    custom_fields: list[str] | None = Field(
-        default=None, alias="customFields", description="List of custom field names"
+    custom_fields: list[str | ReportTemplateCustomField] | None = Field(
+        default=None, alias="customFields"
     )
+    """The custom field sets the report includes, in column order. Each entry is a bare alias such as ``"INV"`` (no column prefix) or a [`ReportTemplateCustomField`][albert.resources.report_templates.ReportTemplateCustomField]."""
+
     field_mapping: list[FieldMapping] | None = Field(
         default=None, alias="fieldMapping", description="Field mapping configuration"
     )
