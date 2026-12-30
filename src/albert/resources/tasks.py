@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Annotated, Any, Literal
 
-from pydantic import AliasChoices, Field, TypeAdapter
+from pydantic import AliasChoices, Field, PlainSerializer, TypeAdapter
 from typing_extensions import deprecated
 
 from albert.core.base import BaseAlbertModel
@@ -17,7 +17,7 @@ from albert.core.shared.identifiers import (
     TaskId,
     WorkflowId,
 )
-from albert.core.shared.models.base import EntityLinkWithName
+from albert.core.shared.models.base import EntityLink, EntityLinkWithName
 from albert.core.shared.models.patch import PatchDatum, PatchPayload
 from albert.core.shared.types import (
     MetadataItem,
@@ -303,6 +303,18 @@ class TaskInventoryInformation(BaseAlbertModel):
     """Read-only. Location of the output lot on a [`ReactionBatchTask`][albert.resources.tasks.ReactionBatchTask], set once the task is completed."""
 
 
+def _serialize_workflow_slot(value: Workflow | EntityLink) -> dict[str, str]:
+    """Serialize a task or block workflow as its ID plus any name and category it has."""
+    slot = {"id": value.to_entity_link().id, "name": value.name, "category": value.category}
+    return {key: val for key, val in slot.items() if val is not None}
+
+
+WorkflowSlot = Annotated[Workflow | EntityLink, PlainSerializer(_serialize_workflow_slot)]
+"""A workflow on a task or block. Serializes as its ID plus, when set, its ``name`` and
+its ``category`` (``"FINAL"`` or ``"INITIAL"``), so the two entries a task carries for the
+same workflow stay distinguishable."""
+
+
 class Block(BaseAlbertModel):
     """A single unit of testing within a property or batch task.
 
@@ -324,7 +336,7 @@ class Block(BaseAlbertModel):
     id: str | None = Field(default=None)
     """The block's ID (``"BLK..."``). Assigned by Albert; ``None`` before the block is created."""
 
-    workflow: list[SerializeAsEntityLink[Workflow]] = Field(alias="Workflow", min_length=1)
+    workflow: list[WorkflowSlot] = Field(alias="Workflow", min_length=1)
     """The workflow(s) defining the parameter conditions for the block.
 
     At least one is required. When no parameter groups apply, use ``WFL1``, the
@@ -333,6 +345,11 @@ class Block(BaseAlbertModel):
     [`create`][albert.collections.workflows.WorkflowCollection.create].
     For custom setpoints, register a workflow via
     [`create`][albert.collections.workflows.WorkflowCollection.create] and link by ID.
+
+    A block read from Albert normally lists two entries, told apart by ``category``:
+    ``"FINAL"`` is the current workflow and ``"INITIAL"`` the one the block started
+    from. Both share an ID until the block's workflow changes, so the pair is not a
+    duplicate.
     """
 
     data_template: (
@@ -602,7 +619,7 @@ class BatchTask(BaseTask):
     qc_task_data: list[QCTaskData] | None = Field(alias="QCTaskData", default=None)
     """Quality-control data associated with the batch task. Notes ----- All other fields (``location``, ``priority``, ``due_date``, ``state``, ``assigned_to``, dates, and so on) are inherited from [`BaseTask`][albert.resources.tasks.BaseTask]."""
 
-    workflows: list[SerializeAsEntityLink[Workflow]] | None = Field(alias="Workflow", default=None)
+    workflows: list[WorkflowSlot] | None = Field(alias="Workflow", default=None)
     """Workflow(s) associated with the batch task.
 
     When the task does not involve parameter groups, use ``WFL1``, the platform
@@ -612,6 +629,10 @@ class BatchTask(BaseTask):
     For workflows with parameter setpoints, register via
     [`create`][albert.collections.workflows.WorkflowCollection.create] and link by
     the returned ID.
+
+    A batch task read from Albert normally lists two entries, told apart by ``category``:
+    ``"FINAL"`` is the current workflow and ``"INITIAL"`` the one the task started
+    from. Both share an ID until the task's workflow changes.
     """
 
     blocks: list[Block] | None = Field(alias="Blocks", default=None)
