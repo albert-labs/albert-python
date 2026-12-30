@@ -186,7 +186,10 @@ class AlbertSSOClient(BaseAlbertModel, AuthManager):
         if not self._token_info or not self._token_info.refresh_token:
             raise AlbertAuthError("Client not authenticated. Call `.authenticate()` first.")
         if self._requires_refresh():
-            self._request_access_token()
+            with self._refresh_lock:
+                # Another thread may have refreshed while we waited. A refresh token works once.
+                if self._requires_refresh():
+                    self._request_access_token()
         return self._token_info.access_token
 
     def _build_login_url(self, *, port: int, tenant_id: str | None) -> str:

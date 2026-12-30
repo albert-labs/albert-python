@@ -10,7 +10,10 @@ handling is covered directly in ``test_listener.py``.
 """
 
 import contextlib
+import itertools
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -54,6 +57,26 @@ def _fake_local_http_server(
         yield _FakeLocalServer(token, timed_out=timed_out), minimum_port
 
     return _fake
+
+
+def _single_use_refresh_endpoint(refresh_token: str):
+    """Build a fake refresh endpoint that accepts each refresh token once and issues a new one."""
+    valid = {refresh_token}
+    issued = itertools.count(1)
+    lock = threading.Lock()
+
+    def callback(request):
+        sent = json.loads(request.body)["refreshtoken"]
+        with lock:
+            if sent not in valid:
+                return 401, {}, json.dumps({"errors": "Invalid refresh token or token expired"})
+            valid.remove(sent)
+            n = next(issued)
+            valid.add(f"rt{n + 1}")
+        body = [{"jwt": f"jwt{n}", "exp": 3600, "refreshToken": f"rt{n + 1}", "tenantId": "TEN1"}]
+        return 200, {}, json.dumps(body)
+
+    return callback
 
 
 # --- URL building (pure) ---------------------------------------------------------
@@ -296,6 +319,48 @@ def test_get_access_token_refreshes_when_expired():
     )
 
     assert client.get_access_token() == "new-jwt"
+
+
+@pytest.mark.parametrize(
+    "refresh_time",
+    [
+        pytest.param(None, id="never-refreshed"),
+        pytest.param(datetime(2020, 1, 1, tzinfo=timezone.utc), id="expired"),
+    ],
+)
+@responses.activate
+def test_get_access_token_refreshes_once_across_threads(
+    monkeypatch: pytest.MonkeyPatch, refresh_time: datetime | None
+):
+    """Test that threads sharing one client share a single token refresh."""
+    callers = 8
+    client = _client()
+    client._token_info = OAuthTokenInfo(access_token="old", refresh_token="rt1", tenant_id="TEN1")
+    client._refresh_time = refresh_time
+    responses.add_callback(
+        responses.POST, _REFRESH_URL, callback=_single_use_refresh_endpoint("rt1")
+    )
+    # Hold each thread after its first expiry check until every thread has seen the
+    # token as expired, so all of them reach the refresh at the same time.
+    barrier = threading.Barrier(callers)
+    requires_refresh = client._requires_refresh
+    seen = threading.local()
+
+    def requires_refresh_then_wait() -> bool:
+        needed = requires_refresh()
+        if not getattr(seen, "checked", False):
+            seen.checked = True
+            barrier.wait(timeout=5)
+        return needed
+
+    monkeypatch.setattr(client, "_requires_refresh", requires_refresh_then_wait)
+
+    with ThreadPoolExecutor(max_workers=callers) as pool:
+        futures = [pool.submit(client.get_access_token) for _ in range(callers)]
+        tokens = [future.result() for future in futures]
+
+    assert tokens == ["jwt1"] * callers
+    assert len(responses.calls) == 1
 
 
 # --- authenticate() with a faked local_http_server ------------------------------------
