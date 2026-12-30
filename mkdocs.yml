@@ -178,7 +178,7 @@ nav:
           - Localizations: collections/localizations.md
           - Locations: collections/locations.md
           - Lots: collections/lots.md
-          - Molecular Descriptors (🧪Beta): collections/molecular_descriptors.md
+          - Molecular Descriptors (🧪 Beta): collections/molecular_descriptors.md
           - Notebooks: collections/notebooks.md
           - Notes: collections/notes.md
           - Parameter Groups: collections/parameter_groups.md
@@ -251,7 +251,7 @@ nav:
           - Localizations: resources/localizations.md
           - Locations: resources/locations.md
           - Lots: resources/lots.md
-          - Molecular Descriptors (🧪Beta): resources/molecular_descriptors.md
+          - Molecular Descriptors (🧪 Beta): resources/molecular_descriptors.md
           - Notebooks: resources/notebooks.md
           - Notes: resources/notes.md
           - Parameter Groups: resources/parameter_groups.md
