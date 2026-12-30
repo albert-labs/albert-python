@@ -731,3 +731,45 @@ def test_workflow_interval_lookup_without_options_matches_stored_value_only():
     assert wf.get_interval_id(parameter_values={"Direction": "Northwest"}) == "ROW4"
     with pytest.raises(AlbertException):
         wf.get_interval_id(parameter_values={"Direction": "NW"})
+
+
+@pytest.mark.parametrize(
+    "value",
+    [{"id": "ENM1403", "value": "Northwest"}, {"id": "EQP1", "name": "Mixer"}],
+    ids=["enum-option", "special-parameter"],
+)
+def test_rule_condition_round_trips_object_values(value):
+    """Test that enum and special parameter condition values parse and serialize unchanged."""
+    wire = {"prgId": "PRG1", "prmId": "PRM1", "rowId": "ROW1", "operator": "eq", "value": value}
+
+    condition = RuleCondition.model_validate(wire)
+
+    assert condition.value == value
+    assert condition.model_dump(mode="json", by_alias=True, exclude_none=True) == wire
+
+
+def test_block_rules_parses_an_enum_condition_value():
+    """Test that task block rules with an enum option condition value parse."""
+    rules = BlockRules.model_validate(
+        {
+            "taskId": "TAS1",
+            "blockId": "BLK1",
+            "rules": {
+                "items": [
+                    {
+                        "name": "Northwest only",
+                        "conditions": [
+                            {
+                                "prgId": "PRG1",
+                                "prmId": "PRM1",
+                                "operator": "eq",
+                                "value": {"id": "ENM1403", "value": "Northwest"},
+                            }
+                        ],
+                    }
+                ]
+            },
+        }
+    )
+
+    assert rules.rules[0].conditions[0].value == {"id": "ENM1403", "value": "Northwest"}

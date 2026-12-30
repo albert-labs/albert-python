@@ -961,3 +961,63 @@ def test_generate_combinations_resolves_fixed_enum_in_fixed_only_group():
 
     fixed = payload.combinations[0].parameter_groups[0].parameters[0]
     assert fixed.value == {"id": "ENM1", "value": "Northwest"}
+
+
+def test_generate_combinations_matches_an_enum_object_rule_value():
+    """Test that a rule condition stored as an enum option object matches its combination."""
+    workflow = Workflow(
+        name="Enum rule screen",
+        parameter_group_setpoints=[
+            ParameterGroupSetpoints(
+                id="PRG1",
+                row_id="ROW_G1",
+                parameter_setpoints=[
+                    ParameterSetpoint.model_validate(
+                        {
+                            "id": "PRM1",
+                            "rowId": "ROW_P1",
+                            "Validation": [
+                                {
+                                    "datatype": "enum",
+                                    "value": [
+                                        {
+                                            "id": "ENM1403",
+                                            "text": "NW",
+                                            "originalText": "Northwest",
+                                        },
+                                        {
+                                            "id": "ENM1404",
+                                            "text": "SE",
+                                            "originalText": "Southeast",
+                                        },
+                                    ],
+                                }
+                            ],
+                            "Intervals": [
+                                {"value": "NW", "rowId": "ROW1"},
+                                {"value": "SE", "rowId": "ROW2"},
+                            ],
+                        }
+                    )
+                ],
+            )
+        ],
+    )
+    rule = ExclusionRule.model_validate(
+        {
+            "name": "Northwest only",
+            "conditions": [
+                {
+                    "prgId": "PRG1",
+                    "prmId": "PRM1",
+                    "operator": "eq",
+                    "value": {"id": "ENM1403", "value": "Northwest"},
+                }
+            ],
+        }
+    )
+
+    payload = generate_interval_combinations(workflow, rules=[rule], intervals_start_from="none")
+
+    values = [c.parameter_groups[0].parameters[0].value for c in payload.combinations]
+    assert values == [{"id": "ENM1403", "value": "Northwest"}]
