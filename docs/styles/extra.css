@@ -1,54 +1,264 @@
+/* Theme matched to the Albert API reference on ReadMe (Albert brand palette).
+   Light values sit on :root. Material applies the dark scheme on <body>, so dark
+   values are declared in full there rather than derived from the light ones. */
 :root {
-  --md-primary-fg-color: #7D19FE;
-  --md-accent-fg-color: #7D19FE;
-}
+  --albert-accent: #7d19fe;
+  --albert-accent-soft: #ecddff;
+  --albert-link-underline: #7d19fe66;
+  --albert-border: #0000001a;
+  --albert-border-strong: #00000026;
+  --albert-header-tint: #7d19fe0f;
 
-.md-typeset a:hover,
-.md-nav__link:hover,
-.md-nav--primary .md-nav__link:hover,
-.md-nav--secondary .md-nav__link:hover {
-  color: #0b62fe;
+  --md-primary-fg-color: #7d19fe;
+  --md-primary-fg-color--light: #9d53fe;
+  --md-primary-fg-color--dark: #3d0096;
+  --md-accent-fg-color: #7d19fe;
+  --md-accent-fg-color--transparent: #7d19fe1a;
+  --md-typeset-a-color: #32343a;
+
+  --md-footer-fg-color: #000000de;
+  --md-footer-fg-color--light: #0000008a;
+  --md-footer-fg-color--lighter: #00000052;
+  --md-footer-bg-color: #ffffff;
+  --md-footer-bg-color--dark: #ffffff;
 }
 
 [data-md-color-scheme="slate"] {
-  --md-typeset-a-color: #b388ff;
+  --albert-accent: #be8cff;
+  --albert-accent-soft: #9d53fe29;
+  --albert-link-underline: #be8cff66;
+  --albert-border: #ffffff0f;
+  --albert-border-strong: #ffffff1f;
+  --albert-header-tint: #9d53fe14;
+
+  --md-primary-fg-color: #9d53fe;
+  --md-primary-fg-color--light: #be8cff;
+  --md-primary-fg-color--dark: #7d19fe;
+  --md-accent-fg-color: #be8cff;
+  --md-accent-fg-color--transparent: #be8cff1a;
+  --md-typeset-a-color: #ffffff;
+
+  /* Neutral near-black, replacing Material's blue-grey slate. */
+  --md-default-bg-color: #0b0c0d;
+  --md-default-bg-color--light: #0b0c0d8a;
+  --md-default-bg-color--lighter: #0b0c0d42;
+  --md-default-bg-color--lightest: #0b0c0d12;
+  --md-default-fg-color: #ffffffd1;
+  --md-default-fg-color--light: #ffffff8f;
+  --md-default-fg-color--lighter: #ffffff52;
+  --md-default-fg-color--lightest: #ffffff1f;
+  --md-code-fg-color: #e6e6e6d1;
+  --md-code-bg-color: #17181b;
+
+  --md-footer-fg-color: #ffffffd1;
+  --md-footer-fg-color--light: #ffffff8f;
+  --md-footer-fg-color--lighter: #ffffff52;
+  --md-footer-bg-color: #0b0c0d;
+  --md-footer-bg-color--dark: #0b0c0d;
 }
 
-[data-md-color-scheme="slate"] .md-typeset a:hover {
-  color: #8ab4ff;
+/* Header: page background with a faint brand wash and a hairline border. */
+.md-header {
+  --md-primary-bg-color: var(--md-default-fg-color);
+  --md-primary-bg-color--light: var(--md-default-fg-color--light);
+  background: linear-gradient(var(--albert-header-tint), var(--albert-header-tint)),
+    var(--md-default-bg-color);
+  border-bottom: 1px solid var(--albert-border);
+  color: var(--md-default-fg-color);
 }
 
-.logo-wrapper {
+.md-header--shadow {
+  box-shadow: none;
+}
+
+/* Logo: purple wordmark in light mode, white wordmark in dark mode. */
+.md-logo img.albert-logo.albert-logo--dark {
+  display: none;
+}
+
+[data-md-color-scheme="slate"] .md-logo img.albert-logo.albert-logo--light {
+  display: none;
+}
+
+[data-md-color-scheme="slate"] .md-logo img.albert-logo.albert-logo--dark {
+  display: block;
+}
+
+.md-nav--primary .md-nav__title[for="__drawer"] {
+  background-color: var(--md-default-bg-color);
+  border-bottom: 1px solid var(--albert-border);
+  color: var(--md-default-fg-color);
+}
+
+/* Tabs: grey labels, the active one in purple with an underline. */
+.md-tabs {
+  background-color: transparent;
+  color: var(--md-default-fg-color--light);
+}
+
+.md-tabs__item {
   position: relative;
-  width: 100%;
-  max-width: 300px;
-  margin: 0 auto 4rem auto;
-  aspect-ratio: 6 / 1;
 }
 
-.logo {
+.md-tabs__link {
+  font-weight: 500;
+  opacity: 1;
+}
+
+.md-tabs__link:focus,
+.md-tabs__link:hover {
+  color: var(--md-default-fg-color);
+}
+
+.md-tabs__item--active .md-tabs__link {
+  color: var(--albert-accent);
+}
+
+.md-tabs__item--active::after {
+  background-color: var(--albert-accent);
+  border-radius: 2px 2px 0 0;
+  bottom: 0;
+  content: "";
+  height: 2px;
+  left: 0.6rem;
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 100% !important;
-  height: auto !important;
-  object-fit: contain;
+  right: 0.6rem;
 }
 
-.only-dark {
-  display: none;
+/* Search: an outlined, rounded box. */
+@media screen and (min-width: 60em) {
+  .md-search__form,
+  .md-search__form:hover {
+    background-color: var(--md-default-bg-color);
+  }
+
+  .md-search__form {
+    border: 1px solid var(--albert-border-strong);
+    border-radius: 0.4rem;
+  }
+
+  .md-search__form:hover {
+    border-color: var(--md-default-fg-color--lighter);
+  }
+
+  [data-md-toggle="search"]:checked ~ .md-header .md-search__form {
+    border-radius: 0.4rem 0.4rem 0 0;
+  }
 }
 
-.only-light {
-  display: block;
+/* Sidebar: small grey capitals for sections, a soft purple pill for the current page. */
+.md-nav--primary .md-nav__item--active > .md-nav__link {
+  color: var(--md-default-fg-color);
 }
 
-[data-md-color-scheme="slate"] .only-dark {
-  display: block;
+.md-nav--primary .md-nav__item--section > .md-nav__link,
+.md-nav--primary .md-nav__item--section.md-nav__item--active > .md-nav__link {
+  color: var(--md-default-fg-color--light);
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
-[data-md-color-scheme="slate"] .only-light {
-  display: none;
+.md-nav--primary .md-nav__item .md-nav__link--active,
+.md-nav--primary .md-nav__item .md-nav__link--active code {
+  color: var(--albert-accent);
+}
+
+.md-nav--primary .md-nav__item .md-nav__link--active {
+  background-color: var(--albert-accent-soft);
+  border-radius: 0.4rem;
+  font-weight: 500;
+}
+
+.md-nav--secondary .md-nav__item .md-nav__link--active {
+  color: var(--albert-accent);
+}
+
+@media screen and (min-width: 76.25em) {
+  /* Padding for the highlight, kept close to Material's default row height so short
+     sections do not start scrolling. */
+  .md-nav--primary .md-nav__link {
+    margin-left: -0.5rem;
+    margin-top: 0.1rem;
+    padding: 0.2rem 0.5rem;
+  }
+
+  .md-nav--primary .md-nav__item--section > .md-nav__link {
+    margin-top: 0.8rem;
+  }
+
+  /* The pinned section title's glow would fade the highlight of the item below it. */
+  .md-nav--lifted > .md-nav__list > .md-nav__item--active > .md-nav__link {
+    box-shadow: none;
+  }
+
+  .md-nav--primary .md-nav__link .md-nav__link {
+    margin: 0;
+    padding: 0;
+  }
+}
+
+/* Page links: link text with a purple underline. */
+.md-content .md-typeset a {
+  text-decoration: underline;
+  text-decoration-color: var(--albert-link-underline);
+  text-decoration-thickness: 0.08em;
+  text-underline-offset: 0.2em;
+  transition: color 125ms, text-decoration-color 125ms;
+}
+
+.md-content .md-typeset a:focus,
+.md-content .md-typeset a:hover {
+  text-decoration-color: currentcolor;
+}
+
+.md-content .md-typeset a.headerlink,
+.md-content .md-typeset a.md-button,
+.md-content .md-typeset .tabbed-labels a,
+.md-content .md-typeset a:has(> img),
+.md-content .md-typeset pre a {
+  text-decoration: none;
+}
+
+/* Headings in semibold (brand: Medium or SemiBold headlines). */
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3 {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.md-typeset h1 {
+  color: var(--md-default-fg-color);
+}
+
+/* Rounded code blocks and admonitions. */
+.md-typeset code {
+  border-radius: 0.25rem;
+}
+
+.md-typeset pre > code {
+  border-radius: 0.5rem;
+}
+
+.md-typeset .admonition,
+.md-typeset details {
+  border-radius: 0.5rem;
+}
+
+.md-typeset .admonition-title,
+.md-typeset summary {
+  border-top-left-radius: 0.4rem;
+  border-top-right-radius: 0.4rem;
+}
+
+.md-typeset details:not([open]) > summary {
+  border-radius: 0.4rem;
+}
+
+.md-footer {
+  border-top: 1px solid var(--albert-border);
 }
 
 .lambda-layer-filters {

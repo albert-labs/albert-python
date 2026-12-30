@@ -22,6 +22,7 @@ extra:
 use_directory_urls: true
 theme:
   name: "material"
+  custom_dir: overrides
   font:
     text: Aeonik Regular
   logo: assets/Albert_Wordmark_Mono_RGB_White.svg
@@ -32,6 +33,7 @@ theme:
     - content.code.copy # Copy-to-clipboard button for code
     - announce.dismiss # Dismissable banners
     - navigation.tabs # Top-level nav as horizontal tabs
+    - navigation.tabs.sticky # Keep the tabs visible while scrolling
     - navigation.instant # SPA-like instant nav
     - navigation.instant.prefetch # Preload nearby pages
     - navigation.instant.preview # Hover previews of pages
@@ -50,11 +52,13 @@ theme:
         icon: material/brightness-7
         name: "Switch to dark mode"
       primary: custom
+      accent: custom
     - scheme: slate # dark mode
       toggle:
         icon: material/brightness-4
         name: "Switch to light mode"
       primary: custom
+      accent: custom
 
 extra_css:
   - styles/extra.css
