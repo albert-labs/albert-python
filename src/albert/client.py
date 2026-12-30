@@ -34,6 +34,7 @@ from albert.collections.lists import ListsCollection
 from albert.collections.localizations import LocalizationCollection
 from albert.collections.locations import LocationCollection
 from albert.collections.lots import LotCollection
+from albert.collections.molecular_descriptors import MolecularDescriptorCollection
 from albert.collections.notebooks import NotebookCollection
 from albert.collections.notes import NotesCollection
 from albert.collections.parameter_groups import ParameterGroupCollection
@@ -440,6 +441,11 @@ class Albert:
     @property
     def descriptors(self) -> DescriptorCollection:
         return DescriptorCollection(session=self.session)
+
+    @property
+    def molecular_descriptors(self) -> MolecularDescriptorCollection:
+        """Molecular descriptor values of inventory items on the v4 design service."""
+        return MolecularDescriptorCollection(session=self.session)
 
     @property
     def un_numbers(self) -> UnNumberCollection:
