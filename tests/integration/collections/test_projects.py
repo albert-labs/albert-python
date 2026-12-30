@@ -1,3 +1,4 @@
+import re
 from contextlib import contextmanager, suppress
 
 import pytest
@@ -27,24 +28,34 @@ from tests.utils.wait import poll_until
 pytestmark = pytest.mark.xdist_group("projects")
 
 
+# The wire fields that project intent adds to a project body.
+_PROJECT_INTENT_FIELDS = ("projectType", "Goal")
+
+
 @contextmanager
-def skip_when_project_intent_off():
+def skip_when_project_intent_off(*, reference_route: bool = False):
     """Skip the test when project intent is not available.
 
-    Two cases skip: the feature is not enabled for the tenant, or the environment does
-    not know the new fields or the reference project route yet.
+    Skips when the feature is not enabled for the tenant, or when the environment
+    rejects one of the fields that project intent adds (``projectType``, ``Goal``).
+    An error about any other property still fails the test, so a wrong field name
+    sent by the SDK is not hidden. Pass ``reference_route=True`` for calls to the
+    reference project route: an HTML 404 from that route means the environment does
+    not have it yet.
     """
     try:
         yield
     except BadRequestError as e:
         if "not enabled" in str(e):
             pytest.skip(f"project intent is not enabled on this tenant: {e}")
-        if "additional properties" in str(e):
+        if "additional properties" in str(e) and any(
+            re.search(rf"\b{field}\b", str(e)) for field in _PROJECT_INTENT_FIELDS
+        ):
             pytest.skip(f"this environment does not know the project intent fields: {e}")
         raise
     except NotFoundError as e:
         # An unknown route answers with an HTML page. A missing record answers with JSON.
-        if "<!DOCTYPE html>" in str(e):
+        if reference_route and "<!DOCTYPE html>" in str(e):
             pytest.skip("this environment does not have the reference project route")
         raise
 
@@ -674,7 +685,7 @@ def test_reference_projects_lifecycle(client: Albert, seeded_locations, seed_pre
                 locations=[EntityLink(id=seeded_locations[0].id)],
             )
         )
-        with skip_when_project_intent_off():
+        with skip_when_project_intent_off(reference_route=True):
             added = client.projects.add_reference_project(
                 project_id=host.id, ref_project_id=source.id
             )

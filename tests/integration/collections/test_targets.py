@@ -1,3 +1,4 @@
+import re
 from contextlib import contextmanager, suppress
 
 import pytest
@@ -24,19 +25,42 @@ from albert.resources.targets import (
 pytestmark = pytest.mark.xdist_group("datatemplates")
 
 
+# The wire fields that the extended target types add: the top-level fields, and the
+# nested ones of ``Subject``, ``When`` and ``IntentSource``.
+_EXTENDED_TARGET_FIELDS = (
+    "Subject",
+    "When",
+    "category",
+    "intent",
+    "IntentSource",
+    "supersedes",
+    "tagIds",
+    "useReciprocal",
+    "all",
+    "any",
+    "not",
+    "attachmentId",
+    "chatSessionId",
+    "automationId",
+)
+
+
 @contextmanager
 def skip_when_extended_types_off():
     """Skip the test when the extended target types are not available.
 
-    Two cases skip: the feature is not enabled for the tenant, or the environment does
-    not know the new target fields yet.
+    Skips when the feature is not enabled for the tenant, or when the environment
+    rejects one of the fields that the extended types add. An error about any other
+    property still fails the test, so a wrong field name sent by the SDK is not hidden.
     """
     try:
         yield
     except BadRequestError as e:
         if "not enabled" in str(e):
             pytest.skip(f"extended target types are not enabled on this tenant: {e}")
-        if "additional properties" in str(e):
+        if "additional properties" in str(e) and any(
+            re.search(rf"\b{field}\b", str(e)) for field in _EXTENDED_TARGET_FIELDS
+        ):
             pytest.skip(f"this environment does not know the new target fields: {e}")
         raise
 
