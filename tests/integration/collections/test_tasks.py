@@ -485,6 +485,55 @@ def test_create_with_project_parent_id_links_project(
             client.tasks.delete(id=task.id)
 
 
+def test_create_reads_back_final_and_initial_block_workflows(
+    client: Albert,
+    seed_prefix: str,
+    seeded_inventory,
+    seeded_locations,
+    seeded_projects,
+    seeded_data_templates,
+    seeded_workflows,
+):
+    """Test a created task's dump tells its FINAL and INITIAL block workflows apart."""
+    workflow = seeded_workflows[0]
+    inventory_id = seeded_inventory[0].id
+    task = client.tasks.create(
+        task=PropertyTask(
+            name=f"{seed_prefix} - workflow categories",
+            inventory_information=[TaskInventoryInformation(inventory_id=inventory_id)],
+            parent_id=inventory_id,
+            location=seeded_locations[0],
+            project=seeded_projects[0],
+            blocks=[
+                Block(
+                    # Shaped like an entry read from a task; create links the workflow by ID.
+                    workflow=[{"id": workflow.id, "name": workflow.name, "category": "FINAL"}],
+                    data_template=[{"id": seeded_data_templates[0].id}],
+                )
+            ],
+        )
+    )
+    try:
+        created = task.model_dump(mode="json", by_alias=True, exclude_none=True)
+        fetched = client.tasks.get_by_id(id=task.id).model_dump(
+            mode="json", by_alias=True, exclude_none=True
+        )
+        created_entries = created["Blocks"][0]["Workflow"]
+        fetched_entries = fetched["Blocks"][0]["Workflow"]
+        # Create and get list the two entries in different orders, so compare sorted.
+        assert sorted((e["id"], e["category"]) for e in created_entries) == [
+            (workflow.id, "FINAL"),
+            (workflow.id, "INITIAL"),
+        ]
+        assert sorted((e["id"], e["name"], e["category"]) for e in fetched_entries) == [
+            (workflow.id, workflow.name, "FINAL"),
+            (workflow.id, workflow.name, "INITIAL"),
+        ]
+    finally:
+        with suppress(NotFoundError, BadRequestError):
+            client.tasks.delete(id=task.id)
+
+
 def test_delete_with_delay(client: Albert, seed_prefix: str, seeded_locations):
     """Test that delete accepts the optional delay parameter."""
     task = client.tasks.create(
