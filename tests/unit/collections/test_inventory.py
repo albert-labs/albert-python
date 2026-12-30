@@ -17,6 +17,7 @@ import pytest
 import responses
 
 from albert.collections.inventory import InventoryCollection
+from albert.core.shared.models.base import EntityLink
 from albert.exceptions import AlbertHTTPError, AlbertPartialError
 from albert.resources.acls import ACL, AccessControlLevel
 from albert.resources.cas import Cas
@@ -136,6 +137,116 @@ def test_unchanged_scalar_attribute_emits_no_op(offline_session) -> None:
     """Test that an unchanged scalar attribute emits no patch operation."""
     existing = _item(description="same")
     updated = _item(description="same")
+
+    payload = _collection(offline_session)._generate_inventory_patch_payload(
+        existing=existing, updated=updated
+    )
+
+    assert payload["data"] == []
+
+
+def test_partial_metadata_none_deletes_only_explicit_key(offline_session) -> None:
+    """Test that clearing one metadata key preserves every omitted key."""
+    existing = _item(
+        metadata={
+            "agw_comment": "old comment",
+            "sap_no": "SAP-123",
+            "CMR_Flag_List": "flag",
+            "sap_characteristic_data": "characteristics",
+        }
+    )
+    updated = _item(metadata={"agw_comment": None})
+
+    payload = _collection(offline_session)._generate_inventory_patch_payload(
+        existing=existing, updated=updated
+    )
+
+    assert payload["data"] == [
+        {
+            "attribute": "Metadata.agw_comment",
+            "operation": "delete",
+            "oldValue": "old comment",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("updated_metadata", "expected"),
+    [
+        pytest.param(
+            {"sap_no": "SAP-456"},
+            [
+                {
+                    "attribute": "Metadata.sap_no",
+                    "operation": "update",
+                    "oldValue": "SAP-123",
+                    "newValue": "SAP-456",
+                }
+            ],
+            id="changed",
+        ),
+        pytest.param(
+            {"new_field": "new value"},
+            [{"attribute": "Metadata.new_field", "operation": "add", "newValue": "new value"}],
+            id="added",
+        ),
+        pytest.param({"sap_no": "SAP-123"}, [], id="unchanged"),
+        pytest.param(
+            {"list_field": []},
+            [
+                {
+                    "attribute": "Metadata.list_field",
+                    "operation": "delete",
+                    "oldValue": ["LST1", "LST2"],
+                }
+            ],
+            id="empty-list",
+        ),
+    ],
+)
+def test_partial_metadata_changes_preserve_omitted_keys(
+    offline_session, updated_metadata, expected
+) -> None:
+    """Test that partial metadata changes preserve every omitted key."""
+    existing = _item(
+        metadata={
+            "sap_no": "SAP-123",
+            "other_field": "keep",
+            "list_field": [EntityLink(id="LST1"), EntityLink(id="LST2")],
+        }
+    )
+    updated = _item(metadata=updated_metadata)
+
+    payload = _collection(offline_session)._generate_inventory_patch_payload(
+        existing=existing, updated=updated
+    )
+
+    assert payload["data"] == expected
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [pytest.param(None, id="none"), pytest.param({}, id="empty-dict")],
+)
+def test_explicitly_empty_metadata_clears_all_existing_keys(offline_session, metadata) -> None:
+    """Test that explicitly empty metadata clears every existing key."""
+    existing = _item(metadata={"first": "one", "second": "two"})
+    updated = _item(metadata=metadata)
+
+    payload = _collection(offline_session)._generate_inventory_patch_payload(
+        existing=existing, updated=updated
+    )
+
+    assert payload["data"] == [
+        {"attribute": "Metadata.first", "operation": "delete", "oldValue": "one"},
+        {"attribute": "Metadata.second", "operation": "delete", "oldValue": "two"},
+    ]
+
+
+def test_unset_metadata_emits_no_op(offline_session) -> None:
+    """Test that an unset metadata field produces no patch operation."""
+    existing = _item(metadata={"field": "value"})
+    updated = _item()
 
     payload = _collection(offline_session)._generate_inventory_patch_payload(
         existing=existing, updated=updated

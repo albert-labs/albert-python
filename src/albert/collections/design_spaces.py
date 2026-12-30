@@ -13,6 +13,7 @@ from albert.resources.design_spaces import (
     DesignSpaceCreated,
     DesignSpaceDescriptions,
     DesignSpaceForkRequest,
+    DesignSpaceInventory,
     DesignSpaceOperation,
     DesignSpaceOperationsRequest,
     DesignSpacePreviewRequest,
@@ -91,6 +92,8 @@ class DesignSpaceCollection(BaseCollection):
         Get what references a component of a design space.
     get_descriptions(id) -> DesignSpaceDescriptions
         Get the plain-language constraint descriptions and the display names of a design space.
+    get_inventory(id) -> DesignSpaceInventory
+        Get the effective inventory of a design space: its groups, properties and prices.
     delete(id) -> None
         Delete a design space by its ID.
     """
@@ -280,6 +283,7 @@ class DesignSpaceCollection(BaseCollection):
         validate: bool = False,
         preview: int | None = None,
         dry_run: bool = False,
+        version: int | None = None,
     ) -> DesignSpaceApplyResponse:
         """Apply builder operations to a draft design space.
 
@@ -346,6 +350,11 @@ class DesignSpaceCollection(BaseCollection):
             Fold a sample preview of this many formulations (1 to 25) into the result.
         dry_run : bool, optional
             Compute the would-be result without saving it.
+        version : int, optional
+            The ``version`` of the design space as you last read it. When given, the
+            operations apply only if the space is still at that version; if it has
+            changed since, a ``ConflictError`` is raised and nothing is applied. Read the
+            space again and retry. Leave it out to apply regardless of other edits.
 
         Returns
         -------
@@ -355,12 +364,17 @@ class DesignSpaceCollection(BaseCollection):
 
         Raises
         ------
+        ConflictError
+            The space is published, or ``version`` is given and the space has changed
+            since that version.
         AlbertClientError
-            An operation could not apply (unknown reference, invalid constraint,
-            invalid ingredient bounds, or a conflicting edit), or the space is published.
+            An operation could not apply (unknown reference, invalid constraint, or
+            invalid ingredient bounds).
         AlbertHTTPError
             Other failures.
         """
+        # An unset version must stay unset: a null would be read as a stale version.
+        version_arg = {} if version is None else {"version": version}
         body = DesignSpaceOperationsRequest(
             operations=operations,
             validate_=validate,
@@ -368,6 +382,7 @@ class DesignSpaceCollection(BaseCollection):
                 DesignSpacePreviewRequest(num_samples=preview) if preview is not None else None
             ),
             dry_run=dry_run,
+            **version_arg,
         ).model_dump(
             by_alias=True,
             mode="json",
@@ -628,6 +643,38 @@ class DesignSpaceCollection(BaseCollection):
         """
         response = self.session.get(f"{self.base_path}/{id}/descriptions")
         return DesignSpaceDescriptions(**response.json())
+
+    @validate_call
+    def get_inventory(self, *, id: DesignSpaceId) -> DesignSpaceInventory:
+        """Get the effective inventory of a design space.
+
+        The inventory is what a rule can reference: the space's groups (the platform
+        tags its ingredients carry, plus its local labels) with their member
+        ingredients, the numeric properties its ingredients carry, and its price
+        columns, one per location plus the mean price. Properties and prices carry
+        ``coverage``: how many of the space's ingredients have a value. ``names``
+        gives the display name of every key.
+
+        !!! example
+            ```python
+            inventory = client.design_spaces.get_inventory(id="DSP123")
+            for group in inventory.groups:
+                print(group.key, group.members)
+            ```
+
+        Parameters
+        ----------
+        id : DesignSpaceId
+            The design space ID (format ``DSP...``).
+
+        Returns
+        -------
+        DesignSpaceInventory
+            The space's groups, numeric properties and price columns, and the display
+            names of their keys.
+        """
+        response = self.session.get(f"{self.base_path}/{id}/inventory")
+        return DesignSpaceInventory(**response.json())
 
     @validate_call
     def delete(self, *, id: DesignSpaceId) -> None:

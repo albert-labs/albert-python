@@ -1268,6 +1268,69 @@ def test_move_rows_payload_position(position, expected):
     assert payload["data"][0]["position"] == expected
 
 
+@responses.activate
+def test_move_rows_process_design_uses_design_rows(offline_session):
+    """Test that moving Process Design rows uses the design row sequence operation."""
+    responses.get(
+        f"{UNIT_BASE_URL}/api/v3/worksheet/design/DES4/rows/sequence",
+        json=[
+            {"rowId": "ROW1", "ChildRows": [{"rowId": "ROW2"}]},
+            {"rowId": "ROW3", "ChildRows": []},
+        ],
+    )
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/design/DES4/rows", status=204)
+    sheet = _process_sheet(offline_session)
+
+    sheet.move_rows(row_ids=["ROW1"], reference_id="ROW3", design_id="DES4")
+
+    assert [call.request.method for call in responses.calls] == ["GET", "PATCH"]
+    assert responses.calls[1].request.url == (f"{UNIT_BASE_URL}/api/v3/worksheet/design/DES4/rows")
+    assert json.loads(responses.calls[1].request.body)["data"][0]["sourceId"] == ["ROW1"]
+
+
+@responses.activate
+def test_move_rows_process_design_excludes_children_of_selected_header(offline_session):
+    """Test that selecting a Process Design header and its children moves the header once."""
+    responses.get(
+        f"{UNIT_BASE_URL}/api/v3/worksheet/design/DES4/rows/sequence",
+        json=[
+            {
+                "rowId": "ROW1",
+                "ChildRows": [{"rowId": "ROW2"}, {"rowId": "ROW3"}],
+            },
+            {"rowId": "ROW4", "ChildRows": []},
+        ],
+    )
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/design/DES4/rows", status=204)
+    sheet = _process_sheet(offline_session)
+
+    sheet.move_rows(row_ids=["ROW2", "ROW1", "ROW3"], reference_id="ROW4", design_id="DES4")
+
+    assert json.loads(responses.calls[1].request.body) == {
+        "data": [
+            {
+                "operation": "update",
+                "attribute": "sequence",
+                "sourceId": ["ROW1"],
+                "referenceId": "ROW4",
+                "position": "above",
+            }
+        ]
+    }
+
+
+@responses.activate
+def test_move_rows_other_design_keeps_existing_operation(offline_session):
+    """Test that moving Product Design rows keeps the existing row sequence operation."""
+    responses.patch(f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/designs", status=204)
+    sheet = _process_sheet(offline_session)
+
+    sheet.move_rows(row_ids=["ROW1"], reference_id="ROW2", design_id="DES1")
+
+    assert len(responses.calls) == 1
+    assert responses.calls[0].request.url == f"{UNIT_BASE_URL}/api/v3/worksheet/DES1/designs"
+
+
 def test_move_rows_rejects_reference_in_moved_rows():
     """Test that move_rows rejects a reference row that is also being moved."""
     sheet = Sheet(**_PROCESS_SHEET)

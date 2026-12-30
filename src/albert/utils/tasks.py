@@ -18,10 +18,13 @@ from albert.resources.parameters import ParameterCategory
 from albert.resources.property_data import TaskDataColumn, TaskPropertyCreate
 from albert.resources.tasks import (
     BaseTask,
+    BatchSizeUnit,
     Block,
     PropertyTask,
     QuantityUsedEntry,
     QuantityUsedPatchDatum,
+    TaskCategory,
+    TaskInventoryInformation,
     TaskLotAllocation,
     TaskMetadata,
     TaskMetadataBlockdata,
@@ -517,6 +520,85 @@ def is_metadata_item_list(
     return isinstance(existing, list) or isinstance(updated, list)
 
 
+# The platform supports batch size changes on Batch tasks only; Reaction Batch tasks refuse them.
+_BATCH_SIZE_CATEGORIES = {TaskCategory.BATCH, TaskCategory.BATCH_WITH_QC}
+# The batch size range the platform accepts for each task batch size unit; a task with no
+# unit accepts no batch size change.
+_BATCH_SIZE_RANGES = {
+    BatchSizeUnit.KILOGRAMS: (0.001, 999999),
+    BatchSizeUnit.GRAMS: (0.00001, 999999),
+    BatchSizeUnit.POUNDS: (0.001, 999999),
+}
+# The platform refuses batch size changes once a task reaches one of these states.
+_BATCH_SIZE_LOCKED_STATES = {TaskState.COMPLETED, TaskState.CLOSED, TaskState.CANCELLED}
+
+
+def _changed_batch_sizes(
+    *, existing: BaseTask, updated: BaseTask
+) -> list[tuple[TaskInventoryInformation, TaskInventoryInformation]]:
+    """Pair each kept inventory item whose batch size the caller changed with its stored row.
+
+    A task can hold the same inventory and lot more than once, so rows are matched by
+    ``inv_lot_unique_id``. An item without one falls back to its inventory and lot, which must
+    then name a single row.
+    """
+    if "inventory_information" not in updated.model_fields_set:
+        return []
+    old_items = existing.inventory_information or []
+    pairs = []
+    for item in updated.inventory_information or []:
+        if "batch_size" not in item.model_fields_set:
+            continue
+        if item.inv_lot_unique_id:
+            matches = [x for x in old_items if x.inv_lot_unique_id == item.inv_lot_unique_id]
+        else:
+            matches = [
+                x
+                for x in old_items
+                if x.inventory_id == item.inventory_id and x.lot_id == item.lot_id
+            ]
+        if all(x.batch_size == item.batch_size for x in matches):
+            continue
+        if len(matches) > 1:
+            raise ValueError(
+                f"Inventory item '{item.inventory_id}' appears more than once on the task; "
+                "set inv_lot_unique_id to choose which row's batch size to change."
+            )
+        pairs.append((matches[0], item))
+    return pairs
+
+
+def check_batch_size_changes(*, existing: BaseTask, updated: BaseTask) -> None:
+    """Raise ``ValueError`` when the platform would refuse a batch size change in ``updated``."""
+    for _, item in _changed_batch_sizes(existing=existing, updated=updated):
+        if item.batch_size is None:
+            raise ValueError(
+                f"Inventory item '{item.inventory_id}' needs a batch size; it cannot be cleared."
+            )
+        category = getattr(existing, "category", None)
+        if category not in _BATCH_SIZE_CATEGORIES:
+            name = getattr(category, "value", category)
+            raise ValueError(f"Batch size can only be changed on a Batch task, not {name}.")
+        # The update never sends a unit change, so the platform checks the stored unit.
+        unit = existing.batch_size_unit
+        if unit not in _BATCH_SIZE_RANGES:
+            raise ValueError("Batch size cannot be changed on a task without a batch size unit.")
+        low, high = _BATCH_SIZE_RANGES[unit]
+        if not low <= item.batch_size <= high:
+            raise ValueError(
+                f"Batch size for inventory item '{item.inventory_id}' must be between "
+                f"{low:g} and {high:g} on a task in {unit.value}."
+            )
+        states = {existing.state}
+        if "state" in updated.model_fields_set:
+            states.add(updated.state)
+        locked = states & _BATCH_SIZE_LOCKED_STATES
+        if locked:
+            raise ValueError(
+                f"Batch size cannot be changed on a task that is {sorted(locked)[0].value}."
+            )
+
+
 def generate_task_patch_payload(
     *,
     collection: BaseCollection,
@@ -627,6 +709,22 @@ def generate_adv_patch_payload(
                         "operation": PatchOperation.ADD,
                         "attribute": "inventory",
                         "newValue": inv_to_add,
+                    }
+                )
+
+            # A kept item (same inventory and lot) whose batch size changed is updated in
+            # place; the platform rescales the batch amounts to match. Refuse before anything
+            # is written: update() applies operations one by one, so a batch size the
+            # platform rejects would leave earlier ones saved.
+            check_batch_size_changes(existing=existing, updated=updated)
+            for old_item, item in _changed_batch_sizes(existing=existing, updated=updated):
+                base_payload.data.append(
+                    {
+                        "operation": PatchOperation.UPDATE,
+                        "attribute": "batchSize",
+                        "invLotUniqueId": old_item.inv_lot_unique_id,
+                        "oldValue": old_item.batch_size,
+                        "newValue": item.batch_size,
                     }
                 )
 

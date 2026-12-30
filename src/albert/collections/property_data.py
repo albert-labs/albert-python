@@ -1349,6 +1349,7 @@ class PropertyDataCollection(BaseCollection):
         table use [`bulk_load_task_properties`][albert.collections.property_data.PropertyDataCollection.bulk_load_task_properties]. Each value targets a data
         column and an interval combination (build the interval ID with
         [`get_interval_id`][albert.resources.workflows.Workflow.get_interval_id]).
+        Each call can add at most 1,000 values.
 
         !!! example
             ```python
@@ -1547,6 +1548,7 @@ class PropertyDataCollection(BaseCollection):
         [`add_properties_to_task`][albert.collections.property_data.PropertyDataCollection.add_properties_to_task] when you know all values are new, or
         [`bulk_load_task_properties`][albert.collections.property_data.PropertyDataCollection.bulk_load_task_properties] to overwrite an entire table. Handles
         image and curve values, which [`update_property_on_task`][albert.collections.property_data.PropertyDataCollection.update_property_on_task] cannot.
+        Each call can create at most 1,000 new values.
 
         !!! example
             ```python
@@ -1690,6 +1692,7 @@ class PropertyDataCollection(BaseCollection):
 
         The fastest way to load a full table of results for one interval. Build the
         ``BulkPropertyData`` from a DataFrame with ``BulkPropertyData.from_dataframe``.
+        Each load can contain at most 1,000 values in total across all columns and rows.
 
         .. warning::
             This overwrites any existing results for the targeted interval. Column

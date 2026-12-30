@@ -5,6 +5,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.83.0](https://github.com/albert-labs/albert-python/compare/v1.82.0...v1.83.0) (2026-12-28)
+
+
+### Features
+
+* **design_spaces:** add get_inventory for a space's effective inventory ([#1050](https://github.com/albert-labs/albert-python/issues/1050)) ([37e9eec](https://github.com/albert-labs/albert-python/commit/37e9eec149c928dcde927cf8eb185c3a58188b8c))
+* **design-spaces:** add optional version to apply for conflict-safe edits ([#1051](https://github.com/albert-labs/albert-python/issues/1051)) ([ee885ef](https://github.com/albert-labs/albert-python/commit/ee885ef249bfe9770cc20b6b0f14f009e723b14f))
+
+
+### Bug Fixes
+
+* **custom-templates:** accept saved template variations ([#1045](https://github.com/albert-labs/albert-python/issues/1045)) ([e21d594](https://github.com/albert-labs/albert-python/commit/e21d594701a737593ce711deef4ae3028baebf4d))
+* **custom-templates:** accept task category aliases ([#1061](https://github.com/albert-labs/albert-python/issues/1061)) ([f534cba](https://github.com/albert-labs/albert-python/commit/f534cba2c935a56092d4820822900da91aee0c74))
+* **inventory:** preserve omitted metadata keys on update ([#1059](https://github.com/albert-labs/albert-python/issues/1059)) ([5ead766](https://github.com/albert-labs/albert-python/commit/5ead766d7da155ab0c3498c0d75c8a75c9ab2811))
+* **inventory:** save CAS classification on create and warn when missing ([#1022](https://github.com/albert-labs/albert-python/issues/1022)) ([4b6d6f4](https://github.com/albert-labs/albert-python/commit/4b6d6f4d2f7025f2db8b22a5a1bc801f07670db0))
+* **product-design:** accept a single functionValue string in unpacked products ([#1042](https://github.com/albert-labs/albert-python/issues/1042)) ([8d1165b](https://github.com/albert-labs/albert-python/commit/8d1165badf3b7b434032242cc504b56be4aa9e33))
+* **sheets:** support Process Design row moves ([#1060](https://github.com/albert-labs/albert-python/issues/1060)) ([dd4d094](https://github.com/albert-labs/albert-python/commit/dd4d094af6369c2902d2a3657962c36b6b63a2f3))
+* **tasks:** send batch size changes for kept inventory items on task update (AI-3368) ([#1043](https://github.com/albert-labs/albert-python/issues/1043)) ([fd8b8b9](https://github.com/albert-labs/albert-python/commit/fd8b8b9d5883d42bd10ae70834c3e2ae4e44d18b))
+
+
+### Documentation
+
+* **agents:** align docstring example with wording rules ([#1062](https://github.com/albert-labs/albert-python/issues/1062)) ([8a0e14e](https://github.com/albert-labs/albert-python/commit/8a0e14e53993f4f694203ef9f7d7b01eb01743a2))
+* **data-templates:** document calculation expression rules ([#1058](https://github.com/albert-labs/albert-python/issues/1058)) ([07b9baa](https://github.com/albert-labs/albert-python/commit/07b9baa91d5afb8bb4fc87939dd40266cc6f799b))
+* **property-data:** document bulk write value limit ([#1057](https://github.com/albert-labs/albert-python/issues/1057)) ([eeef35b](https://github.com/albert-labs/albert-python/commit/eeef35b481e1da0856a71c55c1488eadb53521c1))
+
+## [1.82.0](https://github.com/albert-labs/albert-python/compare/v1.81.2...v1.82.0) (2026-12-18)
+
+
+### Features
+
+* **reports:** run "reports" category templates and keep qualified IDs (AI-3241) ([#1049](https://github.com/albert-labs/albert-python/issues/1049)) ([0a4af68](https://github.com/albert-labs/albert-python/commit/0a4af68cf98a7435ff70abb792f9f1349de38964))
+* **session:** add async put method ([#1033](https://github.com/albert-labs/albert-python/issues/1033)) ([4189364](https://github.com/albert-labs/albert-python/commit/41893648f8a57d877a2e24117f9ab945b89805e4))
+* **smart-datasets:** add experiment comparison methods (ML-2344) ([#1036](https://github.com/albert-labs/albert-python/issues/1036)) ([bbf6b14](https://github.com/albert-labs/albert-python/commit/bbf6b14a3709847069060ac4ee8ac600ffbcbb70))
+
+
+### Documentation
+
+* improve dark-mode link contrast ([#1048](https://github.com/albert-labs/albert-python/issues/1048)) ([1599582](https://github.com/albert-labs/albert-python/commit/15995822cc84f2ce7300a875b3ad826ce931f9a8))
+* **notebooks:** document supported search sort fields ([#1040](https://github.com/albert-labs/albert-python/issues/1040)) ([515f106](https://github.com/albert-labs/albert-python/commit/515f10687c28fe7c4fc513883f3f4641088745dc))
+* **sds:** remove beta labels ([#1041](https://github.com/albert-labs/albert-python/issues/1041)) ([96d3b9d](https://github.com/albert-labs/albert-python/commit/96d3b9d3aa035e0ddb4916935f873cd69e9ae1b7))
+* **tasks:** add custom task template examples ([#1047](https://github.com/albert-labs/albert-python/issues/1047)) ([569cce2](https://github.com/albert-labs/albert-python/commit/569cce26040cc156b52381ca00977023c1b25c5c))
+
 ## [1.81.2](https://github.com/albert-labs/albert-python/compare/v1.81.1...v1.81.2) (2026-12-11)
 
 

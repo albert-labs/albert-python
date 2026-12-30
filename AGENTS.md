@@ -115,7 +115,7 @@ keys are dropped with no error.
 
 ```python
 def get_by_id(self, *, id: str) -> Cas:
-    """Retrieve a CAS by ID.
+    """Get a single CAS entry by its ID.
 
     Parameters
     ----------
@@ -125,7 +125,7 @@ def get_by_id(self, *, id: str) -> Cas:
     Returns
     -------
     Cas
-        The matching CAS object.
+        The fully populated CAS entry.
     """
 ```
 

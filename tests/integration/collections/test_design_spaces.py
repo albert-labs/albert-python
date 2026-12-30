@@ -4,11 +4,23 @@ from contextlib import suppress
 import pytest
 
 from albert.client import Albert
-from albert.exceptions import AlbertClientError, ConflictError, NotFoundError
+from albert.core.shared.enums import SecurityClass
+from albert.exceptions import AlbertClientError, BadRequestError, ConflictError, NotFoundError
+from albert.resources.attributes import (
+    Attribute,
+    AttributeCategory,
+    AttributeValue,
+    ValidationItem,
+)
+from albert.resources.companies import Company
+from albert.resources.data_columns import DataColumn
 from albert.resources.design_spaces import (
     DesignSpace,
     DesignSpaceApplyResponse,
     DesignSpaceDescriptions,
+    DesignSpaceInventoryGroup,
+    DesignSpaceInventoryPrice,
+    DesignSpaceInventoryProperty,
     DesignSpaceReferences,
     DesignSpaceSample,
     DesignSpaceState,
@@ -18,6 +30,10 @@ from albert.resources.design_spaces import (
     SetIngredientOperation,
     SetLabelOperation,
 )
+from albert.resources.inventory import InventoryCategory, InventoryItem, InventoryUnitCategory
+from albert.resources.locations import Location
+from albert.resources.parameter_groups import DataType
+from albert.resources.pricings import Pricing
 from albert.resources.projects import Project
 from albert.resources.smart_datasets import SmartDataset
 from tests.utils.design_spaces import builder_not_deployed, create_space, ignore_in_ten0
@@ -155,6 +171,72 @@ def test_apply_adds_an_ingredient(client: Albert, seeded_projects: list[Project]
 
 @ignore_in_ten0
 @builder_not_deployed
+def test_apply_with_the_current_version_succeeds_and_bumps_it(
+    client: Albert, seeded_projects: list[Project]
+) -> None:
+    """Test that applying at the current version succeeds and advances the version."""
+    space = create_space(client, seeded_projects[0].id, "apply version")
+    try:
+        current = client.design_spaces.get_by_id(id=space.id)
+        assert current.version is not None
+        result = client.design_spaces.apply(
+            id=space.id,
+            operations=[
+                SetIngredientOperation(
+                    key="INV1", value=IngredientEntry(action="mayInclude", min=0.0, max=0.5)
+                )
+            ],
+            version=current.version,
+        )
+        assert result.design_space.version is not None
+        assert result.design_space.version > current.version
+    finally:
+        with suppress(NotFoundError):
+            client.design_spaces.delete(id=space.id)
+
+
+@ignore_in_ten0
+@builder_not_deployed
+def test_apply_with_an_old_version_raises_conflict_and_changes_nothing(
+    client: Albert, seeded_projects: list[Project]
+) -> None:
+    """Test that applying at a stale version raises a conflict and leaves the space as it was."""
+    space = create_space(client, seeded_projects[0].id, "apply stale version")
+    try:
+        old_version = client.design_spaces.get_by_id(id=space.id).version
+        assert old_version is not None
+        client.design_spaces.apply(
+            id=space.id,
+            operations=[
+                SetIngredientOperation(
+                    key="INV1", value=IngredientEntry(action="mayInclude", min=0.0, max=0.5)
+                )
+            ],
+        )
+        before = client.design_spaces.get_by_id(id=space.id)
+        assert before.version != old_version
+
+        with pytest.raises(ConflictError):
+            client.design_spaces.apply(
+                id=space.id,
+                operations=[
+                    SetIngredientOperation(
+                        key="INV2", value=IngredientEntry(action="mayInclude", min=0.0, max=0.5)
+                    )
+                ],
+                version=old_version,
+            )
+
+        after = client.design_spaces.get_by_id(id=space.id)
+        assert after.version == before.version
+        assert after.ingredients == before.ingredients
+    finally:
+        with suppress(NotFoundError):
+            client.design_spaces.delete(id=space.id)
+
+
+@ignore_in_ten0
+@builder_not_deployed
 def test_check_feasibility_returns_a_result(
     client: Albert, seeded_projects: list[Project]
 ) -> None:
@@ -222,6 +304,98 @@ def test_get_descriptions_returns_descriptions_and_names(
     finally:
         with suppress(NotFoundError):
             client.design_spaces.delete(id=space.id)
+
+
+@ignore_in_ten0
+@builder_not_deployed
+def test_get_inventory_returns_the_effective_inventory(
+    client: Albert,
+    seeded_projects: list[Project],
+    seeded_companies: list[Company],
+    seeded_locations: list[Location],
+    seeded_data_columns: list[DataColumn],
+) -> None:
+    """Test reading a draft's groups, numeric properties, prices and names."""
+    label_key = "local:inventory-test"
+    item = attribute = pricing = space = None
+    try:
+        item = client.inventory.create(
+            inventory_item=InventoryItem(
+                name=f"TEST - inventory {uuid.uuid4()}",
+                category=InventoryCategory.RAW_MATERIALS,
+                unit_category=InventoryUnitCategory.MASS,
+                security_class=SecurityClass.SHARED,
+                company=seeded_companies[0],
+            )
+        )
+        attribute = client.attributes.create(
+            attribute=Attribute(
+                datacolumn_id=seeded_data_columns[0].id,
+                category=AttributeCategory.PROPERTY,
+                reference_name=f"TEST - inventory {uuid.uuid4()}",
+                validation=[ValidationItem(datatype=DataType.NUMBER)],
+            )
+        )
+        client.attributes.add_values(
+            parent_id=item.id,
+            values=[AttributeValue(attribute_id=attribute.id, reference_value=1.5)],
+        )
+        pricing = client.pricings.create(
+            pricing=Pricing(
+                inventory_id=item.id,
+                company=seeded_companies[0],
+                location=seeded_locations[0],
+                description=f"TEST - {uuid.uuid4()}",
+                price=42.0,
+            )
+        )
+        pricing.default = 1
+        client.pricings.update(pricing=pricing)
+
+        space = create_space(client, seeded_projects[0].id, "inventory")
+        client.design_spaces.apply(
+            id=space.id,
+            operations=[
+                SetIngredientOperation(
+                    key=item.id,
+                    value=IngredientEntry(action="mayInclude", min=0.0, max=0.5),
+                ),
+                SetLabelOperation(
+                    key=label_key,
+                    value=LabelDefinition(name="Inventory test", members=[item.id]),
+                ),
+            ],
+            validate=False,
+            dry_run=False,
+        )
+
+        inventory = client.design_spaces.get_inventory(id=space.id)
+
+        assert inventory.groups == [DesignSpaceInventoryGroup(key=label_key, members=[item.id])]
+        assert inventory.properties == [DesignSpaceInventoryProperty(key=attribute.id, coverage=1)]
+        assert inventory.prices == [
+            DesignSpaceInventoryPrice(location=seeded_locations[0].id, coverage=1),
+            DesignSpaceInventoryPrice(location=None, coverage=1),
+        ]
+        assert inventory.names == {
+            item.id: item.name,
+            attribute.id: attribute.reference_name,
+            seeded_locations[0].id: seeded_locations[0].name,
+            label_key: "Inventory test",
+        }
+    finally:
+        if space is not None:
+            with suppress(NotFoundError):
+                client.design_spaces.delete(id=space.id)
+        if pricing is not None:
+            with suppress(NotFoundError, BadRequestError):
+                client.pricings.delete(id=pricing.id)
+        if attribute is not None:
+            with suppress(NotFoundError):
+                client.attributes.delete(id=attribute.id)
+        if item is not None:
+            with suppress(NotFoundError):
+                client.inventory.delete(id=item.id)
 
 
 @ignore_in_ten0

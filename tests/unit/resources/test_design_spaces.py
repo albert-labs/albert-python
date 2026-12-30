@@ -1,8 +1,12 @@
 """Unit tests for the design-space resource models: wire round-trips and validators."""
 
+import json
+
 import pytest
+import responses
 from pydantic import ValidationError
 
+from albert.collections.design_spaces import DesignSpaceCollection
 from albert.resources.design_model_configs import DesignModelConfigReferences
 from albert.resources.design_operands import (
     ConstantOperand,
@@ -21,6 +25,10 @@ from albert.resources.design_spaces import (
     DesignSpace,
     DesignSpaceApplyResponse,
     DesignSpaceDescriptions,
+    DesignSpaceInventory,
+    DesignSpaceInventoryGroup,
+    DesignSpaceInventoryPrice,
+    DesignSpaceInventoryProperty,
     DesignSpaceOperationsRequest,
     DesignSpaceReferences,
     DesignSpaceSample,
@@ -39,6 +47,7 @@ from albert.resources.design_spaces import (
     PropertyRatioConstraint,
     RatioConstraint,
     RatioSide,
+    RemoveComponentOperation,
     SetConstraintOperation,
     SetCountBoundsOperation,
     SetIngredientOperation,
@@ -48,6 +57,7 @@ from albert.resources.design_spaces import (
     UnknownParameterConstraint,
     UpdateComponentOperation,
 )
+from tests.unit.conftest import UNIT_BASE_URL
 
 
 def test_design_space_round_trips_a_full_document():
@@ -175,6 +185,63 @@ def test_operations_request_round_trips_a_mixed_operation_list():
         "preview": {"numSamples": 5},
         "dryRun": False,
     }
+
+
+def test_operations_request_sends_the_version_only_when_set():
+    """Test that the expected version is sent when set and left out when not."""
+    operation = RemoveComponentOperation(path="ingredients/INV099")
+
+    with_version = DesignSpaceOperationsRequest(operations=[operation], version=3)
+    without_version = DesignSpaceOperationsRequest(operations=[operation])
+
+    assert with_version.model_dump(by_alias=True, mode="json", exclude_unset=True) == {
+        "operations": [{"op": "removeComponent", "path": "ingredients/INV099"}],
+        "version": 3,
+    }
+    assert "version" not in without_version.model_dump(
+        by_alias=True, mode="json", exclude_unset=True
+    )
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected_version"),
+    [({"version": 3}, 3), ({}, None)],
+    ids=["version-given", "version-omitted"],
+)
+@responses.activate
+def test_apply_posts_the_version_only_when_given(offline_session, kwargs, expected_version):
+    """Test that ``apply`` sends the expected version in the body only when it is passed."""
+    responses.post(
+        f"{UNIT_BASE_URL}/api/v4/design/spaces/DSP123/operations",
+        json={"designSpace": {"id": "DSP123", "version": 4}, "descriptions": {}, "names": {}},
+    )
+    collection = DesignSpaceCollection(session=offline_session)
+
+    result = collection.apply(
+        id="DSP123",
+        operations=[RemoveComponentOperation(path="ingredients/INV099")],
+        **kwargs,
+    )
+
+    body = json.loads(responses.calls[0].request.body)
+    assert result.design_space.id == "DSP123"
+    if expected_version is None:
+        assert "version" not in body
+    else:
+        assert body["version"] == expected_version
+
+
+def test_operations_request_rejects_a_version_below_one():
+    """Test that a version below 1 is refused before it is sent."""
+    with pytest.raises(ValidationError):
+        DesignSpaceOperationsRequest(
+            operations=[RemoveComponentOperation(path="ingredients/INV099")], version=0
+        )
+
+
+def test_design_space_reads_its_version():
+    """Test that a space reads its version from the wire."""
+    assert DesignSpace.model_validate({"id": "DSP1", "version": 4}).version == 4
 
 
 def test_create_request_uses_wire_field_names():
@@ -873,3 +940,69 @@ def test_references_parse_key_presence_and_definition(model):
     assert references.present is True
     assert references.defined_at == ["ingredients/INV004"]
     assert references.references == ["labels/local:a"]
+
+
+_INVENTORY = {
+    "groups": [
+        {"key": "TAG001", "members": ["INV001", "INV004"]},
+        {"key": "local:solvents", "members": ["INV002"]},
+    ],
+    "properties": [{"key": "ATR101", "coverage": 3}],
+    "prices": [
+        {"location": "LOC001", "coverage": 2},
+        {"location": None, "coverage": 3},
+    ],
+    "names": {
+        "TAG001": "Solvents",
+        "local:solvents": "Solvents",
+        "ATR101": "Viscosity (cP)",
+        "LOC001": "Warehouse East",
+    },
+}
+
+
+def test_an_inventory_round_trips_its_wire_format():
+    """Test that a full inventory parses and re-serializes unchanged."""
+    inventory = DesignSpaceInventory.model_validate(_INVENTORY)
+
+    assert inventory == DesignSpaceInventory(
+        groups=[
+            DesignSpaceInventoryGroup(key="TAG001", members=["INV001", "INV004"]),
+            DesignSpaceInventoryGroup(key="local:solvents", members=["INV002"]),
+        ],
+        properties=[DesignSpaceInventoryProperty(key="ATR101", coverage=3)],
+        prices=[
+            DesignSpaceInventoryPrice(location="LOC001", coverage=2),
+            DesignSpaceInventoryPrice(location=None, coverage=3),
+        ],
+        names=_INVENTORY["names"],
+    )
+    assert inventory.model_dump(mode="json") == _INVENTORY
+
+
+def test_an_inventory_price_without_a_location_defaults_to_the_mean():
+    """Test that an omitted price location reads as the location-independent mean."""
+    inventory = DesignSpaceInventory.model_validate({**_INVENTORY, "prices": [{"coverage": 3}]})
+
+    assert inventory.prices == [DesignSpaceInventoryPrice(location=None, coverage=3)]
+
+
+def test_an_inventory_tolerates_keys_this_version_does_not_model():
+    """Test that unknown keys on an inventory parse instead of raising."""
+    inventory = DesignSpaceInventory.model_validate(
+        {**_INVENTORY, "newField": 1, "groups": [{"key": "TAG001", "members": [], "new": 2}]}
+    )
+
+    assert inventory.groups == [DesignSpaceInventoryGroup(key="TAG001", members=[])]
+
+
+def test_an_inventory_group_rejects_a_member_that_is_not_an_inventory_id():
+    """Test that a group member must be an inventory ID (format ``INV...``)."""
+    with pytest.raises(ValidationError):
+        DesignSpaceInventoryGroup(key="TAG001", members=["TAG001"])
+
+
+def test_an_inventory_property_rejects_a_key_that_is_not_an_attribute_id():
+    """Test that a property key must be an attribute ID (format ``ATR...``)."""
+    with pytest.raises(ValidationError):
+        DesignSpaceInventoryProperty(key="TAG001", coverage=1)

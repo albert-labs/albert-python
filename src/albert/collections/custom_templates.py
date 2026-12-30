@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 
 from pydantic import validate_call
+from requests import Response
 
 from albert.collections.base import BaseCollection
 from albert.collections.tags import TagCollection
@@ -11,7 +12,7 @@ from albert.core.shared.enums import OrderBy, PaginationMode, Status
 from albert.core.shared.identifiers import CustomTemplateId
 from albert.core.shared.models.patch import PatchOperation
 from albert.core.utils import ensure_list
-from albert.exceptions import AlbertPartialError
+from albert.exceptions import AlbertPartialError, NotFoundError
 from albert.resources.acls import ACL
 from albert.resources.custom_templates import (
     CustomTemplate,
@@ -253,7 +254,20 @@ class CustomTemplatesCollection(BaseCollection):
         """
         url = f"{self.base_path}/{id}"
         response = self.session.get(url)
-        return CustomTemplate(**response.json())
+        return self._deserialize_custom_template(response=response, id=id)
+
+    @staticmethod
+    def _deserialize_custom_template(
+        *, response: Response, id: CustomTemplateId
+    ) -> CustomTemplate:
+        data = response.json()
+        if data == {}:
+            error = NotFoundError(response)
+            message = f"Custom template {id} was not found."
+            error.message = message
+            error.args = (message,)
+            raise error
+        return CustomTemplate(**data)
 
     def search(
         self,
@@ -356,12 +370,23 @@ class CustomTemplatesCollection(BaseCollection):
             ],
         )
 
+    @staticmethod
+    def _normalize_get_all_category(
+        *, category: TemplateCategory | str | None
+    ) -> TemplateCategory | str | None:
+        """Resolve task category aliases for fully populated template listings."""
+        if category == TemplateCategory.PROPERTY_LIST:
+            return TemplateCategory.PROPERTY
+        if category == "Batch Task":
+            return TemplateCategory.BATCH
+        return category
+
     def get_all(
         self,
         *,
         name: str | list[str] | None = None,
         created_by: str | None = None,
-        category: TemplateCategory | None = None,
+        category: TemplateCategory | str | None = None,
         start_key: str | None = None,
         max_items: int | None = None,
     ) -> Iterator[CustomTemplate]:
@@ -383,8 +408,9 @@ class CustomTemplatesCollection(BaseCollection):
             Filter by template name(s).
         created_by : str, optional
             Filter by creator ID.
-        category : TemplateCategory, optional
-            Filter by template category.
+        category : TemplateCategory or str, optional
+            Filter by template category. ``"Property Task"`` and ``"Batch Task"``
+            are accepted as aliases for ``"Property"`` and ``"Batch"``.
         start_key : str, optional
             Provide the ``lastKey`` from a previous request to resume pagination.
         max_items : int, optional
@@ -399,7 +425,7 @@ class CustomTemplatesCollection(BaseCollection):
         params = {
             "startKey": start_key,
             "createdBy": created_by,
-            "category": category,
+            "category": self._normalize_get_all_category(category=category),
         }
         params["name"] = ensure_list(name)
 

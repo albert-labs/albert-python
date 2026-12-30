@@ -1,4 +1,5 @@
 import time
+import warnings
 from contextlib import suppress
 from uuid import uuid4
 
@@ -325,6 +326,57 @@ def test_get_by_id_preserves_metadata_list_item_names(
         ]
     finally:
         client.inventory.delete(id=created.id)
+
+
+def test_update_partial_metadata_preserves_omitted_keys(
+    client: Albert,
+    seed_prefix: str,
+    static_custom_fields,
+    static_lists,
+    seeded_companies,
+):
+    """Test clearing one metadata key preserves the other keys."""
+    string_field = next(
+        field
+        for field in static_custom_fields
+        if field.service == ServiceType.INVENTORIES and field.field_type == FieldType.STRING
+    )
+    list_field = next(
+        field
+        for field in static_custom_fields
+        if field.service == ServiceType.INVENTORIES and field.field_type == FieldType.LIST
+    )
+    list_item = next(item for item in static_lists if item.list_type == list_field.name)
+    created = client.inventory.create(
+        inventory_item=InventoryItem(
+            name=f"{seed_prefix} - Partial metadata update",
+            category=InventoryCategory.RAW_MATERIALS,
+            company=seeded_companies[0],
+            metadata={
+                string_field.name: "clear-me",
+                list_field.name: [EntityLink(id=list_item.id)],
+            },
+        ),
+        avoid_duplicates=False,
+    )
+
+    try:
+        assert created.metadata[string_field.name] == "clear-me"
+        assert [link.id for link in created.metadata[list_field.name]] == [list_item.id]
+
+        updated = client.inventory.update(
+            inventory_item=InventoryItem(
+                id=created.id,
+                category=InventoryCategory.RAW_MATERIALS,
+                metadata={string_field.name: None},
+            )
+        )
+
+        assert updated.metadata.get(string_field.name) is None
+        assert [link.id for link in updated.metadata[list_field.name]] == [list_item.id]
+    finally:
+        with suppress(NotFoundError):
+            client.inventory.delete(id=created.id)
 
 
 def test_reactivate_inventory(client: Albert, seed_prefix: str, seeded_companies: list[Company]):
@@ -692,6 +744,104 @@ def test_create_volume_inventory_item(
             client.inventory.delete(id=created.id)
 
 
+def test_create_saves_cas_classification(
+    client: Albert,
+    seed_prefix: str,
+    seeded_companies: list[Company],
+    seeded_cas: list[Cas],
+):
+    """Test that creating an item saves each CAS entry's classification without a warning."""
+    item = InventoryItem(
+        name=f"{seed_prefix} - Classified CAS {uuid4()}",
+        category=InventoryCategory.RAW_MATERIALS,
+        security_class=SecurityClass.SHARED,
+        company=seeded_companies[0],
+        cas=[
+            CasAmount(
+                id=seeded_cas[0].id,
+                min=0.5,
+                max=1.0,
+                type="Notified C&L",
+                classification_type="Notified C&L",
+            )
+        ],
+    )
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        created = client.inventory.create(inventory_item=item, avoid_duplicates=False)
+    try:
+        assert [str(w.message) for w in record if issubclass(w.category, UserWarning)] == []
+        fetched = client.inventory.get_by_id(id=created.id)
+        assert fetched.cas[0].type == "Notified C&L"
+        assert fetched.cas[0].classification_type == "Notified C&L"
+    finally:
+        with suppress(NotFoundError, BadRequestError):
+            client.inventory.delete(id=created.id)
+
+
+def test_create_warns_when_cas_saved_without_classification(
+    client: Albert,
+    seed_prefix: str,
+    seeded_companies: list[Company],
+    seeded_cas: list[Cas],
+):
+    """Test that creating an item with an unclassified CAS entry warns and names it."""
+    item = InventoryItem(
+        name=f"{seed_prefix} - Unclassified CAS {uuid4()}",
+        category=InventoryCategory.RAW_MATERIALS,
+        security_class=SecurityClass.SHARED,
+        company=seeded_companies[0],
+        cas=[CasAmount(id=seeded_cas[0].id, min=0.5, max=1.0)],
+    )
+    created = None
+    try:
+        with pytest.warns(UserWarning, match="saved without a classification") as record:
+            created = client.inventory.create(inventory_item=item, avoid_duplicates=False)
+        message = str(record[0].message)
+        assert f"item {created.id}, CAS {seeded_cas[0].id}" in message
+        assert record[0].filename == __file__
+    finally:
+        if created is not None:
+            with suppress(NotFoundError, BadRequestError):
+                client.inventory.delete(id=created.id)
+
+
+def test_create_rejects_unsupported_cas_classification(
+    client: Albert,
+    seed_prefix: str,
+    seeded_companies: list[Company],
+    seeded_cas: list[Cas],
+):
+    """Test that creating an item rejects an unsupported CAS classification."""
+    item = InventoryItem(
+        name=f"{seed_prefix} - Invalid CAS classification {uuid4()}",
+        category=InventoryCategory.RAW_MATERIALS,
+        security_class=SecurityClass.SHARED,
+        company=seeded_companies[0],
+        cas=[
+            CasAmount(
+                id=seeded_cas[0].id,
+                min=0.5,
+                max=1.0,
+                type="Notified C&L",
+                classification_type="component",
+            )
+        ],
+    )
+
+    created = None
+    try:
+        with pytest.raises(BadRequestError, match="classificationType") as exc_info:
+            created = client.inventory.create(inventory_item=item, avoid_duplicates=False)
+
+        assert exc_info.value.response is not None
+        assert exc_info.value.response.status_code == 400
+    finally:
+        if created is not None:
+            with suppress(NotFoundError, BadRequestError):
+                client.inventory.delete(id=created.id)
+
+
 def test_create_many_inventory_items(
     client: Albert,
     seed_prefix: str,
@@ -706,7 +856,15 @@ def test_create_many_inventory_items(
             category=InventoryCategory.RAW_MATERIALS,
             security_class=SecurityClass.SHARED,
             company=seeded_companies[0],
-            cas=[CasAmount(id=seeded_cas[0].id, min=0.5, max=1.0)],
+            cas=[
+                CasAmount(
+                    id=seeded_cas[0].id,
+                    min=0.5,
+                    max=1.0,
+                    type="Notified C&L",
+                    classification_type="Notified C&L",
+                )
+            ],
             tags=[seeded_tags[0]],
         ),
         InventoryItem(
@@ -739,10 +897,97 @@ def test_create_many_inventory_items(
         assert created[0].tags[0].id == seeded_tags[0].id
         assert created[2].company.id == seeded_companies[0].id
         assert created[3].unit_category == InventoryUnitCategory.VOLUME
+        refetched_salt = client.inventory.get_by_id(id=created[0].id)
+        assert refetched_salt.cas[0].type == "Notified C&L"
+        assert refetched_salt.cas[0].classification_type == "Notified C&L"
         refetched_solvent = client.inventory.get_by_id(id=created[3].id)
         assert refetched_solvent.density is not None
         assert refetched_solvent.density.value == pytest.approx(0.785)
     finally:
+        for item in created:
+            with suppress(NotFoundError, BadRequestError):
+                client.inventory.delete(id=item.id)
+
+
+def test_create_many_warns_when_cas_saved_without_classification(
+    client: Albert,
+    seed_prefix: str,
+    seeded_companies: list[Company],
+    seeded_cas: list[Cas],
+):
+    """Test that bulk creating an item with an unclassified CAS entry warns and names it."""
+    items = [
+        InventoryItem(
+            name=f"{seed_prefix} - Bulk Unclassified CAS {uuid4()}",
+            category=InventoryCategory.RAW_MATERIALS,
+            security_class=SecurityClass.SHARED,
+            company=seeded_companies[0],
+            cas=[CasAmount(id=seeded_cas[0].id, min=0.5, max=1.0)],
+        )
+    ]
+    created: list[InventoryItem] = []
+    try:
+        with pytest.warns(UserWarning, match="saved without a classification") as record:
+            created = client.inventory.create_many(inventory_items=items)
+        message = str(record[0].message)
+        assert f"item {created[0].id}, CAS {seeded_cas[0].id}" in message
+        assert record[0].filename == __file__
+    finally:
+        for item in created:
+            with suppress(NotFoundError, BadRequestError):
+                client.inventory.delete(id=item.id)
+
+
+def test_create_many_rejects_unsupported_cas_classification(
+    client: Albert,
+    seed_prefix: str,
+    seeded_companies: list[Company],
+    seeded_cas: list[Cas],
+):
+    """Test that bulk create reports an unsupported CAS classification against its item."""
+    items = [
+        InventoryItem(
+            name=f"{seed_prefix} - Bulk Valid CAS {uuid4()}",
+            category=InventoryCategory.RAW_MATERIALS,
+            security_class=SecurityClass.SHARED,
+            company=seeded_companies[0],
+        ),
+        InventoryItem(
+            name=f"{seed_prefix} - Bulk Invalid CAS {uuid4()}",
+            category=InventoryCategory.RAW_MATERIALS,
+            security_class=SecurityClass.SHARED,
+            company=seeded_companies[0],
+            cas=[
+                CasAmount(
+                    id=seeded_cas[0].id,
+                    min=0.5,
+                    max=1.0,
+                    type="Notified C&L",
+                    classification_type="component",
+                )
+            ],
+        ),
+    ]
+
+    created: list[InventoryItem] = []
+    created_id = None
+    try:
+        with pytest.raises(AlbertPartialError) as exc_info:
+            created = client.inventory.create_many(inventory_items=items)
+
+        error = exc_info.value
+        assert len(error.created_items) == 1
+        assert error.created_items[0]["index"] == 0
+        created_id = error.created_items[0].get("albertId") or error.created_items[0].get("id")
+        assert created_id is not None
+        assert len(error.failed_items) == 1
+        assert error.failed_items[0]["index"] == 1
+        assert error.failed_items[0]["name"] == items[1].name
+        assert "classificationType" in str(error.failed_items[0])
+    finally:
+        if created_id is not None:
+            with suppress(NotFoundError, BadRequestError):
+                client.inventory.delete(id=created_id)
         for item in created:
             with suppress(NotFoundError, BadRequestError):
                 client.inventory.delete(id=item.id)

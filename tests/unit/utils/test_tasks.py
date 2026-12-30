@@ -25,12 +25,17 @@ from albert.resources.parameters import ParameterCategory
 from albert.resources.tags import Tag
 from albert.resources.tasks import (
     AllocatedLot,
+    BaseTask,
+    BatchSizeUnit,
+    BatchTask,
     Block,
     GeneralTask,
     PropertyTask,
+    ReactionBatchTask,
     TaskInventoryInformation,
     TaskLotAllocation,
     TaskParameterAllocation,
+    TaskPatchPayload,
     TaskState,
 )
 from albert.resources.worker_jobs import WorkerJob, WorkerJobState
@@ -40,6 +45,7 @@ from albert.utils.tasks import (
     build_property_payload,
     build_quantity_used_data,
     build_task_metadata,
+    check_batch_size_changes,
     child_workflow_block_ids,
     determine_extension,
     extract_extensions_from_attachment,
@@ -523,6 +529,301 @@ def test_inventory_information_unchanged_is_no_op(offline_session):
     payload = _payload(offline_session, existing=existing, updated=updated)
 
     assert payload.data == []
+
+
+def _item(
+    inventory_id: str, batch_size: float | None = None, **kwargs
+) -> TaskInventoryInformation:
+    return TaskInventoryInformation(
+        inventory_id=inventory_id, lot_id=f"LOT{inventory_id[-1]}", batch_size=batch_size, **kwargs
+    )
+
+
+def _batch_size_tasks(
+    *, new_items: list[TaskInventoryInformation], task_cls: type[BaseTask] = BatchTask, **fields
+) -> tuple[BaseTask, BaseTask]:
+    """Build an existing task (in Kg by default) with two items at 1.0 and 2.0, and its update."""
+    unit = fields.pop("existing_unit", BatchSizeUnit.KILOGRAMS)
+    if "batch_size_unit" in task_cls.model_fields:
+        fields_existing = {"batch_size_unit": unit}
+    else:
+        fields_existing = {}
+    existing = task_cls(
+        id="TAS1",
+        name="Task",
+        state=fields.pop("existing_state", TaskState.IN_PROGRESS),
+        **fields_existing,
+        inventory_information=[
+            _item("INV1", 1.0, inv_lot_unique_id="INV1#LOT1#1"),
+            _item("INV2", 2.0, inv_lot_unique_id="INV2#LOT2#1"),
+        ],
+    )
+    updated = task_cls(id="TAS1", name="Task", inventory_information=new_items, **fields)
+    return existing, updated
+
+
+def _batch_size_op(unique_id: str, old: float, new: float) -> dict:
+    return {
+        "operation": PatchOperation.UPDATE,
+        "attribute": "batchSize",
+        "invLotUniqueId": unique_id,
+        "oldValue": old,
+        "newValue": new,
+    }
+
+
+def test_inventory_information_changed_batch_size_emits_update(offline_session):
+    """Test that only kept items whose batch size changed get a batch size update."""
+    existing, updated = _batch_size_tasks(
+        new_items=[
+            _item("INV1", 5.0),
+            _item("INV2", 2.0),
+        ]
+    )
+
+    payload = _payload(offline_session, existing=existing, updated=updated)
+
+    assert payload.data == [_batch_size_op("INV1#LOT1#1", 1.0, 5.0)]
+
+
+def test_inventory_information_changed_batch_size_on_every_item(offline_session):
+    """Test that each kept item with a changed batch size gets its own update."""
+    existing, updated = _batch_size_tasks(new_items=[_item("INV1", 5.0), _item("INV2", 7.0)])
+
+    payload = _payload(offline_session, existing=existing, updated=updated)
+
+    assert payload.data == [
+        _batch_size_op("INV1#LOT1#1", 1.0, 5.0),
+        _batch_size_op("INV2#LOT2#1", 2.0, 7.0),
+    ]
+
+
+def test_batch_size_update_keeps_inv_lot_unique_id_when_sent(offline_session):
+    """Test that a batch size update keeps the item's invLotUniqueId in the sent body."""
+    existing, updated = _batch_size_tasks(new_items=[_item("INV1", 5.0), _item("INV2", 2.0)])
+    [datum] = _payload(offline_session, existing=existing, updated=updated).data
+
+    body = TaskPatchPayload(data=[datum], id="TAS1").model_dump(
+        mode="json", by_alias=True, exclude_none=True
+    )
+
+    assert body == {
+        "data": [
+            {
+                "operation": "update",
+                "attribute": "batchSize",
+                "invLotUniqueId": "INV1#LOT1#1",
+                "oldValue": 1.0,
+                "newValue": 5.0,
+            }
+        ],
+        "id": "TAS1",
+    }
+
+
+def _duplicate_row_tasks(
+    *, new_items: list[TaskInventoryInformation]
+) -> tuple[BatchTask, BatchTask]:
+    """Build an existing task holding INV1/LOT1 twice (1.0 and 2.0), and its update."""
+    existing = BatchTask(
+        id="TAS1",
+        name="Task",
+        state=TaskState.IN_PROGRESS,
+        batch_size_unit=BatchSizeUnit.KILOGRAMS,
+        inventory_information=[
+            _item("INV1", 1.0, inv_lot_unique_id="INV1#LOT1#1"),
+            _item("INV1", 2.0, inv_lot_unique_id="INV1#LOT1#2"),
+        ],
+    )
+    updated = BatchTask(id="TAS1", name="Task", inventory_information=new_items)
+    return existing, updated
+
+
+@pytest.mark.parametrize(
+    ("new_items", "expected"),
+    [
+        (
+            [
+                _item("INV1", 5.0, inv_lot_unique_id="INV1#LOT1#1"),
+                _item("INV1", 2.0, inv_lot_unique_id="INV1#LOT1#2"),
+            ],
+            [_batch_size_op("INV1#LOT1#1", 1.0, 5.0)],
+        ),
+        (
+            [
+                _item("INV1", 1.0, inv_lot_unique_id="INV1#LOT1#1"),
+                _item("INV1", 7.0, inv_lot_unique_id="INV1#LOT1#2"),
+            ],
+            [_batch_size_op("INV1#LOT1#2", 2.0, 7.0)],
+        ),
+        (
+            [
+                _item("INV1", 2.0, inv_lot_unique_id="INV1#LOT1#2"),
+                _item("INV1", 1.0, inv_lot_unique_id="INV1#LOT1#1"),
+            ],
+            [],
+        ),
+    ],
+    ids=["first-occurrence", "second-occurrence", "reordered-unchanged"],
+)
+def test_batch_size_change_targets_the_matching_occurrence(offline_session, new_items, expected):
+    """Test that a batch size change on a repeated inventory and lot targets the edited row."""
+    existing, updated = _duplicate_row_tasks(new_items=new_items)
+
+    payload = _payload(offline_session, existing=existing, updated=updated)
+
+    assert payload.data == expected
+
+
+def test_batch_size_change_on_repeated_item_without_unique_id_raises(offline_session):
+    """Test that changing a repeated inventory and lot without naming the row raises."""
+    existing, updated = _duplicate_row_tasks(new_items=[_item("INV1", 5.0)])
+
+    with pytest.raises(ValueError, match="appears more than once"):
+        _payload(offline_session, existing=existing, updated=updated)
+
+
+@pytest.mark.parametrize(
+    "new_items",
+    [
+        [_item("INV1", 1.0), _item("INV2", 2.0)],
+        [
+            TaskInventoryInformation(inventory_id="INV1", lot_id="LOT1"),
+            TaskInventoryInformation(inventory_id="INV2", lot_id="LOT2"),
+        ],
+    ],
+    ids=["unchanged", "unset"],
+)
+def test_inventory_information_batch_size_unchanged_or_unset_is_no_op(offline_session, new_items):
+    """Test that equal or omitted batch sizes on kept inventory items emit no operations."""
+    existing, updated = _batch_size_tasks(new_items=new_items)
+
+    payload = _payload(offline_session, existing=existing, updated=updated)
+
+    assert payload.data == []
+
+
+_REFUSED_BATCH_SIZE_CASES = pytest.mark.parametrize(
+    ("task_cls", "fields", "new_batch_size", "match"),
+    [
+        (BatchTask, {}, None, "cannot be cleared"),
+        (BatchTask, {}, 0.0, "between 0.001 and 999999"),
+        (BatchTask, {}, -5.0, "between 0.001 and 999999"),
+        (BatchTask, {}, 0.0009, "between 0.001 and 999999 on a task in Kg"),
+        (BatchTask, {}, 999999.5, "between 0.001 and 999999 on a task in Kg"),
+        (BatchTask, {}, 1_000_000.0, "between 0.001 and 999999 on a task in Kg"),
+        (BatchTask, {"existing_unit": BatchSizeUnit.GRAMS}, 0.000009, "in g"),
+        (BatchTask, {"existing_unit": BatchSizeUnit.GRAMS}, 1_000_000.0, "in g"),
+        (BatchTask, {"existing_unit": BatchSizeUnit.POUNDS}, 0.0009, "in lbs"),
+        (BatchTask, {"existing_unit": BatchSizeUnit.POUNDS}, 1_000_000.0, "in lbs"),
+        (
+            BatchTask,
+            {"batch_size_unit": BatchSizeUnit.GRAMS},
+            0.0005,
+            "in Kg",
+        ),
+        (BatchTask, {"existing_unit": None}, 5.0, "without a batch size unit"),
+        (ReactionBatchTask, {}, 5.0, "not ReactionBatch"),
+        (GeneralTask, {}, 5.0, "not General"),
+        (BatchTask, {"existing_state": TaskState.COMPLETED}, 5.0, "Completed"),
+        (BatchTask, {"existing_state": TaskState.CLOSED}, 5.0, "Closed"),
+        (BatchTask, {"existing_state": TaskState.CANCELLED}, 5.0, "Cancelled"),
+        (BatchTask, {"state": TaskState.COMPLETED}, 5.0, "Completed"),
+    ],
+    ids=[
+        "explicit-none",
+        "zero",
+        "negative",
+        "kg-below-min",
+        "kg-above-max",
+        "kg-one-million",
+        "g-below-min",
+        "g-above-max",
+        "lbs-below-min",
+        "lbs-above-max",
+        "unit-changed-to-g-checks-stored-kg",
+        "no-unit",
+        "reaction-batch",
+        "general",
+        "completed",
+        "closed",
+        "cancelled",
+        "moving-to-completed",
+    ],
+)
+
+
+@pytest.mark.parametrize(
+    ("fields", "new_batch_size"),
+    [
+        ({}, 0.001),
+        ({}, 999999.0),
+        ({"existing_unit": BatchSizeUnit.GRAMS}, 0.00001),
+        ({"existing_unit": BatchSizeUnit.GRAMS}, 999999.0),
+        ({"existing_unit": BatchSizeUnit.POUNDS}, 0.001),
+        ({"existing_unit": BatchSizeUnit.POUNDS}, 999999.0),
+        (
+            {"existing_unit": BatchSizeUnit.GRAMS, "batch_size_unit": BatchSizeUnit.KILOGRAMS},
+            0.0005,
+        ),
+    ],
+    ids=[
+        "kg-min",
+        "kg-max",
+        "g-min",
+        "g-max",
+        "lbs-min",
+        "lbs-max",
+        "unit-changed-to-kg-checks-stored-g",
+    ],
+)
+def test_batch_size_at_accepted_bounds_emits_update(offline_session, fields, new_batch_size):
+    """Test that a batch size inside the accepted range for the task's unit is sent."""
+    existing, updated = _batch_size_tasks(
+        new_items=[_item("INV1", new_batch_size), _item("INV2", 2.0)], **fields
+    )
+
+    payload = _payload(offline_session, existing=existing, updated=updated)
+
+    assert _batch_size_op("INV1#LOT1#1", 1.0, new_batch_size) in payload.data
+
+
+@_REFUSED_BATCH_SIZE_CASES
+def test_refused_batch_size_change_raises_before_any_operation(
+    offline_session, task_cls, fields, new_batch_size, match
+):
+    """Test that a batch size change the platform refuses raises, even alongside a name change."""
+    existing, updated = _batch_size_tasks(
+        new_items=[_item("INV1", new_batch_size), _item("INV2", 2.0)],
+        task_cls=task_cls,
+        **fields,
+    )
+    updated.name = "Renamed"
+
+    with pytest.raises(ValueError, match=match):
+        _payload(offline_session, existing=existing, updated=updated)
+
+
+@_REFUSED_BATCH_SIZE_CASES
+def test_check_batch_size_changes_raises_for_refused_change(
+    task_cls, fields, new_batch_size, match
+):
+    """Test that the standalone batch size check refuses the same changes, with no session."""
+    existing, updated = _batch_size_tasks(
+        new_items=[_item("INV1", new_batch_size), _item("INV2", 2.0)],
+        task_cls=task_cls,
+        **fields,
+    )
+
+    with pytest.raises(ValueError, match=match):
+        check_batch_size_changes(existing=existing, updated=updated)
+
+
+def test_check_batch_size_changes_ignores_unset_inventory():
+    """Test that the batch size check passes when the caller did not set inventory items."""
+    existing, _ = _batch_size_tasks(new_items=[], existing_state=TaskState.COMPLETED)
+
+    check_batch_size_changes(existing=existing, updated=BatchTask(id="TAS1", name="Renamed"))
 
 
 # ---------------------------------------------------------------------------

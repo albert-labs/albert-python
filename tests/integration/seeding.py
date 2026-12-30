@@ -833,7 +833,6 @@ def generate_data_template_seeds(
                     data_column=seeded_data_columns[1],
                     value="50",
                     unit=EntityLink(id=seeded_units[0].id),
-                    calculation="Pressure = Force / Area",
                     validation=[
                         ValueValidation(
                             datatype=DataType.NUMBER,
@@ -842,7 +841,14 @@ def generate_data_template_seeds(
                             operator=Operator.BETWEEN,
                         )
                     ],
-                )
+                ),
+                # The platform rejects free-text calculations ("Invalid calculation
+                # expression"), so this column references the first one. Tests that
+                # need the number-validated column use data_column_values[0].
+                DataColumnValue(
+                    data_column=seeded_data_columns[2],
+                    calculation="=COL1",
+                ),
             ],
             tags=[seeded_tags[1], seeded_tags[2]],
         ),

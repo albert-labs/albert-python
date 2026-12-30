@@ -4968,14 +4968,26 @@ class Sheet(BaseSessionResource):  # noqa:F811
 
     @staticmethod
     def _move_rows_payload(
-        *, row_ids: list[str], reference_id: str, position: RowPosition
+        *,
+        row_ids: list[str],
+        reference_id: str,
+        position: RowPosition,
+        groups: list[RowGroup] | None = None,
     ) -> dict:
+        selected_row_ids = set(row_ids)
+        child_row_ids = {
+            child_row_id
+            for group in groups or []
+            if group.row_id in selected_row_ids
+            for child_row_id in group.child_row_ids
+        }
+        source_ids = [row_id for row_id in row_ids if row_id not in child_row_ids]
         return {
             "data": [
                 {
                     "operation": "update",
                     "attribute": "sequence",
-                    "sourceId": list(row_ids),
+                    "sourceId": source_ids,
                     "referenceId": reference_id,
                     "position": position.value if isinstance(position, RowPosition) else position,
                 }
@@ -4995,7 +5007,9 @@ class Sheet(BaseSessionResource):  # noqa:F811
 
         The rows keep their given relative order and are placed together above
         or below the reference row. Moving rows next to a row inside a section
-        (row group) moves them into that section.
+        (row group) moves them into that section. In Process Design, selecting a
+        group header also moves its children, so selected child rows are not
+        moved separately.
 
         !!! example
             ```python
@@ -5033,10 +5047,22 @@ class Sheet(BaseSessionResource):  # noqa:F811
         if reference_id in row_ids:
             raise AlbertException("reference_id must not be one of the rows being moved.")
 
+        endpoint = f"/api/v3/worksheet/{design_id}/designs"
+        groups = None
+        if self.process_design is not None and design_id == self.process_design.id:
+            response = self.session.get(f"/api/v3/worksheet/design/{design_id}/rows/sequence")
+            sequence = response.json()
+            if not isinstance(sequence, list):
+                raise AlbertException(
+                    "Unable to read Process Design row groups before moving rows."
+                )
+            groups = Design._parse_row_groups(sequence=sequence)
+            endpoint = f"/api/v3/worksheet/design/{design_id}/rows"
+
         payload = self._move_rows_payload(
-            row_ids=row_ids, reference_id=reference_id, position=position
+            row_ids=row_ids, reference_id=reference_id, position=position, groups=groups
         )
-        self.session.patch(f"/api/v3/worksheet/{design_id}/designs", json=payload)
+        self.session.patch(endpoint, json=payload)
         self.grid = None
 
     def _find_column(self, *, column_id: str = "", column_name: str = ""):
