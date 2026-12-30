@@ -1,16 +1,23 @@
 import pytest
 from pydantic import ValidationError
 
+from albert.core.shared.enums import Status
 from albert.resources.custom_templates import (
     BatchData,
     CustomTemplate,
     DataTemplateInventory,
     GeneralData,
+    JobStatus,
     NotebookData,
     PropertyData,
     QCBatchData,
+    SamConfig,
     TemplateCategory,
 )
+
+
+def _make_sam_wire(status):
+    return {"configurationName": "Mixer run", "configurationId": "CFG1", "status": status}
 
 
 def test_custom_template_backfills_category_into_nested_data():
@@ -177,3 +184,76 @@ def test_data_template_inventory_rejects_an_invalid_sheet_scalar():
     """Test that a non-string scalar sheet value is rejected."""
     with pytest.raises(ValidationError):
         DataTemplateInventory.model_validate({"id": "INV123", "sheet": 123})
+
+
+def test_sam_config_reads_a_queued_job_into_job_status_only():
+    """Test that a queued SAM job sets job_status and leaves status unset."""
+    sam = SamConfig.model_validate(_make_sam_wire("queued"))
+
+    assert (sam.status, sam.job_status) == (None, JobStatus.QUEUED)
+
+
+@pytest.mark.parametrize(
+    ("wire_status", "status", "job_status"),
+    [
+        ("active", Status.ACTIVE, JobStatus.ACTIVE),
+        ("inactive", Status.INACTIVE, JobStatus.INACTIVE),
+    ],
+)
+def test_sam_config_reads_active_and_inactive_into_both_fields(wire_status, status, job_status):
+    """Test that an active or inactive SAM job sets both status and job_status."""
+    sam = SamConfig.model_validate(_make_sam_wire(wire_status))
+
+    assert (sam.status, sam.job_status) == (status, job_status)
+    assert type(sam.status) is Status
+
+
+@pytest.mark.parametrize("exclude_none", [True, False], ids=["exclude-none", "keep-none"])
+def test_sam_config_writes_a_queued_job_status(exclude_none):
+    """Test that a queued SAM job serializes its status as queued."""
+    sam = SamConfig.model_validate(_make_sam_wire("queued"))
+
+    dumped = sam.model_dump(mode="json", by_alias=True, exclude_none=exclude_none)
+
+    assert dumped["status"] == "queued"
+
+
+def test_sam_config_rejects_an_unknown_status():
+    """Test that a SAM status outside the known job states is rejected."""
+    with pytest.raises(ValidationError):
+        SamConfig.model_validate(_make_sam_wire("archived"))
+
+
+def test_property_template_reads_a_queued_sam_config():
+    """Test that a Property template whose workflow carries a queued SAM configuration parses."""
+    template = CustomTemplate.model_validate(
+        {
+            "name": "tpl",
+            "category": "Property",
+            "Data": {
+                "category": "Property",
+                "Blocks": [
+                    {
+                        "Workflow": [
+                            {
+                                "id": "WFL1",
+                                "SamConfig": [
+                                    {
+                                        "configurationId": "CFG1",
+                                        "configurationName": "Mixer run",
+                                        "machineId": "MCH1",
+                                        "status": "queued",
+                                        "input": [{"Name": "Speed", "Value": "10", "Unit": "rpm"}],
+                                    }
+                                ],
+                            }
+                        ],
+                        "Datatemplate": [{"id": "DAT1"}],
+                    }
+                ],
+            },
+        }
+    )
+
+    sam = template.data.blocks[0].workflow[0].sam_config[0]
+    assert sam.job_status is JobStatus.QUEUED
