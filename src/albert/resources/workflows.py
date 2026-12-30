@@ -112,6 +112,7 @@ class Interval(BaseAlbertModel):
     """The unit of ``value``, where applicable. If given, the unit must have an ``id``."""
 
     row_id: RowId | None = Field(default=None, alias="rowId", exclude=True)
+    """The row ID locating this interval within the workflow. Not serialized."""
 
     @model_validator(mode="after")
     def validate_interval(self) -> Interval:

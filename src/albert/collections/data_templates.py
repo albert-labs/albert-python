@@ -7,7 +7,11 @@ from pydantic import Field, validate_call
 
 from albert.collections.base import BaseCollection
 from albert.core.logging import logger
-from albert.core.pagination import AlbertPaginator, MetadataPreservingIterator
+from albert.core.pagination import (
+    AlbertPaginator,
+    MetadataPreservingIterator,
+    warn_deprecated_offset,
+)
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import OrderBy, PaginationMode
 from albert.core.shared.identifiers import DataColumnId, DataTemplateId, DocumentId, UserId
@@ -459,7 +463,7 @@ class DataTemplateCollection(BaseCollection):
         source_field: list[str] | None = None,
         order_by: OrderBy = OrderBy.DESCENDING,
         max_items: int | None = None,
-        offset: int | None = 0,
+        offset: int | None = None,
     ) -> Iterator[DataTemplateSearchItem]:
         """Search for data templates matching the given filters.
 
@@ -539,6 +543,9 @@ class DataTemplateCollection(BaseCollection):
         max_items : int, optional
             Maximum number of items to return in total. If None, iterates over all
             matching items.
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
 
         Returns
         -------
@@ -547,8 +554,9 @@ class DataTemplateCollection(BaseCollection):
             `hydrate()` on an
             item to fetch its full [`DataTemplate`][albert.resources.data_templates.DataTemplate].
         """
+        warn_deprecated_offset(offset)
         payload = {
-            "offset": offset,
+            "offset": offset or 0,
             "order": order_by,
             "text": name,
             "userId": user_id,
@@ -886,7 +894,7 @@ class DataTemplateCollection(BaseCollection):
         source_field: list[str] | None = None,
         order_by: OrderBy = OrderBy.DESCENDING,
         max_items: int | None = None,
-        offset: int | None = 0,
+        offset: int | None = None,
     ) -> Iterator[DataTemplate]:
         """Get fully populated data templates matching the given filters.
 
@@ -966,6 +974,9 @@ class DataTemplateCollection(BaseCollection):
         max_items : int, optional
             Maximum number of items to return in total. If None, iterates over all
             matching items.
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
 
         Returns
         -------

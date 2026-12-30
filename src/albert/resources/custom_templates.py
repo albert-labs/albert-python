@@ -133,16 +133,37 @@ class Priority(str, Enum):
 
 class GeneralData(BaseTaggedResource):
     category: Literal[TemplateCategory.GENERAL] = TemplateCategory.GENERAL
+    """The template category (always `TemplateCategory.GENERAL`)."""
+
     name: str | None = Field(default=None)
+    """Default name for tasks created from the template."""
+
     project: SerializeAsEntityLink[Project] | None = Field(alias="Project", default=None)
+    """Default project the task belongs to."""
+
     location: SerializeAsEntityLink[Location] | None = Field(alias="Location", default=None)
+    """Default location where the task is performed."""
+
     assigned_to: SerializeAsEntityLink[User] | None = Field(alias="AssignedTo", default=None)
+    """Default user the task is assigned to."""
+
     notebook_id: NotebookId | None = Field(alias="notebookId", default=None)
+    """ID of the notebook linked to the task (format `NTB...`)."""
+
     priority: Priority | None = Field(default=None)
+    """Default priority for tasks created from the template."""
+
     sources: list[TaskSource] | None = Field(alias="Sources", default=None)
+    """The task(s) or template(s) tasks created from this template are based on."""
+
     parent_id: str | None = Field(alias="parentId", default=None)
+    """ID of the parent project tasks created from this template belong to."""
+
     metadata: dict[str, MetadataItem] | None = Field(default=None, alias="Metadata")
+    """Custom metadata fields keyed by name."""
+
     notes: str | None = Field(default=None)
+    """Free-text notes."""
 
 
 class JobStatus(str, Enum):
@@ -264,7 +285,11 @@ class Workflow(BaseResource):
 # TODO: once DTs are done allow a list of DTs with the correct field_serializer
 class Block(BaseTaggedResource):
     workflow: list[Workflow] = Field(default=None, alias="Workflow")
+    """The workflow(s) defining the parameter conditions for the block."""
+
     datatemplate: list[EntityLink] | None = Field(default=None, alias="Datatemplate")
+    """The data template(s) measured in the block."""
+
     intervals_start_from: Literal["all", "none"] | None = Field(
         default=None, alias="intervalsStartFrom"
     )
@@ -280,16 +305,31 @@ class Block(BaseTaggedResource):
 # TODO: once Workflows are done, add the option to have a list of Workflow objects (with the right field_serializer)
 class QCBatchData(BaseTaggedResource):
     category: Literal[TemplateCategory.QC_BATCH] = TemplateCategory.QC_BATCH
+    """The template category (always `TemplateCategory.QC_BATCH`)."""
+
     project: SerializeAsEntityLink[Project] | None = Field(alias="Project", default=None)
+    """Default project the task belongs to."""
+
     inventories: list[DataTemplateInventory] | None = Field(default=None, alias="Inventories")
+    """Default inventory items the task covers."""
+
     workflow: list[EntityLink] = Field(default=None, alias="Workflow")
+    """The default workflow for tasks created from the template."""
+
     location: SerializeAsEntityLink[Location] | None = Field(alias="Location", default=None)
+    """Default location where the task is performed."""
+
     batch_size_unit: str | None = Field(alias="batchSizeUnit", default=None)
+    """Unit of the default batch size."""
+
     batch_size: str | None = Field(alias="batchSize", default=None)
+    """Default quantity to make of the related inventory item."""
+
     priority: Priority | None = Field(default=None)
     """The default priority for tasks created from the template."""
 
     name: str | None = Field(default=None)
+    """Default name for tasks created from the template."""
 
     @field_validator("inventories", mode="before")
     @classmethod
@@ -300,18 +340,37 @@ class QCBatchData(BaseTaggedResource):
 class BatchData(BaseTaggedResource):
     # To Do once Workflows are done, add the option to have a list of Workflow objects (with the right field_serializer)
     name: str | None = Field(default=None)
+    """Default name for tasks created from the template."""
+
     category: Literal[TemplateCategory.BATCH] = TemplateCategory.BATCH
+    """The template category (always `TemplateCategory.BATCH`)."""
+
     assigned_to: SerializeAsEntityLink[User] | None = Field(alias="AssignedTo", default=None)
+    """Default user the task is assigned to."""
+
     project: SerializeAsEntityLink[Project] | None = Field(alias="Project", default=None)
+    """Default project the task belongs to."""
+
     location: SerializeAsEntityLink[Location] | None = Field(alias="Location", default=None)
+    """Default location where the task is performed."""
+
     batch_size_unit: str = Field(alias="batchSizeUnit", default=None)
+    """Unit of the default batch size."""
+
     inventories: list[DataTemplateInventory] | None = Field(default=None, alias="Inventories")
+    """Default inventory items the task covers."""
+
     priority: Priority | None = Field(default=None)
     """The default priority for tasks created from the template."""
 
     workflow: list[EntityLink] = Field(default=None, alias="Workflow")
+    """The default workflow for tasks created from the template."""
+
     notes: str | None = Field(default=None)
+    """Free-text notes."""
+
     due_date: str | None = Field(alias="dueDate", default=None)
+    """Default target completion date (`YYYY-MM-DD`)."""
 
     @field_validator("inventories", mode="before")
     @classmethod
@@ -321,19 +380,36 @@ class BatchData(BaseTaggedResource):
 
 class PropertyData(BaseTaggedResource):
     category: Literal[TemplateCategory.PROPERTY] = TemplateCategory.PROPERTY
+    """The template category (always `TemplateCategory.PROPERTY`)."""
+
     name: str | None = Field(default=None)
+    """Default name for tasks created from the template."""
+
     blocks: list[Block] = Field(default_factory=list, alias="Blocks")  # Needs to be it's own class
+    """The blocks (workflow and data template pairings) tasks created from the template start with."""
+
     increased_intervals: bool | None = Field(default=None, alias="increasedIntervals")
     """Whether this template uses the increased intervals combination behavior. When true, each block in ``blocks`` may carry ``intervals_start_from``, ``rules``, and ``overrides`` controlling which interval combinations are generated for tasks created from this template."""
     priority: Priority | None = Field(default=None)
     """The default priority for tasks created from the template."""
 
     location: SerializeAsEntityLink[Location] | None = Field(alias="Location", default=None)
+    """Default location where the task is performed."""
+
     assigned_to: SerializeAsEntityLink[User] | None = Field(alias="AssignedTo", default=None)
+    """Default user the task is assigned to."""
+
     project: SerializeAsEntityLink[Project] | None = Field(alias="Project", default=None)
+    """Default project the task belongs to."""
+
     inventories: list[DataTemplateInventory] | None = Field(default=None, alias="Inventories")
+    """Default inventory items the task covers."""
+
     due_date: str | None = Field(alias="dueDate", default=None)
+    """Default target completion date (`YYYY-MM-DD`)."""
+
     notes: str | None = Field(default=None)
+    """Free-text notes."""
 
     @field_validator("inventories", mode="before")
     @classmethod
@@ -343,7 +419,11 @@ class PropertyData(BaseTaggedResource):
 
 class SheetData(BaseTaggedResource):
     category: Literal[TemplateCategory.SHEET] = TemplateCategory.SHEET
+    """The template category (always `TemplateCategory.SHEET`)."""
+
     designs: list[DesignLink] = Field(default=None, alias="Designs")
+    """The worksheet designs included in the template."""
+
     formula_info: list = Field(default_factory=list, alias="FormulaInfo")
     task_rows: list[EntityLink] = Field(default_factory=list, alias="TaskRows")
 
@@ -357,6 +437,7 @@ class NotebookData(BaseTaggedResource):
     """The ID of the notebook referenced by the template (format ``NTB...``)."""
 
     category: Literal[TemplateCategory.NOTEBOOK] = TemplateCategory.NOTEBOOK
+    """The template category (always `TemplateCategory.NOTEBOOK`)."""
 
 
 _CustomTemplateDataUnion = (
@@ -388,18 +469,22 @@ class ACLType(str, Enum):
 
 class TeamACL(ACL):
     type: Literal[ACLType.TEAM, "CustomTemplateTeam"] = ACLType.TEAM
+    """The kind of access entry (always `ACLType.TEAM`)."""
 
 
 class OwnerACL(ACL):
     type: Literal[ACLType.OWNER, "CustomTemplateOwner"] = ACLType.OWNER
+    """The kind of access entry (always `ACLType.OWNER`)."""
 
 
 class MemberACL(ACL):
     type: Literal[ACLType.MEMBER, "CustomTemplateMember"] = ACLType.MEMBER
+    """The kind of access entry (always `ACLType.MEMBER`)."""
 
 
 class ViewerACL(ACL):
     type: Literal[ACLType.VIEWER, "CustomTemplateViewer"] = ACLType.VIEWER
+    """The kind of access entry (always `ACLType.VIEWER`)."""
 
 
 ACLEntry = Annotated[TeamACL | OwnerACL | MemberACL | ViewerACL, Field(discriminator="type")]
@@ -479,21 +564,35 @@ class CustomTemplate(BaseTaggedResource, HydrationMixin["CustomTemplate"]):
 
 class CustomTemplateSearchItemData(BaseAlbertModel):
     designs: list[DesignLink] = Field(default=None, alias="Designs")
+    """The worksheet designs included in the template."""
+
     formula_info: list = Field(default_factory=list, alias="FormulaInfo")
     task_rows: list[EntityLink] = Field(default_factory=list, alias="TaskRows")
 
 
 class CustomTemplateSearchItemACL(ACL):
     name: str | None = None
+    """Display name of the user or team the entry applies to."""
+
     user_type: UserClass | None = Field(default=None, alias="userType")
+    """The access class of the user."""
+
     type: ACLType
+    """The kind of access entry (team, member, owner, or viewer)."""
 
 
 class CustomTemplateSearchItemTeam(BaseAlbertModel):
     id: str
+    """ID of the team."""
+
     name: str
+    """Name of the team."""
+
     type: ACLType | None = None
+    """The kind of access entry."""
+
     fgc: AccessControlLevel | None = Field(default=None)
+    """The fine-grain access level the team has."""
 
 
 class CustomTemplateSearchItem(BaseAlbertModel, HydrationMixin[CustomTemplate]):

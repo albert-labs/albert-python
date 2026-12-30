@@ -16,7 +16,7 @@ from albert.collections.data_templates import DataTemplateCollection
 from albert.collections.property_data import PropertyDataCollection
 from albert.collections.workflows import WorkflowCollection
 from albert.core.logging import logger
-from albert.core.pagination import AlbertPaginator, MappedPaginator
+from albert.core.pagination import AlbertPaginator, MappedPaginator, warn_deprecated_offset
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import OrderBy, PaginationMode
 from albert.core.shared.identifiers import (
@@ -2279,7 +2279,7 @@ class TaskCollection(BaseCollection):
         order_by: OrderBy = OrderBy.DESCENDING,
         sort_by: str | None = None,
         max_items: int | None = None,
-        offset: int = 0,
+        offset: int | None = None,
     ) -> Iterator[TaskSearchItem]:
         """Search for tasks matching the given filters.
 
@@ -2382,17 +2382,21 @@ class TaskCollection(BaseCollection):
         max_items : int, optional
             Maximum number of tasks to return in total. If None, iterates over all
             matches.
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
 
         Returns
         -------
         Iterator[TaskSearchItem]
             A lazily paginated iterator of partially populated search results.
         """
+        warn_deprecated_offset(offset)
         if project_id is not None:
             project_id = remove_id_prefix(project_id, "ProjectId")
 
         params = {
-            "offset": offset,
+            "offset": offset or 0,
             "order": order_by,
             "text": text,
             "sortBy": sort_by,
@@ -2500,7 +2504,7 @@ class TaskCollection(BaseCollection):
         order_by: OrderBy = OrderBy.DESCENDING,
         sort_by: str | None = None,
         max_items: int | None = None,
-        offset: int = 0,
+        offset: int | None = None,
     ) -> Iterator[BaseTask]:
         """Get fully populated tasks matching the given filters.
 
@@ -2604,6 +2608,9 @@ class TaskCollection(BaseCollection):
         max_items : int, optional
             Maximum number of tasks to return in total. If None, iterates over all
             matches.
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
 
         Returns
         -------

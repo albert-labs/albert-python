@@ -6,7 +6,7 @@ from pydantic import validate_call
 
 from albert.collections.base import BaseCollection
 from albert.core.logging import logger
-from albert.core.pagination import AlbertPaginator, MappedPaginator
+from albert.core.pagination import AlbertPaginator, MappedPaginator, warn_deprecated_offset
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import OrderBy, PaginationMode, Status
 from albert.core.shared.identifiers import UserId
@@ -177,7 +177,7 @@ class UserCollection(BaseCollection):
         metadata_filters: dict[str, Any] | None = None,
         source_field: list[str] | None = None,
         witnesser: list[str] | None = None,
-        offset: int = 0,
+        offset: int | None = None,
         max_items: int | None = None,
     ) -> Iterator[UserSearchItem]:
         """Search for users matching the given filters.
@@ -244,6 +244,9 @@ class UserCollection(BaseCollection):
             (such as its ID) are always included.
         witnesser : list[str], optional
             Filter by witnesser status.
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
         max_items : int, optional
             Maximum total number of users to return. If None, returns all
             matches.
@@ -253,6 +256,7 @@ class UserCollection(BaseCollection):
         Iterator[UserSearchItem]
             An iterator of partial users matching the filters.
         """
+        warn_deprecated_offset(offset)
         params = {
             "text": text,
             "sortBy": sort_by,
@@ -272,7 +276,7 @@ class UserCollection(BaseCollection):
             "additionalField": additional_field,
             "sourceField": with_required_fields(source_field, model=UserSearchItem),
             "witnesser": witnesser,
-            "offset": offset,
+            "offset": offset or 0,
         }
 
         deserialize = lambda items: [

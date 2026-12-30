@@ -9,7 +9,7 @@ from pydantic import validate_call
 from albert.collections.base import BaseCollection
 from albert.collections.users import UserCollection
 from albert.core.logging import logger
-from albert.core.pagination import AlbertPaginator
+from albert.core.pagination import AlbertPaginator, warn_deprecated_offset
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import OrderBy, PaginationMode
 from albert.core.shared.identifiers import (
@@ -538,6 +538,9 @@ class LotCollection(BaseCollection):
             Sort direction for the results. Defaults to ``OrderBy.DESCENDING``.
         sort_by : str, optional
             Attribute to sort by.
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
         max_items : int, optional
             Maximum number of lots to return in total. If None, returns all
             matching lots.
@@ -547,6 +550,7 @@ class LotCollection(BaseCollection):
         Iterator[LotSearchItem]
             An iterator over matching partial (unhydrated) lots.
         """
+        warn_deprecated_offset(offset)
 
         search_text = text if (text is None or len(text) < 50) else text[:50]
 

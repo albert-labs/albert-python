@@ -156,58 +156,94 @@ class HistoryEntity(str, Enum):
 
 class IntervalId(BaseAlbertModel):
     id: str
+    """The interval ID (for example `ROW2XROW4`)."""
 
 
 class BlockLevelInventoryInformation(BaseAlbertModel):
     id: str
+    """ID of the inventory item (format `INV...`)."""
+
     lot_id: str | None = Field(default=None, alias="lotId")
+    """ID of the lot of the inventory item (format `LOT...`)."""
+
     inv_lot_unique_id: str | None = Field(default=None, alias="invLotUniqueId")
+    """Combined inventory and lot identifier for the item."""
 
 
 class BlockState(BaseAlbertModel):
     id: str = Field(description="The ID of the block.")
     expanded: bool | None = Field(default=None, alias="expand")
+    """Whether the block is expanded in the task page."""
+
     intervals: list[IntervalId] | None = Field(
         default=None,
         alias="Interval",
         description="The IDs of the interval (e.g., id: ROW2XROW4)",
     )
     inventory: list[BlockLevelInventoryInformation] | None = Field(default=None, alias="Inventory")
+    """The inventory items shown at block level."""
 
 
 class PageState(BaseAlbertModel):
     left_panel_expanded: bool | None = Field(default=None, alias="leftPanelExpand")
+    """Whether the left panel is expanded in the task page."""
+
     blocks: list[BlockState] | None = Field(default=None, alias="Block")
+    """The display state of each block on the task page."""
 
 
 class Target(BaseAlbertModel):
     data_column_unique_id: str | None = Field(alias="dataColumnUniqueId", default=None)
+    """Unique ID of the data column the target applies to."""
+
     value: str | None = Field(default=None)
+    """The target value for the data column."""
 
 
 class DataTemplateAndTargets(BaseAlbertModel):
     id: str
+    """ID of the data template (format `DAT...`)."""
+
     targets: list[Target]
+    """The target values set for the data template's columns."""
 
 
 class Standard(BaseAlbertModel):
     id: str = Field(frozen=True)
+    """ID of the standard."""
+
     standard_id: str | None = Field(alias="standardId", frozen=True, default=None)
+    """Identifier of the standard within its organization."""
+
     name: str | None = Field(default=None, frozen=True)
+    """Name of the standard."""
+
     standard_organization: str | None = Field(
         alias="standardOrganization", default=None, frozen=True
     )
+    """Name of the organization that publishes the standard."""
+
     standard_organization_id: int | None = Field(
         alias="standardOrganizationId", default=None, frozen=True
     )
+    """Numeric ID of the organization that publishes the standard."""
 
 
 class BlockDataTemplateInfo(BaseAlbertModel):
     id: str = Field(alias="id")
+    """ID of the data template (format `DAT...`)."""
+
     name: str
+    """Name of the data template."""
+
     full_name: str | None = Field(alias="fullName", default=None)
+    """Full display name of the data template."""
+
     standards: Standard | None = Field(default=None, alias="Standards")
+    """The standard the data template follows, if any."""
+
     targets: list[Target] | None = Field(default=None, alias="Targets")
+    """The target values set for the data template's columns."""
 
 
 class TaskState(str, Enum):
@@ -393,18 +429,29 @@ class Block(BaseAlbertModel):
 
 class QCTarget(BaseAlbertModel):
     formula_id: str | None = Field(alias="formulaId", default=None)
+    """ID of the formula the target applies to."""
+
     target: str | None = Field(default=None)
+    """The quality-control target for the formula."""
 
 
 class QCWorkflowTargets(BaseAlbertModel):
     workflow_id: str | None = Field(alias="id", default=None)
+    """ID of the workflow (format `WFL...`)."""
+
     task_name: str | None = Field(alias="taskName", default=None)
+    """Name of the task the workflow belongs to."""
+
     targets: list[QCTarget] | None = Field(alias="Targets", default=None)
+    """The quality-control targets set for each formula."""
 
 
 class QCTaskData(BaseAlbertModel):
     data_template_id: str = Field(alias="datatemplateId")
+    """ID of the data template the quality-control data is for (format `DAT...`)."""
+
     workflows: list[QCWorkflowTargets] | None = Field(alias="Workflows", default=None)
+    """The workflows with their quality-control targets."""
 
 
 class TaskEntityType(BaseAlbertModel):
@@ -538,6 +585,8 @@ class PropertyTask(BaseTask):
     """
 
     category: Literal[TaskCategory.PROPERTY] = TaskCategory.PROPERTY
+    """Always `PROPERTY` for a property task."""
+
     blocks: list[Block] | None = Field(alias="Blocks", default=None)
     """The blocks (data template + workflow pairs) that define what data the task captures."""
 
@@ -584,6 +633,8 @@ class BatchTask(BaseTask):
     """
 
     category: Literal[TaskCategory.BATCH, TaskCategory.BATCH_WITH_QC] = TaskCategory.BATCH
+    """`BATCH`, or `BATCH_WITH_QC` when quality-control data is attached."""
+
     batch_size_unit: BatchSizeUnit | None = Field(alias="batchSizeUnit", default=None)
     """The unit used to display the batch size (grams, kilograms, or pounds).
 
@@ -639,6 +690,7 @@ class GeneralTask(BaseTask):
     """
 
     category: Literal[TaskCategory.GENERAL] = TaskCategory.GENERAL
+    """Always `GENERAL` for a general task."""
 
 
 class ReactionUnitOverride(BaseAlbertModel):
@@ -681,6 +733,7 @@ class ReactionBatchTask(BatchTask):
     """
 
     category: Literal[TaskCategory.REACTION_BATCH] = TaskCategory.REACTION_BATCH
+    """Always `REACTION_BATCH` for a reaction batch task."""
 
     reaction_id: str | None = Field(default=None, alias="reactionId", exclude=True, frozen=True)
     """Read-only. The ID of the source reaction (format ``RXN...``)."""
@@ -727,10 +780,19 @@ TaskAdapter = TypeAdapter(TaskUnion)
 class TaskHistoryEvent(BaseAlbertModel):
     state: str
     action: str
+    """The kind of change recorded (for example a state change or field edit)."""
+
     action_at: datetime = Field(alias="actionAt")
+    """When the change happened."""
+
     user: SerializeAsEntityLink[User] = Field(alias="User")
+    """The user who made the change."""
+
     old_value: Any | None = Field(default=None, alias="oldValue")
+    """The value before the change."""
+
     new_value: Any | None = Field(default=None, alias="newValue")
+    """The value after the change."""
 
 
 class TaskHistory(BaseAlbertModel):
@@ -755,6 +817,7 @@ class TaskPatchPayload(PatchPayload):
     """A payload for a PATCH request to update a Task."""
 
     data: list[PatchDatum | TaskPatchDatum]
+    """The change operations to apply to the task."""
 
     id: str
     """The id of the Task to be updated."""
@@ -877,59 +940,118 @@ class QuantityUsedPatchDatum(PatchDatum):
 
 class TaskSearchInventory(BaseAlbertModel):
     id: str | None = None
+    """ID of the inventory item (format `INV...`)."""
+
     name: str | None = None
+    """Name of the inventory item."""
+
     albert_id_and_name: str | None = Field(default=None, alias="albertIdAndName")
+    """The inventory ID and name combined for display."""
 
 
 class TaskSearchDataTemplate(BaseAlbertModel):
     id: str | None = None
+    """ID of the data template (format `DAT...`)."""
+
     name: str
+    """Name of the data template."""
 
 
 class TaskSearchLot(BaseAlbertModel):
     number: str | None = None
+    """The lot number."""
+
     selected_lot: bool | None = Field(default=None, alias="selectedLot")
+    """Whether this lot is the one selected for the task."""
 
 
 class TaskSearchLocation(BaseAlbertModel):
     name: str
+    """Name of the location where the task is performed."""
 
 
 class TaskSearchTag(BaseAlbertModel):
     tag_name: str = Field(alias="tagName")
+    """Name of the tag."""
 
 
 class TaskSearchWorkflow(BaseAlbertModel):
     id: str
+    """ID of the workflow (format `WFL...`)."""
+
     name: str | None = None
+    """Name of the workflow."""
+
     category: str
+    """The workflow's category."""
 
 
 class TaskSearchItem(BaseAlbertModel, HydrationMixin[BaseTask]):
     """Lightweight representation of a Task returned from unhydrated search()."""
 
     id: TaskId = Field(alias="albertId")
+    """The task's ID (format `TAS...`)."""
+
     name: str
+    """Name of the task."""
+
     category: str
+    """The task type, matching `TaskCategory` values."""
+
     priority: str | None = None
+    """The task's urgency."""
+
     state: str | None = None
+    """Current lifecycle state of the task."""
+
     assigned_to: str | None = Field(default=None, alias="assignedTo")
+    """Name of the user or team the task is assigned to."""
+
     assigned_to_user_id: str | None = Field(default=None, alias="assignedToUserId")
+    """ID of the user the task is assigned to."""
+
     created_by_name: str | None = Field(default=None, alias="createdByName")
+    """Name of the user who created the task."""
+
     created_at: str | None = Field(default=None, alias="createdAt")
+    """When the task was created."""
+
     due_date: str | None = Field(default=None, alias="dueDate")
+    """Target completion date of the task."""
+
     completed_date: str | None = Field(default=None, alias="completedDate")
+    """Date the task was completed."""
+
     start_date: str | None = Field(default=None, alias="startDate")
+    """Date work on the task started."""
+
     closed_date: str | None = Field(default=None, alias="closedDate")
+    """Date the task was closed."""
 
     location: list[TaskSearchLocation] | None = None
+    """Where the task is performed."""
+
     inventory: list[TaskSearchInventory] | None = None
+    """The inventory items the task acts on."""
+
     tags: list[TaskSearchTag] | None = None
+    """The tags applied to the task."""
+
     lot: list[TaskSearchLot] | None = None
+    """The lots the task acts on."""
+
     data_template: list[TaskSearchDataTemplate] | None = Field(default=None, alias="dataTemplate")
+    """The data templates used by the task's blocks."""
+
     workflow: list[TaskSearchWorkflow] | None = None
+    """The workflows used by the task."""
+
     project_id: list[str] | None = Field(default=None, alias="projectId")
+    """IDs of the projects the task belongs to (format `PRO...`)."""
+
     is_qc_task: bool | None = Field(default=None, alias="isQCTask")
+    """Whether the task is a quality-control task."""
+
     parent_batch_status: str | None = Field(default=None, alias="parentBatchStatus")
 
 
@@ -938,121 +1060,213 @@ class TaskMetadataDataTemplate(BaseAlbertModel):
     """Metadata summary describing a data template on the task."""
 
     id: str
+    """ID of the data template (format `DAT...`)."""
+
     name: str | None = None
+    """Name of the data template."""
+
     full_name: str | None = Field(default=None, alias="fullName")
+    """Full display name of the data template."""
+
     property_id: str | None = Field(default=None, alias="propertyId")
+    """ID of the property the data template measures."""
+
     isload_grid: bool | None = Field(default=None, alias="isloadGrid")
     standards: Standard | None = Field(default=None, alias="Standards")
+    """The standard the data template follows, if any."""
 
 
 class TaskMetadataIntervalDetail(BaseAlbertModel):
     """Displays a single interval detail for workflow metadata."""
 
     name: str | None = None
+    """Name of the parameter in the interval."""
+
     value: str | None = None
+    """Value of the parameter in the interval."""
+
     unit_name: str | None = Field(default=None, alias="unitName")
+    """Name of the unit of the value."""
 
 
 class TaskMetadataInterval(BaseAlbertModel):
     """Represents an interval attached to a workflow step."""
 
     interval: str | None = None
+    """The interval ID (for example `ROW2XROW4`)."""
+
     interval_params: str | None = Field(default=None, alias="intervalParams")
+    """The parameters participating in the interval."""
+
     interval_string: str | None = Field(default=None, alias="intervalString")
+    """Human-readable description of the interval."""
+
     interval_details: list[TaskMetadataIntervalDetail] = Field(
         default_factory=list, alias="intervalDetails"
     )
+    """Per-parameter breakdown of the interval."""
+
     sequence: int | None = None
+    """Position of the interval in the workflow."""
 
 
 class TaskMetadataWorkflow(BaseAlbertModel):
     """Captures workflow identifiers and interval configuration."""
 
     albert_id: str | None = Field(default=None, alias="albertId")
+    """ID of the workflow (format `WFL...`)."""
+
     name: str | None = Field(default=None)
+    """Name of the workflow."""
+
     intervals: list[TaskMetadataInterval] = Field(default_factory=list, alias="Intervals")
+    """The intervals defined on the workflow."""
 
 
 class TaskMetadataValueItem(BaseAlbertModel):
     """Represents a selectable value reference in metadata."""
 
     id: str
+    """ID of the referenced value."""
+
     name: str
+    """Display name of the referenced value."""
 
 
 class TaskMetadataUnit(BaseAlbertModel):
     """Identifies the unit associated with an interval or parameter."""
 
     id: str
+    """ID of the unit (format `UNI...`)."""
+
     name: str
+    """Name of the unit."""
 
 
 class TaskMetadataIntervalType(BaseAlbertModel):
     """Describes a concrete interval type recorded on the task."""
 
     id: str
+    """ID of the interval type entry."""
+
     value: str | None = None
+    """Value of the interval entry."""
+
     name: str | None = None
+    """Name of the interval entry."""
+
     row_id: str = Field(alias="rowId")
+    """ID of the workflow row the interval entry belongs to (format `ROW...`)."""
+
     unit: TaskMetadataUnit | None = Field(default=None, alias="Unit")
+    """The unit of the interval value."""
 
 
 class TaskMetadataParameter(BaseAlbertModel):
     """Represents a parameter entry included in workflow metadata."""
 
     id: str
+    """ID of the parameter (format `PRM...`)."""
+
     name: str
+    """Name of the parameter."""
+
     value: str | TaskMetadataValueItem | None = None
+    """The value set for the parameter."""
+
     row_id: str = Field(alias="rowId")
+    """ID of the workflow row of the parameter (format `ROW...`)."""
+
     unit: TaskMetadataUnit | None = Field(default=None, alias="Unit")
+    """The unit of the parameter value."""
+
     short_name: str | None = Field(default=None, alias="shortName")
+    """Short name of the parameter."""
+
     category: str | None = None
+    """The parameter's category."""
+
     intervals: list[TaskMetadataIntervalType] = Field(default_factory=list, alias="Intervals")
+    """The interval entries recorded for the parameter."""
 
 
 class TaskMetadataParameterGroup(BaseAlbertModel):
     """Groups related parameters for metadata serialization."""
 
     id: str
+    """ID of the parameter group (format `PRG...`)."""
+
     name: str
+    """Name of the parameter group."""
+
     prg_sequence: int | None = Field(default=None, alias="prgSequence")
+    """Position of the parameter group in the workflow."""
+
     row_id: str = Field(alias="rowId")
+    """ID of the workflow row of the parameter group (format `ROW...`)."""
+
     parameters: list[TaskMetadataParameter] = Field(default_factory=list, alias="Parameters")
+    """The parameters in the group."""
 
 
 class TaskMetadataWorkflowJson(BaseAlbertModel):
     """Holds the serialized workflow JSON metadata payload."""
 
     albert_id: str | None = Field(default=None, alias="albertId")
+    """ID of the workflow (format `WFL...`)."""
+
     name: str | None = None
+    """Name of the workflow."""
+
     parameter_groups: list[TaskMetadataParameterGroup] = Field(
         default_factory=list, alias="ParameterGroups"
     )
+    """The workflow's parameter groups with their parameters."""
 
 
 class TaskMetadataBlockdata(BaseAlbertModel):
     """Aggregates block-level metadata for proxy execution."""
 
     id: str
+    """ID of the block (format `BLK...`)."""
+
     datatemplate: list[TaskMetadataDataTemplate] = Field(
         default_factory=list, alias="Datatemplate"
     )
+    """The data template of the block."""
+
     workflow: list[TaskMetadataWorkflow] = Field(default_factory=list, alias="Workflow")
+    """The workflows of the block with their intervals."""
+
     workflow_json: TaskMetadataWorkflowJson | dict = Field(
         default_factory=dict, alias="WorkflowJson"
     )
+    """The block's workflow with its parameter groups and parameters."""
 
 
 class TaskMetadataInventory(BaseAlbertModel):
     """Inventory item summary on TaskMetadata."""
 
     id: str
+    """ID of the inventory item (format `INV...`)."""
+
     name: str | None = None
+    """Name of the inventory item."""
+
     category: str | None = None
+    """Category of the inventory item."""
+
     lot_id: str | None = Field(default=None, alias="lotId")
+    """ID of the lot (format `LOT...`)."""
+
     lot_name: str | None = Field(default=None, alias="lotName")
+    """Name of the lot."""
+
     lot_number: str | None = Field(default=None, alias="lotNumber")
+    """The human-readable lot number."""
+
     barcode_id: str | None = Field(default=None, alias="barcodeId")
+    """Barcode identifier of the physical item."""
 
     @property
     def inventory_id(self) -> str:
@@ -1064,45 +1278,74 @@ class TaskMetadataIntervalCombo(BaseAlbertModel):
     """Child-workflow interval combination entry (schema v2)."""
 
     id: str
+    """ID of the combination (for example a child workflow ID)."""
+
     values: list[str | None]
+    """The value of each interval column for the combination, in column order."""
 
 
 class TaskMetadataIntervals(BaseAlbertModel):
     """Interval columns and combinations (schema v2)."""
 
     columns: list[str] = Field(default_factory=list)
+    """Names of the interval columns."""
+
     combos: list[TaskMetadataIntervalCombo] = Field(default_factory=list)
+    """The interval combinations."""
 
 
 class TaskMetadataInventoryReference(BaseAlbertModel):
     """Per-file column name hints for inventory/lot grouping (schema v2)."""
 
     inventory_id: str | None = Field(default=None, alias="inventoryId")
+    """Name of the file column holding the inventory ID."""
+
     inventory_name: str | None = Field(default=None, alias="inventoryName")
+    """Name of the file column holding the inventory name."""
+
     lot_id: str | None = Field(default=None, alias="lotId")
+    """Name of the file column holding the lot ID."""
+
     lot_name: str | None = Field(default=None, alias="lotName")
+    """Name of the file column holding the lot name."""
 
 
 class TaskMetadata(BaseAlbertModel):
     """Top-level metadata describing the task context for scripts."""
 
     filename: str | None = None
+    """Name of the data file the metadata describes."""
+
     task_id: str | None = Field(default=None, alias="taskId")
+    """ID of the task (format `TAS...`)."""
+
     block_id: str | None = Field(default=None, alias="blockId")
+    """ID of the block (format `BLK...`)."""
+
     inventories: list[TaskMetadataInventory] = Field(
         default_factory=list,
         validation_alias=AliasChoices("Inventories", "inventories"),
         serialization_alias="inventories",
     )
+    """The inventory items and lots the task acts on."""
+
     blockdata: TaskMetadataBlockdata | None = Field(default=None, alias="Blockdata")
+    """Block-level details: data template, workflow and parameters. Used by schema version 1."""
 
     # Schema v2 (INCREASED_INTERVALS) fields
     schema_version: int | None = Field(default=None, alias="schemaVersion")
+    """Version of the metadata layout (`1` or `2`)."""
+
     data_template_id: str | None = Field(default=None, alias="dataTemplateId")
+    """ID of the block's data template (format `DAT...`). Used by schema version 2."""
+
     intervals: TaskMetadataIntervals | None = None
+    """The interval columns and combinations. Used by schema version 2."""
+
     inventory_reference: TaskMetadataInventoryReference | None = Field(
         default=None, alias="inventoryReference", exclude=True
     )
+    """Which file columns identify the inventory and lot. Not serialized."""
 
     def to_payload_dict(self) -> dict[str, Any]:
         """Serialize TaskMetadata according to schemaVersion (v1 or v2).
@@ -1132,8 +1375,13 @@ class CsvTableInput(BaseAlbertModel):
     """Payload for invoking the CSV table proxy endpoint (schema v1)."""
 
     script_s3_url: str = Field(alias="scriptS3URL")
+    """Storage location of the script that builds the tables."""
+
     data_s3_url: str = Field(alias="dataS3URL")
+    """Storage location of the data file to process."""
+
     task_metadata: TaskMetadata = Field(alias="TaskMetadata")
+    """Task context passed to the script."""
 
     def to_payload_dict(self) -> dict[str, Any]:
         """Serialize payload for the v1 CSV table proxy endpoint.
@@ -1152,18 +1400,28 @@ class CsvTableFile(BaseAlbertModel):
     """File entry in CsvTableInputV2."""
 
     data_s3_url: str = Field(alias="dataS3URL")
+    """Storage location of the data file to process."""
+
     filename: str
+    """Name of the data file."""
+
     inventory_reference: TaskMetadataInventoryReference | None = Field(
         default=None, alias="inventoryReference"
     )
+    """Which file columns identify the inventory and lot."""
 
 
 class CsvTableInputV2(BaseAlbertModel):
     """Payload for invoking the CSV table proxy endpoint (schema v2)."""
 
     script_s3_url: str = Field(alias="scriptS3URL")
+    """Storage location of the script that builds the tables."""
+
     files: list[CsvTableFile] = Field(..., min_length=1, max_length=1)
+    """The data file to process. Exactly one file is accepted."""
+
     task_metadata: TaskMetadata = Field(alias="TaskMetadata")
+    """Task context passed to the script."""
 
     def to_payload_dict(self) -> dict[str, Any]:
         """Serialize payload for the v2 CSV table proxy endpoint.
@@ -1182,25 +1440,48 @@ class CsvTableResponseItem(BaseAlbertModel):
     """Single table response emitted by the CSV table proxy."""
 
     interval: str | None = Field(default=None, alias="Interval")
+    """The interval the table belongs to."""
+
     inv_id: str | None = Field(default=None, alias="InvId")
+    """ID of the inventory item the table belongs to (format `INV...`)."""
+
     lot_id: str | None = Field(default=None, alias="LotId")
+    """ID of the lot the table belongs to (format `LOT...`)."""
+
     data: list[dict[str, Any]] = Field(alias="Data")
+    """The table rows."""
 
 
 class CsvCurveInput(BaseAlbertModel):
     """Payload sent to the curve CSV proxy runner."""
 
     script_s3_url: str = Field(alias="scriptS3URL")
+    """Storage location of the script that builds the curve file."""
+
     data_s3_url: str = Field(alias="dataS3URL")
+    """Storage location of the data file to process."""
+
     result_s3_url: str = Field(alias="resultS3URL")
+    """Storage location where the curve file is written."""
+
     task_metadata: TaskMetadata = Field(alias="TaskMetadata")
+    """Task context passed to the script."""
 
 
 class CsvCurveResponse(BaseAlbertModel):
     """Details about the curve CSV file produced by the runner."""
 
     status: str
+    """Outcome of the curve file build."""
+
     message: str
+    """Details about the outcome."""
+
     e_tag: str | None = Field(default=None, alias="eTag")
+    """Entity tag of the produced curve file."""
+
     size: float | None = None
+    """Size of the produced curve file."""
+
     column_headers: dict[str, Any] = Field(alias="columnHeaders")
+    """The column headers of the produced curve file."""

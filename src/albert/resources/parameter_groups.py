@@ -158,6 +158,7 @@ class EnumValidationValue(BaseAlbertModel):
     original_text: str | None = Field(
         default=None, exclude=True, frozen=True, alias="originalText"
     )
+    """The text of the enum value as originally saved. Read-only."""
 
 
 class ValueValidation(BaseAlbertModel):
@@ -250,6 +251,8 @@ class ParameterValue(BaseAlbertModel):
     """The unit family reference. Required together with ``unit`` when unit management is enabled."""
 
     added: AuditFields | None = Field(alias="Added", default=None, exclude=True)
+    """Audit information about when the parameter was added. Read-only."""
+
     required: bool | None = Field(default=None)
     """Whether this parameter is required. Defaults to False."""
 
@@ -266,9 +269,12 @@ class ParameterValue(BaseAlbertModel):
     original_short_name: str | None = Field(
         default=None, alias="originalShortName", frozen=True, exclude=True
     )
+    """The short name of the parameter as originally saved. Read-only."""
+
     original_name: str | None = Field(
         default=None, alias="originalName", frozen=True, exclude=True
     )
+    """The name of the parameter as originally saved. Read-only."""
 
     @field_validator("value", mode="before")
     @classmethod

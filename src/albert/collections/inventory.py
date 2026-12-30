@@ -10,7 +10,7 @@ from albert.collections.cas import Cas
 from albert.collections.companies import Company, CompanyCollection
 from albert.collections.tags import TagCollection
 from albert.core.logging import logger
-from albert.core.pagination import AlbertPaginator
+from albert.core.pagination import AlbertPaginator, warn_deprecated_offset
 from albert.core.session import AlbertSession
 from albert.core.shared.enums import OrderBy, PaginationMode
 from albert.core.shared.identifiers import (
@@ -1264,7 +1264,7 @@ class InventoryCollection(BaseCollection):
         order: OrderBy = OrderBy.DESCENDING,
         sort_by: str | None = None,
         max_items: int | None = None,
-        offset: int | None = 0,
+        offset: int | None = None,
         from_created_at: str | None = None,
         to_created_at: str | None = None,
         updated_by: str | list[str] | None = None,
@@ -1371,6 +1371,9 @@ class InventoryCollection(BaseCollection):
         max_items : int, optional
             Maximum number of items to return in total. If None, iterates over all
             matches.
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
         from_created_at : str, optional
             Only include items created on or after this date, formatted as
             ``YYYY-MM-DD``.
@@ -1471,6 +1474,7 @@ class InventoryCollection(BaseCollection):
         Iterator[InventorySearchItem]
             A lazily paginated iterator of partially populated search results.
         """
+        warn_deprecated_offset(offset)
 
         def deserialize(items: list[dict]):
             return [InventorySearchItem.model_validate(x)._bind_collection(self) for x in items]
@@ -1491,7 +1495,7 @@ class InventoryCollection(BaseCollection):
             created_by=created_by,
             lot_owner=lot_owner,
             tags=tags,
-            offset=offset,
+            offset=offset or 0,
             from_created_at=from_created_at,
             to_created_at=to_created_at,
             updated_by=updated_by,
@@ -1565,7 +1569,7 @@ class InventoryCollection(BaseCollection):
         order: OrderBy = OrderBy.DESCENDING,
         sort_by: str | None = None,
         max_items: int | None = None,
-        offset: int | None = 0,
+        offset: int | None = None,
         from_created_at: str | None = None,
         to_created_at: str | None = None,
         updated_by: str | list[str] | None = None,
@@ -1667,6 +1671,9 @@ class InventoryCollection(BaseCollection):
         max_items : int, optional
             Maximum number of items to return in total. If None, iterates over all
             matches.
+        offset : int, optional
+            Deprecated and will be removed in SDK 2.0. Number of results to skip
+            before the first one returned.
         from_created_at : str, optional
             Only include items created on or after this date, formatted as
             ``YYYY-MM-DD``.
@@ -1768,6 +1775,7 @@ class InventoryCollection(BaseCollection):
         Iterator[InventoryItem]
             A lazily paginated iterator of fully populated items.
         """
+        warn_deprecated_offset(offset)
 
         def deserialize(items: list[dict]) -> list[InventoryItem]:
             return self.get_by_ids(ids=[x["albertId"] for x in items])
@@ -1788,7 +1796,7 @@ class InventoryCollection(BaseCollection):
             created_by=created_by,
             lot_owner=lot_owner,
             tags=tags,
-            offset=offset,
+            offset=offset or 0,
             from_created_at=from_created_at,
             to_created_at=to_created_at,
             updated_by=updated_by,

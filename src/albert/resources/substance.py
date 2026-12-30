@@ -369,6 +369,8 @@ class SubstanceInfo(BaseAlbertModel):
     fields hold repeated study records (e.g. one entry per toxicity study)."""
 
     type: Literal["Substance"] = "Substance"
+    """Resource type marker. Always ``"Substance"``."""
+
     acute_dermal_tox_info: list[ToxicityInfo] | None = Field(None, alias="acuteDermalToxInfo")
     """Information about acute dermal toxicity."""
 
