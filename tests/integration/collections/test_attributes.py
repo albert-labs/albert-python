@@ -19,8 +19,10 @@ from albert.resources.attributes import (
 )
 from albert.resources.data_columns import DataColumn
 from albert.resources.inventory import InventoryItem
-from albert.resources.lots import Lot
+from albert.resources.locations import Location
 from albert.resources.parameter_groups import DataType, EnumValidationValue, Operator
+from albert.resources.storage_locations import StorageLocation
+from tests.integration.seeding import generate_lot_seeds
 from tests.utils.wait import poll_until
 
 pytestmark = pytest.mark.xdist_group("inventory")
@@ -407,29 +409,44 @@ def test_attribute_get_values_scope_all(
     client: Albert,
     seeded_attributes: list[Attribute],
     seeded_inventory: list[InventoryItem],
-    seeded_lots: list[Lot],
+    seeded_storage_locations: list[StorageLocation],
+    seeded_locations: list[Location],
 ):
     """Test get_values with scope=ALL returns values for inventory and its lots."""
     inventory = seeded_inventory[0]
-    lot = seeded_lots[0]
     attr = seeded_attributes[0]
+    # Clearing values with scope=ALL drops the lots that held values from lot search,
+    # so the lot value goes on a private lot, never on a shared seeded lot.
+    lot = client.lots.create(
+        lots=[
+            generate_lot_seeds(
+                seeded_inventory=seeded_inventory,
+                seeded_storage_locations=seeded_storage_locations,
+                seeded_locations=seeded_locations,
+            )[0]
+        ]
+    )[0]
+    try:
+        client.attributes.add_values(
+            parent_id=inventory.id,
+            values=[AttributeValue(attributeId=attr.id, referenceValue=5.0)],
+        )
+        client.attributes.add_values(
+            parent_id=lot.id,
+            values=[AttributeValue(attributeId=attr.id, referenceValue=7.5)],
+        )
 
-    client.attributes.add_values(
-        parent_id=inventory.id,
-        values=[AttributeValue(attributeId=attr.id, referenceValue=5.0)],
-    )
-    client.attributes.add_values(
-        parent_id=lot.id,
-        values=[AttributeValue(attributeId=attr.id, referenceValue=7.5)],
-    )
+        results = list(
+            client.attributes.get_values(parent_id=inventory.id, scope=AttributeScope.ALL)
+        )
+        parent_ids = {r.parent_id for r in results}
 
-    results = list(client.attributes.get_values(parent_id=inventory.id, scope=AttributeScope.ALL))
-    parent_ids = {r.parent_id for r in results}
-
-    assert inventory.id in parent_ids
-    assert lot.id in parent_ids
-
-    client.attributes.clear_values(parent_id=inventory.id, scope=AttributeScope.ALL)
+        assert inventory.id in parent_ids
+        assert lot.id in parent_ids
+    finally:
+        client.attributes.clear_values(parent_id=inventory.id, scope=AttributeScope.ALL)
+        with suppress(NotFoundError):
+            client.lots.delete(id=lot.id)
 
 
 def test_attribute_get_by_parent_ids(
