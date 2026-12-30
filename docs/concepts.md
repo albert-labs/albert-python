@@ -76,7 +76,7 @@ project = Project(
 The SDK supports multiple authentication flows:
 
 - `from_token(...)` – Use a static JWT token.
-- `client_credentials=...` – Use OAuth2 Client ID and Secret.
+- `auth_manager=AlbertClientCredentials(...)` – Use OAuth2 Client ID and Secret.
 - `auth_manager=AlbertSSOClient(...)` – Use interactive browser-based SSO.
 
 Each authenticated `Albert` instance provides access to all resource collections.

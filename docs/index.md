@@ -1,10 +1,5 @@
 # Albert Python
 
-<div class="logo-wrapper">
-  <img src="assets/Albert_Wordmark_Mono_RGB_White.svg" class="logo only-dark" alt="Albert Logo">
-  <img src="assets/Albert_Wordmark_RGB_Colour.svg" class="logo only-light" alt="Albert Logo">
-</div>
-
 [![CI](https://github.com/albert-labs/albert-python/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/albert-labs/albert-python/actions/workflows/test.yml)
 [![pypi](https://img.shields.io/pypi/v/albert.svg)](https://pypi.python.org/pypi/albert)
 [![downloads](https://img.shields.io/pypi/dm/albert.svg)](https://pypi.org/project/albert/)<br>
