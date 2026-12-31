@@ -547,9 +547,6 @@ def test_goal_patch_operations_ignores_surrounding_whitespace_in_content():
     assert _ops(existing, _updated(goal=ProjectGoal(content=" abc "))) == []
 
 
-# --- drop_empty_intent_values ---
-
-
 def _based_ops(existing: Project, updated: Project, base: Project) -> list[dict]:
     """Build the operations when the caller read ``base`` and ``existing`` is stored now."""
     snapshot = _IntentSnapshot(project_type=base.project_type, goal=base.goal)
@@ -679,6 +676,9 @@ def test_goal_patch_operations_without_a_base_compares_with_the_stored_project()
     assert _ops(stored, updated) == [
         {"operation": "delete", "attribute": "Goal.refs", "newValue": "INV3"}
     ]
+
+
+# --- drop_empty_intent_values ---
 
 
 def test_drop_empty_intent_values_removes_none_inside_intent_fields():
