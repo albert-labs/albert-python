@@ -241,6 +241,12 @@ class ProjectCollection(BaseCollection):
         Project
             The updated project.
 
+        Raises
+        ------
+        ConflictError
+            If another writer changed ``project_type`` or the goal text after
+            you read the project.
+
         Notes
         -----
         The following fields can be updated: ``description``, ``grid``,
@@ -261,17 +267,16 @@ class ProjectCollection(BaseCollection):
         Every ``acl`` entry needs an ``fgc`` role. To revoke access, remove the
         entry from ``acl`` instead of clearing its role.
 
-        ``update`` compares your project with the version it reads at the time
-        of the call, not with the version you read earlier. ``types`` and
-        ``refs`` are replaced as complete lists, so an entry that another writer
-        added after your read is removed. Read the project right before you
-        change it.
+        ``update`` compares your project with the version you read. A goal type
+        or reference that another writer added after your read is kept. If another
+        writer changed ``project_type`` or the goal text after your read,
+        ``update`` raises ``ConflictError``; read the project again and repeat
+        your change. A project you built by hand is compared with the version
+        stored when you call ``update``.
 
-        An update is not atomic. It can make several calls: the main changes,
-        each location removal, then the ``acl`` changes. If a later call fails,
-        the changes from the earlier calls stay stored, including ``goal`` and
-        ``project_type``. After an error, read the project again before you retry.
-        An update with more than 100 changes is sent in more than one call.
+        An update is not atomic: a later failure leaves earlier changes, including
+        ``goal`` and ``project_type``, stored. Read the project again before you
+        retry.
         """
         existing_project = self.get_by_id(id=project.id)
         patch_data = self._generate_patch_payload(existing=existing_project, updated=project)
