@@ -12,7 +12,6 @@ from albert.core.shared.identifiers import (
     WorksheetId,
 )
 from albert.core.shared.models.patch import PatchDatum, PatchOperation
-from albert.exceptions import AlbertException
 from albert.resources.smart_datasets import SmartDatasetScope
 
 if TYPE_CHECKING:
@@ -21,7 +20,6 @@ if TYPE_CHECKING:
         ProjectGoal,
         ProjectGoalRef,
         ReferenceFormulaType,
-        ReferenceProject,
         _IntentSnapshot,
     )
 
@@ -204,36 +202,6 @@ def build_default_smart_dataset_scope(
         sheet_ids=None,
         target_parent_ids={t: project_id for t in targets},
     )
-
-
-def parse_reference_projects(payload: Any, *, project_id: ProjectId) -> list[ReferenceProject]:
-    """Parse the answer that lists the projects a project references.
-
-    Parameters
-    ----------
-    payload : Any
-        The decoded answer. It must be a mapping with an ``Items`` list.
-    project_id : ProjectId
-        The project that holds the references. It is set on each item.
-
-    Returns
-    -------
-    list[ReferenceProject]
-        The referenced projects.
-
-    Raises
-    ------
-    AlbertException
-        If the answer has no ``Items`` list.
-    """
-    from albert.resources.projects import ReferenceProject
-
-    if not isinstance(payload, dict) or "Items" not in payload:
-        raise AlbertException(
-            f"Unexpected response when listing reference projects of {project_id}: "
-            "the 'Items' list is missing."
-        )
-    return [ReferenceProject(**{**item, "projectId": project_id}) for item in payload["Items"]]
 
 
 def goal_with_set_lists(goal: ProjectGoal) -> ProjectGoal:

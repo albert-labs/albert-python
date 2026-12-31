@@ -14,7 +14,7 @@ import responses
 
 from albert.collections.projects import ProjectCollection
 from albert.core.shared.models.base import EntityLink
-from albert.exceptions import BadRequestError
+from albert.exceptions import AlbertException, BadRequestError
 from albert.resources.acls import ACL, AccessControlLevel
 from albert.resources.locations import Location
 from albert.resources.personalization import Personalization, PersonalizationCategory
@@ -798,3 +798,23 @@ def test_build_patch_sends_returns_nothing_when_there_is_nothing_to_send() -> No
     )
 
     assert sends == []
+
+
+# --- parse_reference_projects ---
+
+
+def test_parse_reference_projects_raises_without_items():
+    """Test that an answer without an Items list raises instead of returning an empty list."""
+    with pytest.raises(AlbertException, match="Items"):
+        ProjectCollection._parse_reference_projects({"total": 0}, project_id="PRO1")
+
+
+def test_parse_reference_projects_sets_the_project_id_on_each_item():
+    """Test that each item carries the project that holds the references."""
+    payload = {"Items": [{"refProjectId": "PRO2", "origin": "user"}]}
+
+    parsed = ProjectCollection._parse_reference_projects(payload, project_id="PRO1")
+
+    assert [(r.project_id, r.ref_project_id, r.origin) for r in parsed] == [
+        ("PRO1", "PRO2", "user")
+    ]
