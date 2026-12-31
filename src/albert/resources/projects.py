@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 
@@ -249,6 +250,14 @@ class ProjectProvenance(BaseAlbertModel):
     """Who wrote each part of the goal."""
 
 
+@dataclass(frozen=True)
+class IntentSnapshot:
+    """The project type and goal of a project as the platform last returned them."""
+
+    project_type: str | None
+    goal: ProjectGoal | None
+
+
 class Project(BaseSessionResource):
     """A project in Albert: the top-level container for a piece of R&D work.
 
@@ -333,6 +342,8 @@ class Project(BaseSessionResource):
     """The project's lifecycle state. Read only on create; can be changed via [`update`][albert.collections.projects.ProjectCollection.update]. Tenant-customized states outside [`State`][albert.resources.projects.State] parse as plain strings."""
 
     _smart: list[SmartProject] | None = PrivateAttr(default=None)
+    # Project type and goal as read from the platform; None for a project built by hand.
+    _intent_snapshot: IntentSnapshot | None = PrivateAttr(default=None)
 
     @field_validator("status", mode="before")
     def validate_status(cls, value):

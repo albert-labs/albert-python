@@ -25,6 +25,7 @@ from albert.resources.locations import Location
 from albert.resources.personalization import Personalization, PersonalizationCategory
 from albert.resources.projects import (
     DocumentSearchItem,
+    IntentSnapshot,
     Project,
     ProjectSearchItem,
     ReferenceFormula,
@@ -174,7 +175,7 @@ class ProjectCollection(BaseCollection):
             project.model_dump(by_alias=True, exclude_unset=True, mode="json")
         )
         response = self.session.post(self.base_path, json=body)
-        return Project(**response.json(), session=self.session)
+        return self._project_from_platform(response.json())
 
     @validate_call
     def get_by_id(self, *, id: ProjectId) -> Project:
@@ -203,7 +204,16 @@ class ProjectCollection(BaseCollection):
         url = f"{self.base_path}/{id}"
         response = self.session.get(url)
 
-        return Project(**response.json(), session=self.session)
+        return self._project_from_platform(response.json())
+
+    def _project_from_platform(self, data: dict[str, Any]) -> Project:
+        """Build a project from a platform answer and remember its type and goal."""
+        project = Project(**data, session=self.session)
+        project._intent_snapshot = IntentSnapshot(
+            project_type=project.project_type,
+            goal=project.goal.model_copy(deep=True) if project.goal is not None else None,
+        )
+        return project
 
     def update(self, *, project: Project) -> Project:
         """Update an existing project.
@@ -274,7 +284,13 @@ class ProjectCollection(BaseCollection):
             if add_operation is not None:
                 patch_data.data.append(add_operation)
 
-        patch_data.data.extend(goal_patch_operations(existing=existing_project, updated=project))
+        patch_data.data.extend(
+            goal_patch_operations(
+                existing=existing_project,
+                updated=project,
+                base=project._intent_snapshot,
+            )
+        )
 
         url = f"{self.base_path}/{project.id}"
         patch_payload = patch_data.model_dump(mode="json", by_alias=True)

@@ -16,6 +16,7 @@ from albert.resources.smart_datasets import SmartDatasetScope
 
 if TYPE_CHECKING:
     from albert.resources.projects import (
+        IntentSnapshot,
         Project,
         ProjectGoal,
         ProjectGoalRef,
@@ -229,12 +230,21 @@ def goal_with_set_lists(goal: ProjectGoal) -> ProjectGoal:
     return marked
 
 
-def goal_patch_operations(*, existing: Project, updated: Project) -> list[PatchDatum]:
+def goal_patch_operations(
+    *, existing: Project, updated: Project, base: IntentSnapshot | None = None
+) -> list[PatchDatum]:
     """Build the changes that turn a project's type and goal into the updated ones.
 
     Only values the caller set on ``updated`` are compared. A project type or
     goal part that was never set is left as it is. The platform cannot clear
     a project type or the goal text, so asking for that raises.
+
+    ``base`` is the project type and goal the caller read. Changes are the
+    difference between ``updated`` and ``base``, so a goal type or reference
+    that another writer added after the read stays. The project type and the
+    goal text carry the value from ``base`` as the old value, so the platform
+    rejects the change when another writer changed them since the read.
+    Without ``base`` the project as it is now (``existing``) is the base.
 
     The changes come in an order the platform accepts: removed goal types,
     the project type, added goal types, the goal text, removed
@@ -247,6 +257,8 @@ def goal_patch_operations(*, existing: Project, updated: Project) -> list[PatchD
         The project as it is now.
     updated : Project
         The project carrying the desired values.
+    base : IntentSnapshot, optional
+        The project type and goal the caller read. Defaults to ``existing``.
 
     Returns
     -------
@@ -259,6 +271,10 @@ def goal_patch_operations(*, existing: Project, updated: Project) -> list[PatchD
         If the update would clear the project type, the goal, or the
         goal text.
     """
+    base_type = base.project_type if base is not None else existing.project_type
+    base_goal = base.goal if base is not None else existing.goal
+    stored_goal = existing.goal
+
     project_type_ops: list[PatchDatum] = []
     if "project_type" in updated.model_fields_set:
         if updated.project_type is None:
@@ -266,9 +282,9 @@ def goal_patch_operations(*, existing: Project, updated: Project) -> list[PatchD
                 raise ValueError(
                     "A project type cannot be cleared. Leave project_type unset to keep it."
                 )
-        elif updated.project_type != existing.project_type:
+        elif updated.project_type != base_type:
             project_type_ops.append(
-                _update_datum(_PROJECT_TYPE_ATTRIBUTE, existing.project_type, updated.project_type)
+                _update_datum(_PROJECT_TYPE_ATTRIBUTE, base_type, updated.project_type)
             )
 
     removed_types: list[PatchDatum] = []
@@ -278,34 +294,36 @@ def goal_patch_operations(*, existing: Project, updated: Project) -> list[PatchD
     added_refs: list[PatchDatum] = []
 
     if "goal" in updated.model_fields_set:
-        old = existing.goal
         new = updated.goal if updated.goal is None else goal_with_set_lists(updated.goal)
         if new is None:
-            if old is not None and (old.content is not None or old.types or old.refs):
+            if stored_goal is not None and (
+                stored_goal.content is not None or stored_goal.types or stored_goal.refs
+            ):
                 raise ValueError("The goal cannot be cleared. Leave goal unset to keep it.")
         else:
             if "content" in new.model_fields_set:
-                old_content = old.content if old is not None else None
+                base_content = base_goal.content if base_goal is not None else None
                 if new.content is None:
-                    if old_content is not None:
+                    if stored_goal is not None and stored_goal.content is not None:
                         raise ValueError(
                             "The goal text cannot be cleared. Leave content unset to keep it."
                         )
-                elif old_content is None or new.content.strip() != old_content.strip():
+                elif base_content is None or new.content.strip() != base_content.strip():
                     content_ops.append(
-                        _update_datum(_GOAL_CONTENT_ATTRIBUTE, old_content, new.content)
+                        _update_datum(_GOAL_CONTENT_ATTRIBUTE, base_content, new.content)
                     )
 
             if "types" in new.model_fields_set:
-                old_types = old.types if old is not None else []
+                base_types = base_goal.types if base_goal is not None else []
+                stored_types = stored_goal.types if stored_goal is not None else []
                 removed_types = [
                     PatchDatum(
                         attribute=_GOAL_TYPES_ATTRIBUTE,
                         operation=PatchOperation.DELETE,
                         new_value=type_key,
                     )
-                    for type_key in dict.fromkeys(old_types)
-                    if type_key not in new.types
+                    for type_key in dict.fromkeys(base_types)
+                    if type_key not in new.types and type_key in stored_types
                 ]
                 added_types = [
                     PatchDatum(
@@ -314,39 +332,15 @@ def goal_patch_operations(*, existing: Project, updated: Project) -> list[PatchD
                         new_value=type_key,
                     )
                     for type_key in dict.fromkeys(new.types)
-                    if type_key not in old_types
+                    if type_key not in base_types and type_key not in stored_types
                 ]
 
             if "refs" in new.model_fields_set:
-                old_refs = {ref.id: ref for ref in (old.refs if old is not None else [])}
-                new_ids = {ref.id for ref in new.refs}
-                changed_ids = {
-                    ref.id
-                    for ref in new.refs
-                    if ref.id in old_refs
-                    and (
-                        ref.entity_type != old_refs[ref.id].entity_type
-                        or ("role" in ref.model_fields_set and ref.role != old_refs[ref.id].role)
-                    )
-                }
-                removed_refs = [
-                    PatchDatum(
-                        attribute=_GOAL_REFS_ATTRIBUTE,
-                        operation=PatchOperation.DELETE,
-                        new_value=ref_id,
-                    )
-                    for ref_id in old_refs
-                    if ref_id not in new_ids or ref_id in changed_ids
-                ]
-                added_refs = [
-                    PatchDatum(
-                        attribute=_GOAL_REFS_ATTRIBUTE,
-                        operation=PatchOperation.ADD,
-                        new_value=_ref_to_add(ref, old_refs.get(ref.id)),
-                    )
-                    for ref in new.refs
-                    if ref.id not in old_refs or ref.id in changed_ids
-                ]
+                removed_refs, added_refs = _ref_operations(
+                    base_refs=base_goal.refs if base_goal is not None else [],
+                    stored_refs=stored_goal.refs if stored_goal is not None else [],
+                    new_refs=new.refs,
+                )
 
     return [
         *removed_types,
@@ -356,6 +350,70 @@ def goal_patch_operations(*, existing: Project, updated: Project) -> list[PatchD
         *removed_refs,
         *added_refs,
     ]
+
+
+def _ref_operations(
+    *,
+    base_refs: list[ProjectGoalRef],
+    stored_refs: list[ProjectGoalRef],
+    new_refs: list[ProjectGoalRef],
+) -> tuple[list[PatchDatum], list[PatchDatum]]:
+    """Build the removed and added reference changes.
+
+    The caller's edit is the difference between ``new_refs`` and ``base_refs``.
+    It is then fitted to ``stored_refs``: a removal of a reference that is no
+    longer stored and an addition of one that is already stored as it is are
+    skipped, and a stored reference with a different entity type or role is
+    removed before the addition. A stored reference the caller never had is
+    left alone.
+    """
+    base = {ref.id: ref for ref in base_refs}
+    stored = {ref.id: ref for ref in stored_refs}
+    new_ids = {ref.id for ref in new_refs}
+    changed_ids = {
+        ref.id
+        for ref in new_refs
+        if ref.id in base
+        and (
+            ref.entity_type != base[ref.id].entity_type
+            or ("role" in ref.model_fields_set and ref.role != base[ref.id].role)
+        )
+    }
+
+    delete_ids = {ref_id for ref_id in base if ref_id not in new_ids and ref_id in stored}
+    replaced_ids: list[str] = []
+    additions: list[dict[str, Any]] = []
+    for ref in new_refs:
+        if ref.id in base and ref.id not in changed_ids:
+            continue
+        current = stored.get(ref.id)
+        body = _ref_to_add(ref, current)
+        if current is not None:
+            if current.entity_type == ref.entity_type and current.role == body.get("role"):
+                continue
+            replaced_ids.append(ref.id)
+        additions.append(body)
+
+    delete_ids.update(replaced_ids)
+    ordered_ids = [ref_id for ref_id in base if ref_id in delete_ids]
+    ordered_ids += [ref_id for ref_id in replaced_ids if ref_id not in base]
+    removed = [
+        PatchDatum(
+            attribute=_GOAL_REFS_ATTRIBUTE,
+            operation=PatchOperation.DELETE,
+            new_value=ref_id,
+        )
+        for ref_id in ordered_ids
+    ]
+    added = [
+        PatchDatum(
+            attribute=_GOAL_REFS_ATTRIBUTE,
+            operation=PatchOperation.ADD,
+            new_value=body,
+        )
+        for body in additions
+    ]
+    return removed, added
 
 
 def _ref_to_add(ref: ProjectGoalRef, stored: ProjectGoalRef | None) -> dict[str, Any]:
