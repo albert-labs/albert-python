@@ -275,8 +275,10 @@ def goal_patch_operations(
     difference between ``updated`` and ``base``, so a goal type or reference
     that another writer added after the read stays. The project type and the
     goal text carry the value from ``base`` as the old value, so the platform
-    rejects the change when another writer changed them since the read.
-    Without ``base`` the project as it is now (``existing``) is the base.
+    rejects the change when another writer changed them since the read. A
+    project type or goal text that is already stored as the caller wants it
+    is not sent. Without ``base`` the project as it is now (``existing``) is
+    the base.
 
     The changes come in an order the platform accepts: removed goal types,
     the project type, added goal types, the goal text, removed
@@ -314,7 +316,7 @@ def goal_patch_operations(
                 raise ValueError(
                     "A project type cannot be cleared. Leave project_type unset to keep it."
                 )
-        elif updated.project_type != base_type:
+        elif updated.project_type not in (base_type, existing.project_type):
             project_type_ops.append(
                 _update_datum(_PROJECT_TYPE_ATTRIBUTE, base_type, updated.project_type)
             )
@@ -340,7 +342,9 @@ def goal_patch_operations(
                         raise ValueError(
                             "The goal text cannot be cleared. Leave content unset to keep it."
                         )
-                elif base_content is None or new.content.strip() != base_content.strip():
+                elif not _same_text(new.content, base_content) and not _same_text(
+                    new.content, stored_goal.content if stored_goal is not None else None
+                ):
                     content_ops.append(
                         _update_datum(_GOAL_CONTENT_ATTRIBUTE, base_content, new.content)
                     )
@@ -382,6 +386,11 @@ def goal_patch_operations(
         *removed_refs,
         *added_refs,
     ]
+
+
+def _same_text(new: str, old: str | None) -> bool:
+    """Return whether ``new`` equals ``old``, ignoring surrounding white space."""
+    return old is not None and new.strip() == old.strip()
 
 
 def _ref_operations(

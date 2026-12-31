@@ -271,7 +271,8 @@ class ProjectCollection(BaseCollection):
         or reference that another writer added after your read is kept. If another
         writer changed ``project_type`` or the goal text after your read,
         ``update`` raises ``ConflictError``; read the project again and repeat
-        your change. A project you built by hand is compared with the version
+        your change. Make the next change on the project that ``update``
+        returns. A project you built by hand is compared with the version
         stored when you call ``update``.
 
         An update is not atomic: a later failure leaves earlier changes, including

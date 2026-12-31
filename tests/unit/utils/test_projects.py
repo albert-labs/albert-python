@@ -594,16 +594,34 @@ def test_goal_patch_operations_sends_the_read_project_type_as_old_value():
     """Test that the project type change carries the type the caller read, not the stored type."""
     base = _existing(projectType="reformulation")
     stored = _existing(projectType="newProductDevelopment")  # another writer changed it
-    updated = _updated(project_type="newProductDevelopment")
+    updated = _updated(project_type="productExtension")
 
     assert _based_ops(stored, updated, base) == [
         {
             "operation": "update",
             "attribute": "projectType",
             "oldValue": "reformulation",
-            "newValue": "newProductDevelopment",
+            "newValue": "productExtension",
         }
     ]
+
+
+def test_goal_patch_operations_skips_a_project_type_already_stored():
+    """Test that a project type another writer already stored as the caller wants is not sent."""
+    base = _existing(projectType="reformulation")
+    stored = _existing(projectType="newProductDevelopment")
+    updated = _updated(project_type="newProductDevelopment")
+
+    assert _based_ops(stored, updated, base) == []
+
+
+def test_goal_patch_operations_skips_a_goal_text_already_stored():
+    """Test that a goal text another writer already stored as the caller wants is not sent."""
+    base = _existing(Goal={"content": "A"})
+    stored = _existing(Goal={"content": "C"})
+    updated = _updated(goal=ProjectGoal(content="C "))
+
+    assert _based_ops(stored, updated, base) == []
 
 
 def test_goal_patch_operations_keeps_a_type_another_writer_added_after_the_read():
