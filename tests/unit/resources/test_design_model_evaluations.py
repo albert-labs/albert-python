@@ -1,5 +1,7 @@
 """Unit tests for the design-model-evaluation resource models: wire round-trips and tolerance."""
 
+from copy import deepcopy
+
 import pytest
 from pydantic import ValidationError
 
@@ -10,10 +12,12 @@ from albert.resources.design_model_evaluations import (
     DesignModelEvaluationNames,
     DesignModelEvaluationPredictions,
     DesignModelEvaluationSettings,
+    DesignModelEvaluationSettingsRead,
     DesignModelEvaluationState,
     EvaluationMetricsSettings,
     EvaluationTargetResult,
     FeatureImportanceSettings,
+    NumericEvaluationMetric,
 )
 from albert.resources.design_operands import (
     IngredientAmountOperand,
@@ -314,9 +318,38 @@ def test_create_request_rejects_unknown_fields():
         )
 
 
+@pytest.mark.parametrize(
+    "settings",
+    [
+        pytest.param({"unknownKnob": True}, id="settings"),
+        pytest.param({"crossValidation": {"numFold": 5}}, id="cross-validation"),
+        pytest.param({"metrics": {"numeric": ["rmse"], "unknownKnob": True}}, id="metrics"),
+        pytest.param({"featureImportance": {"numRepeat": 5}}, id="feature-importance"),
+    ],
+)
+def test_create_request_rejects_unknown_settings_fields_at_each_level(settings):
+    """Test that an unknown field in any settings section fails validation."""
+    with pytest.raises(ValidationError):
+        CreateDesignModelEvaluationRequest(
+            model_config_id="DMC12", smart_dataset_id="SDT7", settings=settings
+        )
+
+
+def test_create_request_revalidates_a_read_settings_instance():
+    """Test that resolved settings holding a newer metric are refused on create, not dropped."""
+    resolved = DesignModelEvaluationSettingsRead.model_validate(
+        {"metrics": {"numeric": ["amp", "brand_new_metric"]}}
+    )
+
+    with pytest.raises(ValidationError):
+        CreateDesignModelEvaluationRequest(
+            model_config_id="DMC12", smart_dataset_id="SDT7", settings=resolved
+        )
+
+
 def test_settings_round_trip_the_resolved_wire_shape():
     """Test that resolved settings read back and re-serialize unchanged."""
-    settings = DesignModelEvaluationSettings.model_validate(
+    settings = DesignModelEvaluationSettingsRead.model_validate(
         {
             "crossValidation": {"numFolds": 10, "numReplicates": 3, "randomSeed": 42},
             "metrics": {"numeric": ["amp", "r2_unclipped", "rmse", "mae"]},
@@ -331,10 +364,38 @@ def test_settings_round_trip_the_resolved_wire_shape():
     }
 
 
+def test_resolved_settings_keep_a_field_this_version_does_not_know():
+    """Test that a future settings section parses on read and is kept."""
+    settings = DesignModelEvaluationSettingsRead.model_validate(
+        {"crossValidation": {"numFolds": 10, "foldStrategy": "grouped"}}
+    )
+
+    assert settings.cross_validation.num_folds == 10
+    assert settings.model_dump(by_alias=True, mode="json", exclude_none=True) == {
+        "crossValidation": {"numFolds": 10, "foldStrategy": "grouped"}
+    }
+
+
 def test_metrics_settings_reject_an_unknown_metric():
     """Test that a metric outside the allowed set fails validation."""
     with pytest.raises(ValidationError):
         EvaluationMetricsSettings(numeric=["brand_new_metric"])
+
+
+def test_complete_record_with_a_future_metric_parses():
+    """Test that a metric this version does not know parses in settings and results."""
+    wire = deepcopy(COMPLETE_WIRE)
+    wire["settings"]["metrics"]["numeric"].append("brand_new_metric")
+    wire["results"]["targets"][0]["metrics"].append(
+        {"name": "brand_new_metric", "mean": 12.3, "std": 0.1}
+    )
+
+    evaluation = DesignModelEvaluation.model_validate(wire)
+
+    setting = evaluation.settings.metrics.numeric[-1]
+    assert setting == "brand_new_metric"
+    assert not isinstance(setting, NumericEvaluationMetric)
+    assert evaluation.results.targets[0].metrics[-1].name == "brand_new_metric"
 
 
 def test_predictions_parse_numeric_and_categorical_rows():

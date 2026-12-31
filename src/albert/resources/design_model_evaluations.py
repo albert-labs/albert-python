@@ -7,6 +7,7 @@ its own platform resource, decoupled from candidate generation.
 
 import sys
 from datetime import datetime
+from typing import Annotated
 
 from pydantic import ConfigDict, Field
 
@@ -93,6 +94,10 @@ class CrossValidationSettings(BaseAlbertModel):
     evaluation is submitted.
     """
 
+    # A lenient read instance (a subclass) passed into a request is checked against this
+    # strict model again, so content this version does not model is refused, not dropped.
+    model_config = ConfigDict(extra="forbid", revalidate_instances="subclass-instances")
+
     num_folds: int | None = Field(default=None, alias="numFolds")
     """Folds per replicate (default ``10``, range ``2``–``20``). A dataset with fewer
     rows than folds is cross-validated leave-one-out."""
@@ -108,8 +113,13 @@ class EvaluationMetricsSettings(BaseAlbertModel):
     """The metrics an evaluation computes, per target data type.
 
     Each list must name at least one metric. Omit a list (or pass ``None``) to use the
-    platform default for that data type.
+    platform default for that data type. Metric names outside the documented sets are
+    rejected.
     """
+
+    # A lenient read instance (a subclass) passed into a request is checked against this
+    # strict model again, so content this version does not model is refused, not dropped.
+    model_config = ConfigDict(extra="forbid", revalidate_instances="subclass-instances")
 
     numeric: list[NumericEvaluationMetric] | None = Field(default=None)
     """Metrics for numeric targets (default ``amp``, ``r2_unclipped``, ``rmse``,
@@ -128,6 +138,10 @@ class FeatureImportanceSettings(BaseAlbertModel):
     evaluation is submitted.
     """
 
+    # A lenient read instance (a subclass) passed into a request is checked against this
+    # strict model again, so content this version does not model is refused, not dropped.
+    model_config = ConfigDict(extra="forbid", revalidate_instances="subclass-instances")
+
     num_repeats: int | None = Field(default=None, alias="numRepeats")
     """Permutation repeats per feature (default ``5``, range ``1``–``20``)."""
 
@@ -137,11 +151,17 @@ class FeatureImportanceSettings(BaseAlbertModel):
 
 
 class DesignModelEvaluationSettings(BaseAlbertModel):
-    """The settings a design model evaluation runs with.
+    """The settings to create a design model evaluation with.
 
-    Every section is optional on create; the record stores the resolved values with
-    the platform defaults filled in.
+    Every section is optional; omit a section (or pass ``None``) to use the platform
+    defaults. Unknown fields are rejected. The record stores the resolved values with
+    the defaults filled in; read them as
+    [`DesignModelEvaluationSettingsRead`][albert.resources.design_model_evaluations.DesignModelEvaluationSettingsRead].
     """
+
+    # A lenient read instance (a subclass) passed into a request is checked against this
+    # strict model again, so content this version does not model is refused, not dropped.
+    model_config = ConfigDict(extra="forbid", revalidate_instances="subclass-instances")
 
     cross_validation: CrossValidationSettings | None = Field(default=None, alias="crossValidation")
     """Cross-validation sizing."""
@@ -150,6 +170,79 @@ class DesignModelEvaluationSettings(BaseAlbertModel):
     """The metrics computed, per target data type."""
 
     feature_importance: FeatureImportanceSettings | None = Field(
+        default=None, alias="featureImportance"
+    )
+    """Permutation-importance sizing."""
+
+
+NumericEvaluationMetricRead = Annotated[
+    NumericEvaluationMetric | str, Field(union_mode="left_to_right")
+]
+"""A numeric metric as read from the service. A name this version does not know yet is
+kept as a plain string."""
+
+
+CategoricalEvaluationMetricRead = Annotated[
+    CategoricalEvaluationMetric | str, Field(union_mode="left_to_right")
+]
+"""A categorical metric as read from the service. A name this version does not know yet
+is kept as a plain string."""
+
+
+class CrossValidationSettingsRead(CrossValidationSettings):
+    """Cross-validation sizing as stored on an evaluation record.
+
+    Keeps fields this version does not know yet.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+
+class EvaluationMetricsSettingsRead(EvaluationMetricsSettings):
+    """The metrics an evaluation computes, as stored on the record.
+
+    A metric name this version does not know yet is kept as a plain string. Keeps
+    fields this version does not know yet.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    numeric: list[NumericEvaluationMetricRead] | None = Field(default=None)
+    """Metrics for numeric targets. A name this version does not know yet is kept as a
+    plain string."""
+
+    categorical: list[CategoricalEvaluationMetricRead] | None = Field(default=None)
+    """Metrics for categorical targets. A name this version does not know yet is kept
+    as a plain string."""
+
+
+class FeatureImportanceSettingsRead(FeatureImportanceSettings):
+    """Permutation-importance sizing as stored on an evaluation record.
+
+    Keeps fields this version does not know yet.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+
+class DesignModelEvaluationSettingsRead(DesignModelEvaluationSettings):
+    """The settings an evaluation ran with, as stored on the record.
+
+    The resolved values with the platform defaults filled in. Keeps sections and
+    fields this version does not know yet.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    cross_validation: CrossValidationSettingsRead | None = Field(
+        default=None, alias="crossValidation"
+    )
+    """Cross-validation sizing."""
+
+    metrics: EvaluationMetricsSettingsRead | None = Field(default=None)
+    """The metrics computed, per target data type."""
+
+    feature_importance: FeatureImportanceSettingsRead | None = Field(
         default=None, alias="featureImportance"
     )
     """Permutation-importance sizing."""
@@ -372,7 +465,7 @@ class DesignModelEvaluation(BaseResource, protected_namespaces=()):
     ended_at: datetime | None = Field(default=None, alias="endedAt")
     """When the evaluation reached a terminal state."""
 
-    settings: DesignModelEvaluationSettings | None = Field(default=None)
+    settings: DesignModelEvaluationSettingsRead | None = Field(default=None)
     """The settings the evaluation runs with, with the platform defaults filled in."""
 
     results: DesignModelEvaluationResults | None = Field(default=None)
@@ -408,7 +501,8 @@ class CreateDesignModelEvaluationRequest(BaseAlbertModel):
     """Display name of the evaluation. A name is generated when omitted."""
 
     settings: DesignModelEvaluationSettings | None = Field(default=None)
-    """Evaluation sizing. Omitted knobs take the platform defaults."""
+    """Evaluation sizing. Omitted knobs take the platform defaults. Unknown fields and
+    metric names are rejected."""
 
     session: ChatSessionRef | None = Field(default=None)
     """Chat session to notify when the evaluation reaches a terminal state."""
