@@ -302,9 +302,37 @@ class ProjectCollection(BaseCollection):
                 updated=project.acl,
             )
 
-        for start in range(0, len(patch_payload["data"]), _MAX_PATCH_OPERATIONS):
-            chunk = patch_payload["data"][start : start + _MAX_PATCH_OPERATIONS]
-            self.session.patch(url, json={**patch_payload, "data": chunk})
+        for send_url, body in self._build_patch_sends(
+            url=url,
+            patch_payload=patch_payload,
+            location_removals=location_removals,
+            acl_operations=acl_operations,
+        ):
+            self.session.patch(send_url, json=body)
+
+        if not patch_payload["data"] and not acl_operations and not location_removals:
+            return existing_project
+
+        return self.get_by_id(id=project.id)
+
+    @staticmethod
+    def _build_patch_sends(
+        *,
+        url: str,
+        patch_payload: dict[str, Any],
+        location_removals: list[str],
+        acl_operations: list[dict[str, Any]],
+    ) -> list[tuple[str, dict[str, Any]]]:
+        """Build the PATCH sends of an update as (url, body) pairs, in send order.
+
+        The main operations come first in chunks of at most ``_MAX_PATCH_OPERATIONS``,
+        then one send per location removal, then the ACL operations.
+        """
+        sends: list[tuple[str, dict[str, Any]]] = []
+        operations = patch_payload["data"]
+        for start in range(0, len(operations), _MAX_PATCH_OPERATIONS):
+            chunk = operations[start : start + _MAX_PATCH_OPERATIONS]
+            sends.append((url, {**patch_payload, "data": chunk}))
 
         for location_id in location_removals:
             removal = PatchDatum(
@@ -312,17 +340,11 @@ class ProjectCollection(BaseCollection):
                 operation=PatchOperation.DELETE,
                 old_value=location_id,
             )
-            self.session.patch(
-                url, json={"data": [removal.model_dump(mode="json", by_alias=True)]}
-            )
+            sends.append((url, {"data": [removal.model_dump(mode="json", by_alias=True)]}))
 
         if acl_operations:
-            self.session.patch(f"{url}/acl", json={"data": acl_operations})
-
-        if not patch_payload["data"] and not acl_operations and not location_removals:
-            return existing_project
-
-        return self.get_by_id(id=project.id)
+            sends.append((f"{url}/acl", {"data": acl_operations}))
+        return sends
 
     def _generate_acl_patch_operations(
         self,
