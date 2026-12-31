@@ -64,12 +64,6 @@ COMPLETE_WIRE = {
                     {"name": "rmse", "mean": 4.2, "std": 0.6},
                     {"name": "mae", "mean": 3.1, "std": 0.4},
                 ],
-                "baseline": [
-                    {"name": "amp", "mean": 0.0, "std": 0.0},
-                    {"name": "r2_unclipped", "mean": -0.02, "std": 0.01},
-                    {"name": "rmse", "mean": 6.0, "std": 0.2},
-                    {"name": "mae", "mean": 5.0, "std": 0.2},
-                ],
                 "calibration": {"coverage1Sigma": 0.71},
                 "featureImportances": [
                     {
@@ -172,14 +166,16 @@ def test_design_model_evaluation_round_trips_the_complete_example():
 
 
 def test_results_carry_warnings_baseline_and_calibration():
-    """Test the per-target warnings, the optional baseline and the calibration coverage."""
-    target = DesignModelEvaluation.model_validate(COMPLETE_WIRE).results.targets[0]
+    """Test the per-target warnings, the categorical baseline and the calibration coverage."""
+    numeric, categorical = DesignModelEvaluation.model_validate(COMPLETE_WIRE).results.targets
 
-    assert target.warnings[0].code == "estimator_downgraded"
-    assert target.warnings[0].target_id == "TAR9"
-    assert target.baseline[1].name == "r2_unclipped"
-    assert target.baseline[1].mean == -0.02
-    assert target.calibration.coverage1_sigma == 0.71
+    assert numeric.warnings[0].code == "estimator_downgraded"
+    assert numeric.warnings[0].target_id == "TAR9"
+    assert numeric.calibration.coverage1_sigma == 0.71
+    # Baselines are categorical-only; the numeric target compares against the mean.
+    assert numeric.baseline is None
+    assert categorical.baseline[1].name == "recall"
+    assert categorical.baseline[1].mean == 0.5
 
 
 def test_target_result_defaults_warnings_and_tolerates_absent_optional_fields():
