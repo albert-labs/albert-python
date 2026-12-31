@@ -13,6 +13,7 @@ from albert.core.shared.identifiers import (
     ensure_design_candidate_id,
     ensure_design_candidate_set_id,
     ensure_design_model_config_id,
+    ensure_design_model_evaluation_id,
     ensure_design_run_id,
     ensure_design_space_id,
     ensure_interval_id,
@@ -50,6 +51,12 @@ from albert.resources.workflows import Interval, IntervalCombination
         (ensure_data_column_id, "DAC", "", "DataColumnId cannot be empty"),
         (ensure_datatemplate_id, "DAT", "", "DataTemplateId cannot be empty"),
         (ensure_design_model_config_id, "DMC", "", "DesignModelConfigId cannot be empty"),
+        (
+            ensure_design_model_evaluation_id,
+            "DME",
+            "",
+            "DesignModelEvaluationId cannot be empty",
+        ),
         (ensure_design_space_id, "DSP", "", "DesignSpaceId cannot be empty"),
         (ensure_design_run_id, "DSR", "", "DesignRunId cannot be empty"),
         (ensure_design_candidate_set_id, "DCS", "", "DesignCandidateSetId cannot be empty"),
@@ -114,6 +121,7 @@ def test_ensure_design_model_config_id_keeps_the_uuid_case():
         (ensure_design_run_id, "DSR"),
         (ensure_design_candidate_set_id, "DCS"),
         (ensure_design_candidate_id, "DCN"),
+        (ensure_design_model_evaluation_id, "DME"),
     ],
 )
 def test_design_run_and_candidate_ids_keep_the_uuid_case(ensure_func, prefix):
@@ -441,6 +449,7 @@ def test_worker_job_metadata_preserves_child_workflow_fields():
 _UUID_ID_FUNCTIONS = [
     (ensure_design_space_id, "DSP"),
     (ensure_design_model_config_id, "DMC"),
+    (ensure_design_model_evaluation_id, "DME"),
     (ensure_design_run_id, "DSR"),
     (ensure_design_candidate_set_id, "DCS"),
     (ensure_design_candidate_id, "DCN"),
