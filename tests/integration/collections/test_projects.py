@@ -677,7 +677,7 @@ def test_update_keeps_a_goal_ref_another_copy_added_after_the_read(
     seed_prefix: str,
 ):
     """Test that update() keeps a goal reference that a later-read copy added first."""
-    with skip_when_project_intent_off(new_fields=("projectType", "Goal")):
+    with skip_when_project_intent_off(new_fields=("Goal",)):
         project = client.projects.create(
             project=Project(
                 description=f"{seed_prefix} - Project With Two Readers",
@@ -707,7 +707,7 @@ def test_update_raises_conflict_when_the_goal_text_changed_after_the_read(
     client: Albert, seeded_locations, seed_prefix: str
 ):
     """Test that update() raises ConflictError when another writer changed the goal text."""
-    with skip_when_project_intent_off(new_fields=("projectType", "Goal")):
+    with skip_when_project_intent_off(new_fields=("Goal",)):
         project = client.projects.create(
             project=Project(
                 description=f"{seed_prefix} - Project With Stale Goal Text",
