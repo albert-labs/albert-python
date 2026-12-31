@@ -329,10 +329,10 @@ class ProjectCollection(BaseCollection):
         location_removals: list[str],
         acl_operations: list[dict[str, Any]],
     ) -> list[tuple[str, dict[str, Any]]]:
-        """Build the PATCH sends of an update as (url, body) pairs, in send order.
+        """Return the update's changes as (url, body) pairs, in the order they are applied.
 
-        The main operations come first in chunks of at most ``_MAX_PATCH_OPERATIONS``,
-        then one send per location removal, then the ACL operations.
+        The main changes come first, at most ``_MAX_PATCH_OPERATIONS`` per pair,
+        then one pair per location removal, then the ACL changes.
         """
         sends: list[tuple[str, dict[str, Any]]] = []
         operations = patch_payload["data"]
