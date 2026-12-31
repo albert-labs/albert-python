@@ -14,7 +14,7 @@ import responses
 
 from albert.collections.projects import ProjectCollection
 from albert.core.shared.models.base import EntityLink
-from albert.exceptions import AlbertException, BadRequestError
+from albert.exceptions import BadRequestError
 from albert.resources.acls import ACL, AccessControlLevel
 from albert.resources.locations import Location
 from albert.resources.personalization import Personalization, PersonalizationCategory
@@ -22,7 +22,6 @@ from albert.resources.projects import (
     Project,
     ProjectClass,
     ProjectGoal,
-    ProjectGoalRef,
     ReferenceFormulaType,
 )
 from tests.unit.conftest import UNIT_BASE_URL
@@ -750,119 +749,52 @@ def test_is_already_starred_error(body: object, expected: bool) -> None:
     assert ProjectCollection._is_already_starred_error(_bad_request(body)) is expected
 
 
-_PROJECT_URL = f"{UNIT_BASE_URL}/api/v3/projects/PRO1"
+def test_build_patch_sends_splits_main_operations_into_chunks_in_order() -> None:
+    """Test that 101 operations go out as two chunks of 100 and 1, in order."""
+    url = f"{UNIT_BASE_URL}/api/v3/projects/PRO1"
+    operations = [
+        {"attribute": "Goal.types", "operation": "add", "newValue": f"t{n}"} for n in range(101)
+    ]
+
+    sends = ProjectCollection._build_patch_sends(
+        url=url,
+        patch_payload={"data": operations},
+        location_removals=[],
+        acl_operations=[],
+    )
+
+    assert [(send_url, len(body["data"])) for send_url, body in sends] == [(url, 100), (url, 1)]
+    assert [op for _, body in sends for op in body["data"]] == operations
 
 
-def _stored_project(**wire) -> dict:
-    return {
-        "albertId": "PRO1",
-        "description": "Coatings",
-        "locations": [{"id": "LOC1"}],
-        **wire,
-    }
+def test_build_patch_sends_orders_main_then_location_removal_then_acl() -> None:
+    """Test that main changes go first, then each location removal, then the access changes."""
+    url = f"{UNIT_BASE_URL}/api/v3/projects/PRO1"
+    main = {"attribute": "description", "operation": "update", "newValue": "Coatings"}
+    acl = {"operation": "add", "id": "USR1"}
 
+    sends = ProjectCollection._build_patch_sends(
+        url=url,
+        patch_payload={"data": [main]},
+        location_removals=["LOC2", "LOC3"],
+        acl_operations=[acl],
+    )
 
-def _patch_bodies() -> list[dict]:
-    return [
-        json.loads(call.request.body) for call in responses.calls if call.request.method == "PATCH"
+    assert sends == [
+        (url, {"data": [main]}),
+        (url, {"data": [{"attribute": "locationId", "operation": "delete", "oldValue": "LOC2"}]}),
+        (url, {"data": [{"attribute": "locationId", "operation": "delete", "oldValue": "LOC3"}]}),
+        (f"{url}/acl", {"data": [acl]}),
     ]
 
 
-@responses.activate
-def test_create_sends_goal_lists_appended_after_construction(offline_session) -> None:
-    """Test that create sends goal types and refs added after the goal was built."""
-    responses.post(f"{UNIT_BASE_URL}/api/v3/projects", json=_stored_project())
-    goal = ProjectGoal(content="Cut cost")
-    goal.types.append("costOptimization")
-    goal.refs.append(ProjectGoalRef(id="INV1", entity_type="inventory"))
-
-    ProjectCollection(session=offline_session).create(
-        project=Project(description="Coatings", goal=goal)
+def test_build_patch_sends_returns_nothing_when_there_is_nothing_to_send() -> None:
+    """Test that no operations, removals or access changes produce no sends."""
+    sends = ProjectCollection._build_patch_sends(
+        url=f"{UNIT_BASE_URL}/api/v3/projects/PRO1",
+        patch_payload={"data": []},
+        location_removals=[],
+        acl_operations=[],
     )
 
-    assert json.loads(responses.calls[0].request.body)["Goal"] == {
-        "content": "Cut cost",
-        "types": ["costOptimization"],
-        "refs": [{"id": "INV1", "entityType": "inventory"}],
-    }
-
-
-@responses.activate
-def test_update_sends_goal_lists_appended_after_construction(offline_session) -> None:
-    """Test that update sends goal types and refs added after the goal was built."""
-    responses.get(_PROJECT_URL, json=_stored_project(Goal={"content": "Cut cost"}))
-    responses.patch(_PROJECT_URL, status=204)
-    goal = ProjectGoal(content="Cut cost")
-    goal.types.append("costOptimization")
-
-    ProjectCollection(session=offline_session).update(
-        project=Project(id="PRO1", description="Coatings", goal=goal)
-    )
-
-    assert _patch_bodies() == [
-        {"data": [{"attribute": "Goal.types", "operation": "add", "newValue": "costOptimization"}]}
-    ]
-
-
-@responses.activate
-def test_update_sends_more_than_100_operations_in_chunks(offline_session) -> None:
-    """Test that 101 changes go out as two calls of 100 and 1, in order, with none lost."""
-    refs = [{"id": f"INV{n}", "entityType": "inventory", "role": "include"} for n in range(50)]
-    responses.get(
-        _PROJECT_URL, json=_stored_project(Goal={"content": "old", "types": [], "refs": refs})
-    )
-    responses.patch(_PROJECT_URL, status=204)
-    new_refs = [
-        ProjectGoalRef(id=ref["id"], entity_type="inventory", role="exclude") for ref in refs
-    ]
-
-    ProjectCollection(session=offline_session).update(
-        project=Project(
-            id="PRO1", description="Coatings", goal=ProjectGoal(content="new", refs=new_refs)
-        )
-    )
-
-    bodies = _patch_bodies()
-    assert [len(body["data"]) for body in bodies] == [100, 1]
-    sent = [datum for body in bodies for datum in body["data"]]
-    assert sent[0]["attribute"] == "Goal.content"
-    assert [d["operation"] for d in sent[1:51]] == ["delete"] * 50
-    assert [d["operation"] for d in sent[51:]] == ["add"] * 50
-    assert [d["newValue"] for d in sent[1:51]] == [ref["id"] for ref in refs]
-    assert [d["newValue"]["id"] for d in sent[51:]] == [ref["id"] for ref in refs]
-
-
-@responses.activate
-def test_update_keeps_the_goal_change_when_a_later_call_fails(offline_session) -> None:
-    """Test that a failing location removal leaves the goal PATCH sent and raises to the caller."""
-    responses.get(
-        _PROJECT_URL,
-        json=_stored_project(locations=[{"id": "LOC1"}, {"id": "LOC2"}], Goal={"content": "old"}),
-    )
-    responses.patch(_PROJECT_URL, status=204)
-    responses.patch(_PROJECT_URL, status=400, json={"message": "Cannot remove the location."})
-
-    with pytest.raises(BadRequestError):
-        ProjectCollection(session=offline_session).update(
-            project=Project(
-                id="PRO1",
-                description="Coatings",
-                locations=[{"id": "LOC1"}],
-                goal=ProjectGoal(content="new"),
-            )
-        )
-
-    # The goal PATCH went out first; the failing location removal came after it.
-    assert [d["attribute"] for body in _patch_bodies() for d in body["data"]] == [
-        "Goal.content",
-        "locationId",
-    ]
-
-
-@responses.activate
-def test_get_all_reference_projects_raises_without_items(offline_session) -> None:
-    """Test that a response without an Items list raises instead of returning an empty list."""
-    responses.get(f"{_PROJECT_URL}/referenceProjects", json={"total": 0})
-
-    with pytest.raises(AlbertException, match="Items"):
-        ProjectCollection(session=offline_session).get_all_reference_projects(project_id="PRO1")
+    assert sends == []

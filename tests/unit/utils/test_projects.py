@@ -2,6 +2,7 @@
 
 import pytest
 
+from albert.exceptions import AlbertException
 from albert.resources.projects import (
     GoalRefEntityType,
     GoalRefRole,
@@ -19,6 +20,7 @@ from albert.utils.projects import (
     in_project_reference_formula_payload,
     linked_reference_formula_payload,
     parse_linked_parent_project_ids,
+    parse_reference_projects,
     reference_formula_path,
 )
 
@@ -716,3 +718,23 @@ def test_project_create_body_leaves_out_explicit_none_intent_values():
         "description": "Coatings",
         "Goal": {"refs": [{"id": "INV1", "entityType": "inventory"}]},
     }
+
+
+# --- parse_reference_projects ---
+
+
+def test_parse_reference_projects_raises_without_items():
+    """Test that an answer without an Items list raises instead of returning an empty list."""
+    with pytest.raises(AlbertException, match="Items"):
+        parse_reference_projects({"total": 0}, project_id="PRO1")
+
+
+def test_parse_reference_projects_sets_the_project_id_on_each_item():
+    """Test that each item carries the project that holds the references."""
+    payload = {"Items": [{"refProjectId": "PRO2", "origin": "user"}]}
+
+    parsed = parse_reference_projects(payload, project_id="PRO1")
+
+    assert [(r.project_id, r.ref_project_id, r.origin) for r in parsed] == [
+        ("PRO1", "PRO2", "user")
+    ]
