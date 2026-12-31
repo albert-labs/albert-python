@@ -5,6 +5,7 @@ import pytest
 from albert.resources.projects import (
     GoalRefEntityType,
     GoalRefRole,
+    IntentSnapshot,
     Project,
     ProjectGoal,
     ProjectGoalRef,
@@ -547,6 +548,119 @@ def test_goal_patch_operations_ignores_surrounding_whitespace_in_content():
 
 
 # --- drop_empty_intent_values ---
+
+
+def _based_ops(existing: Project, updated: Project, base: Project) -> list[dict]:
+    """Build the operations when the caller read ``base`` and ``existing`` is stored now."""
+    snapshot = IntentSnapshot(project_type=base.project_type, goal=base.goal)
+    return [
+        op.model_dump(by_alias=True)
+        for op in goal_patch_operations(existing=existing, updated=updated, base=snapshot)
+    ]
+
+
+def test_goal_patch_operations_keeps_a_ref_another_writer_added_after_the_read():
+    """Test that a reference added by another writer after the read is not deleted."""
+    base = _existing(Goal={"refs": [_ref("INV1", "inventory")]})
+    stored = _existing(Goal={"refs": [_ref("INV1", "inventory"), _ref("INV3", "inventory")]})
+    updated = _updated(
+        goal=ProjectGoal(
+            refs=[
+                ProjectGoalRef(id="INV1", entity_type="inventory"),
+                ProjectGoalRef(id="INV2", entity_type="inventory"),
+            ]
+        )
+    )
+
+    assert _based_ops(stored, updated, base) == [
+        {"operation": "add", "attribute": "Goal.refs", "newValue": _ref("INV2", "inventory")}
+    ]
+
+
+def test_goal_patch_operations_sends_the_read_goal_text_as_old_value():
+    """Test that the goal text change carries the text the caller read, not the stored text."""
+    base = _existing(Goal={"content": "A"})
+    stored = _existing(Goal={"content": "B"})
+    updated = _updated(goal=ProjectGoal(content="C"))
+
+    assert _based_ops(stored, updated, base) == [
+        {"operation": "update", "attribute": "Goal.content", "oldValue": "A", "newValue": "C"}
+    ]
+
+
+def test_goal_patch_operations_sends_the_read_project_type_as_old_value():
+    """Test that the project type change carries the type the caller read, not the stored type."""
+    base = _existing(projectType="reformulation")
+    stored = _existing(projectType="newProductDevelopment")  # another writer changed it
+    updated = _updated(project_type="newProductDevelopment")
+
+    assert _based_ops(stored, updated, base) == [
+        {
+            "operation": "update",
+            "attribute": "projectType",
+            "oldValue": "reformulation",
+            "newValue": "newProductDevelopment",
+        }
+    ]
+
+
+def test_goal_patch_operations_keeps_a_type_another_writer_added_after_the_read():
+    """Test that a goal type added by another writer is kept and only the caller's type is added."""
+    base = _existing(Goal={"types": ["costOptimization"]})
+    stored = _existing(Goal={"types": ["costOptimization", "sustainability"]})
+    updated = _updated(goal=ProjectGoal(types=["costOptimization", "newMarket"]))
+
+    assert _based_ops(stored, updated, base) == [
+        {"operation": "add", "attribute": "Goal.types", "newValue": "newMarket"}
+    ]
+
+
+def test_goal_patch_operations_skips_removing_a_ref_another_writer_removed():
+    """Test that removing a reference that is no longer stored produces no operation."""
+    base = _existing(Goal={"refs": [_ref("INV1", "inventory"), _ref("INV2", "inventory")]})
+    stored = _existing(Goal={"refs": [_ref("INV1", "inventory")]})
+    updated = _updated(goal=ProjectGoal(refs=[ProjectGoalRef(id="INV1", entity_type="inventory")]))
+
+    assert _based_ops(stored, updated, base) == []
+
+
+def test_goal_patch_operations_skips_adding_a_ref_another_writer_added_the_same_way():
+    """Test that adding a reference that is already stored with the same body produces no operation."""
+    base = _existing(Goal={"refs": []})
+    stored = _existing(Goal={"refs": [_ref("INV2", "inventory", "include")]})
+    updated = _updated(
+        goal=ProjectGoal(refs=[ProjectGoalRef(id="INV2", entity_type="inventory", role="include")])
+    )
+
+    assert _based_ops(stored, updated, base) == []
+
+
+def test_goal_patch_operations_replaces_a_ref_another_writer_added_with_another_body():
+    """Test that a stored reference with another role is removed before the caller's one is added."""
+    base = _existing(Goal={"refs": []})
+    stored = _existing(Goal={"refs": [_ref("INV2", "inventory", "include")]})
+    updated = _updated(
+        goal=ProjectGoal(refs=[ProjectGoalRef(id="INV2", entity_type="inventory", role="exclude")])
+    )
+
+    assert _based_ops(stored, updated, base) == [
+        {"operation": "delete", "attribute": "Goal.refs", "newValue": "INV2"},
+        {
+            "operation": "add",
+            "attribute": "Goal.refs",
+            "newValue": _ref("INV2", "inventory", "exclude"),
+        },
+    ]
+
+
+def test_goal_patch_operations_without_a_base_compares_with_the_stored_project():
+    """Test that a project built by hand is compared with the stored project."""
+    stored = _existing(Goal={"refs": [_ref("INV1", "inventory"), _ref("INV3", "inventory")]})
+    updated = _updated(goal=ProjectGoal(refs=[ProjectGoalRef(id="INV1", entity_type="inventory")]))
+
+    assert _ops(stored, updated) == [
+        {"operation": "delete", "attribute": "Goal.refs", "newValue": "INV3"}
+    ]
 
 
 def test_drop_empty_intent_values_removes_none_inside_intent_fields():

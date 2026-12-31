@@ -670,6 +670,68 @@ def test_update_project_type_and_goal(
             client.projects.delete(id=project.id)
 
 
+def test_update_keeps_a_goal_ref_another_copy_added_after_the_read(
+    client: Albert,
+    seeded_locations,
+    seeded_inventory: list[InventoryItem],
+    seed_prefix: str,
+):
+    """Test that update() keeps a goal reference that a later-read copy added first."""
+    with skip_when_project_intent_off(new_fields=("projectType", "Goal")):
+        project = client.projects.create(
+            project=Project(
+                description=f"{seed_prefix} - Project With Two Readers",
+                locations=[EntityLink(id=seeded_locations[1].id)],
+                goal=ProjectGoal(content="Cut the cost of the base formula.", refs=[]),
+            )
+        )
+    try:
+        first = client.projects.get_by_id(id=project.id)
+        second = client.projects.get_by_id(id=project.id)
+
+        ref_b = ProjectGoalRef(id=seeded_inventory[1].id, entity_type="inventory")
+        second.goal.refs.append(ref_b)
+        client.projects.update(project=second)
+
+        ref_a = ProjectGoalRef(id=seeded_inventory[0].id, entity_type="inventory")
+        first.goal.refs.append(ref_a)
+        updated = client.projects.update(project=first)
+
+        assert {ref.id for ref in updated.goal.refs} == {ref_a.id, ref_b.id}
+    finally:
+        with suppress(NotFoundError):
+            client.projects.delete(id=project.id)
+
+
+def test_update_raises_conflict_when_the_goal_text_changed_after_the_read(
+    client: Albert, seeded_locations, seed_prefix: str
+):
+    """Test that update() raises ConflictError when another writer changed the goal text."""
+    with skip_when_project_intent_off(new_fields=("projectType", "Goal")):
+        project = client.projects.create(
+            project=Project(
+                description=f"{seed_prefix} - Project With Stale Goal Text",
+                locations=[EntityLink(id=seeded_locations[1].id)],
+                goal=ProjectGoal(content="Cut the cost of the base formula."),
+            )
+        )
+    try:
+        first = client.projects.get_by_id(id=project.id)
+        second = client.projects.get_by_id(id=project.id)
+
+        second.goal.content = "Cut the cost by 5%."
+        client.projects.update(project=second)
+
+        first.goal.content = "Cut the cost by 10%."
+        with pytest.raises(ConflictError):
+            client.projects.update(project=first)
+
+        assert client.projects.get_by_id(id=project.id).goal.content == "Cut the cost by 5%."
+    finally:
+        with suppress(NotFoundError):
+            client.projects.delete(id=project.id)
+
+
 def test_reference_projects_lifecycle(client: Albert, seeded_locations, seed_prefix: str):
     """Test adding, listing and removing a reference project."""
     host = client.projects.create(
