@@ -251,11 +251,13 @@ class ProjectProvenance(BaseAlbertModel):
 
 
 @dataclass(frozen=True)
-class IntentSnapshot:
+class _IntentSnapshot:
     """The project type and goal of a project as the platform last returned them."""
 
     project_type: str | None
+    """The project type id, or ``None`` when the project has none."""
     goal: ProjectGoal | None
+    """A deep copy of the goal, or ``None`` when the project has no goal."""
 
 
 class Project(BaseSessionResource):
@@ -343,7 +345,7 @@ class Project(BaseSessionResource):
 
     _smart: list[SmartProject] | None = PrivateAttr(default=None)
     # Project type and goal as read from the platform; None for a project built by hand.
-    _intent_snapshot: IntentSnapshot | None = PrivateAttr(default=None)
+    _intent_snapshot: _IntentSnapshot | None = PrivateAttr(default=None)
 
     @field_validator("status", mode="before")
     def validate_status(cls, value):

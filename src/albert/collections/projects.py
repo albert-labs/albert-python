@@ -25,12 +25,12 @@ from albert.resources.locations import Location
 from albert.resources.personalization import Personalization, PersonalizationCategory
 from albert.resources.projects import (
     DocumentSearchItem,
-    IntentSnapshot,
     Project,
     ProjectSearchItem,
     ReferenceFormula,
     ReferenceFormulaType,
     ReferenceProject,
+    _IntentSnapshot,
 )
 from albert.utils.projects import (
     drop_empty_intent_values,
@@ -210,7 +210,7 @@ class ProjectCollection(BaseCollection):
     def _project_from_platform(self, data: dict[str, Any]) -> Project:
         """Build a project from a platform answer and remember its type and goal."""
         project = Project(**data, session=self.session)
-        project._intent_snapshot = IntentSnapshot(
+        project._intent_snapshot = _IntentSnapshot(
             project_type=project.project_type,
             goal=project.goal.model_copy(deep=True) if project.goal is not None else None,
         )

@@ -6,11 +6,11 @@ from albert.exceptions import AlbertException
 from albert.resources.projects import (
     GoalRefEntityType,
     GoalRefRole,
-    IntentSnapshot,
     Project,
     ProjectGoal,
     ProjectGoalRef,
     ReferenceFormulaType,
+    _IntentSnapshot,
 )
 from albert.utils.projects import (
     build_default_smart_dataset_scope,
@@ -554,7 +554,7 @@ def test_goal_patch_operations_ignores_surrounding_whitespace_in_content():
 
 def _based_ops(existing: Project, updated: Project, base: Project) -> list[dict]:
     """Build the operations when the caller read ``base`` and ``existing`` is stored now."""
-    snapshot = IntentSnapshot(project_type=base.project_type, goal=base.goal)
+    snapshot = _IntentSnapshot(project_type=base.project_type, goal=base.goal)
     return [
         op.model_dump(by_alias=True)
         for op in goal_patch_operations(existing=existing, updated=updated, base=snapshot)

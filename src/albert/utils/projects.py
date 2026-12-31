@@ -17,12 +17,12 @@ from albert.resources.smart_datasets import SmartDatasetScope
 
 if TYPE_CHECKING:
     from albert.resources.projects import (
-        IntentSnapshot,
         Project,
         ProjectGoal,
         ProjectGoalRef,
         ReferenceFormulaType,
         ReferenceProject,
+        _IntentSnapshot,
     )
 
 _PROJECT_TYPE_ATTRIBUTE = "projectType"
@@ -263,7 +263,7 @@ def goal_with_set_lists(goal: ProjectGoal) -> ProjectGoal:
 
 
 def goal_patch_operations(
-    *, existing: Project, updated: Project, base: IntentSnapshot | None = None
+    *, existing: Project, updated: Project, base: _IntentSnapshot | None = None
 ) -> list[PatchDatum]:
     """Build the changes that turn a project's type and goal into the updated ones.
 
@@ -291,7 +291,7 @@ def goal_patch_operations(
         The project as it is now.
     updated : Project
         The project carrying the desired values.
-    base : IntentSnapshot, optional
+    base : _IntentSnapshot, optional
         The project type and goal the caller read. Defaults to ``existing``.
 
     Returns
