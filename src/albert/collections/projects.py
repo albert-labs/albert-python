@@ -19,7 +19,7 @@ from albert.core.shared.identifiers import (
 from albert.core.shared.models.patch import PatchDatum, PatchOperation
 from albert.core.shared.types import SerializeAsEntityLink
 from albert.core.utils import ensure_list, with_required_fields
-from albert.exceptions import AlbertException, AlbertHTTPError, BadRequestError, NotFoundError
+from albert.exceptions import AlbertHTTPError, BadRequestError, NotFoundError
 from albert.resources.acls import ACL
 from albert.resources.locations import Location
 from albert.resources.personalization import Personalization, PersonalizationCategory
@@ -38,6 +38,7 @@ from albert.utils.projects import (
     goal_with_set_lists,
     in_project_reference_formula_payload,
     linked_reference_formula_payload,
+    parse_reference_projects,
     reference_formula_path,
     reference_formula_type_value,
 )
@@ -1559,13 +1560,7 @@ class ProjectCollection(BaseCollection):
             The referenced projects.
         """
         response = self.session.get(f"{self.base_path}/{project_id}/referenceProjects")
-        payload = response.json()
-        if not isinstance(payload, dict) or "Items" not in payload:
-            raise AlbertException(
-                f"Unexpected response when listing reference projects of {project_id}: "
-                "the 'Items' list is missing."
-            )
-        return [ReferenceProject(**{**item, "projectId": project_id}) for item in payload["Items"]]
+        return parse_reference_projects(response.json(), project_id=project_id)
 
     @validate_call
     def delete_reference_project(
