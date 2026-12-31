@@ -103,14 +103,14 @@ class DesignModelEvaluationCollection(BaseCollection):
         cross-validation metrics, per-feature importances and held-out predictions.
         Use this to judge whether a model has enough signal to trust as a surrogate.
 
-        The evaluation runs asynchronously; the returned record is ``queued``. Poll it
-        with
+        The evaluation runs asynchronously. Poll the returned record with
         [`get_by_id`][albert.collections.design_model_evaluations.DesignModelEvaluationCollection.get_by_id]
         until its ``state`` is ``complete``, then read its ``results`` and
         [`get_predictions`][albert.collections.design_model_evaluations.DesignModelEvaluationCollection.get_predictions].
 
         Creating the same evaluation again (same config, dataset and settings) returns
-        the existing record instead of running it again.
+        the existing record instead of running it again, so the record can already be
+        ``running`` or ``complete``.
 
         !!! example
             ```python
@@ -146,7 +146,8 @@ class DesignModelEvaluationCollection(BaseCollection):
         Returns
         -------
         DesignModelEvaluation
-            The queued evaluation.
+            The evaluation. A new evaluation starts ``queued``; repeating an identical
+            create returns the existing record in the state it has reached.
 
         Raises
         ------
