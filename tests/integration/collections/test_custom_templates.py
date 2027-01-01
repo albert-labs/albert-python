@@ -13,8 +13,10 @@ from albert.resources.custom_templates import (
     CustomTemplateSearchItem,
     CustomTemplateSearchItemData,
     GeneralData,
+    JobStatus,
     Priority,
     PropertyData,
+    SamConfig,
     TemplateCategory,
     Workflow,
     WorkflowCombination,
@@ -260,6 +262,56 @@ def test_custom_template_update_workflow_combination(client: Albert, seed_prefix
             True,
             True,
         ]
+    finally:
+        for template in created:
+            with suppress(NotFoundError):
+                client.custom_templates.delete(id=template.id)
+
+
+def test_custom_template_create_with_queued_sam_config(client: Albert, seed_prefix: str):
+    """Test creating, reading and updating a Property template whose SAM job is queued."""
+    workflow_hits = list(client.workflows.search(max_items=1))
+    if not workflow_hits:
+        pytest.skip("No workflows available to reference from a template")
+    name = f"{seed_prefix}-sam-queued"
+    created: list[CustomTemplate] = []
+    try:
+        created = client.custom_templates.create(
+            custom_template=CustomTemplate(
+                name=name,
+                category=TemplateCategory.PROPERTY,
+                data=PropertyData(
+                    name=name,
+                    priority=Priority.LOW,
+                    blocks=[
+                        Block(
+                            workflow=[
+                                Workflow(
+                                    id=workflow_hits[0].id,
+                                    sam_config=[
+                                        SamConfig(
+                                            configuration_name=f"{name}-config",
+                                            configurationId="CFG1",
+                                            job_status=JobStatus.QUEUED,
+                                        )
+                                    ],
+                                )
+                            ]
+                        )
+                    ],
+                ),
+            )
+        )
+        assert isinstance(created[0].data, PropertyData)
+        sam = created[0].data.blocks[0].workflow[0].sam_config[0]
+        assert (sam.status, sam.job_status) == (None, JobStatus.QUEUED)
+
+        fetched = client.custom_templates.get_by_id(id=created[0].id)
+        fetched.data.name = f"{name}-renamed"
+        updated = client.custom_templates.update(custom_template=fetched)
+        assert isinstance(updated.data, PropertyData)
+        assert updated.data.name == f"{name}-renamed"
+        assert updated.data.blocks[0].workflow[0].sam_config[0].job_status is JobStatus.QUEUED
     finally:
         for template in created:
             with suppress(NotFoundError):

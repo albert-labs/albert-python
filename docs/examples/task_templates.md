@@ -13,7 +13,7 @@ The examples cover standard Property, Batch, and General task templates. Run the
 
 The examples use the same client, template ID, and conversion helpers.
 
-When a template inventory entry contains exactly one lot, `task_inventories` carries it into the new task. When it contains no lots or multiple lots, the new inventory entry is left without an assigned lot. Set `lot_id` explicitly when several lots are available.
+When a template inventory entry contains exactly one lot, `task_inventories` carries it into the new task. When it contains no lots or multiple lots, the new inventory entry is left without an assigned lot. Set `lot_id` explicitly when several lots are available. An entry without an inventory item (`id` is `None`) only presets a batch size, so `task_inventories` skips it.
 
 !!! example "Set up the template conversion helpers"
     ```python
@@ -40,6 +40,7 @@ When a template inventory entry contains exactly one lot, `task_inventories` car
                 batch_size=item.batch_size,
             )
             for item in inventories or []
+            if item.id
         ]
 
 
@@ -75,7 +76,7 @@ The example uses `create_with_combinations` when the template contains increased
         raise TypeError(f"{TEMPLATE_ID} is not a Property task template.")
     if not data.blocks:
         raise ValueError("The Property task template has no blocks.")
-    if not data.inventories:
+    if not task_inventories(data.inventories):
         raise ValueError("The Property task template has no inventory entries.")
     if any(
         workflow.combination

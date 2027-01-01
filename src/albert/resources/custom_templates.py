@@ -33,6 +33,13 @@ class CustomTemplateInventoryLot(BaseAlbertModel):
 class DataTemplateInventory(EntityLink):
     """An inventory item reference within a custom template, with batch and lot details."""
 
+    id: str | None = Field(
+        default=None,
+        alias=AliasChoices("id", "albertId"),
+        serialization_alias="id",
+    )
+    """The Albert ID of the inventory item. ``None`` on a row that only presets a batch size; the item is chosen when a task is created from the template."""
+
     batch_size: float | None = Field(default=None, alias="batchSize")
     """The batch size to use for this inventory item."""
 
@@ -176,8 +183,17 @@ class SamInput(BaseResource):
     """The name of the input parameter."""
 
 
+# Job states that ``Status`` lacks, such as ``queued``.
+_JOB_ONLY_STATUS_VALUES = frozenset(member.value for member in JobStatus) - frozenset(
+    member.value for member in Status
+)
+
+
 class SamConfig(BaseResource):
-    """A SAM (Sample Analysis Module) machine configuration."""
+    """A SAM (Sample Analysis Module) machine configuration.
+
+    Read the job state from ``job_status``; ``status`` is ``None`` for a queued job.
+    """
 
     configuration_name: str = Field(alias="configurationName")
     """The name of the configuration."""
@@ -193,6 +209,13 @@ class SamConfig(BaseResource):
 
     job_status: JobStatus | None = Field(default=None, alias="status")
     """The status of the SAM job."""
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _ignore_job_only_status(cls, value: Any) -> Any:
+        # ``status`` and ``job_status`` read the same key. A job state that
+        # ``Status`` lacks leaves ``status`` unset, and ``job_status`` holds it.
+        return None if isinstance(value, str) and value in _JOB_ONLY_STATUS_VALUES else value
 
 
 class WorkflowCombination(BaseAlbertModel):

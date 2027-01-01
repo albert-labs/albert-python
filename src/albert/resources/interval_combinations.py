@@ -115,8 +115,8 @@ class RuleCondition(BaseAlbertModel):
     operator: RuleOperator
     """Comparison operator used to evaluate this condition."""
 
-    value: str | float | int | None = Field(default=None, alias="value")
-    """Threshold value to compare against."""
+    value: str | float | int | dict[str, Any] | None = Field(default=None, alias="value")
+    """Threshold value to compare against. Conditions saved in Albert hold an enum option as ``{"id": ..., "value": ...}`` and a special parameter (such as equipment) as ``{"id": ..., "name": ...}``; both are kept as they are."""
 
     unit_id: UnitId | None = Field(default=None, alias="unitId")
     """Unit ID for the threshold value (format ``UNI...``)."""
