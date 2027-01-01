@@ -875,6 +875,13 @@ def test_parse_reference_projects_raises_without_items():
         ProjectCollection._parse_reference_projects({"total": 0}, project_id="PRO1")
 
 
+@pytest.mark.parametrize("items", ["", None])
+def test_parse_reference_projects_raises_when_items_is_not_a_list(items):
+    """Test that an Items value that is not a list raises instead of being read as empty."""
+    with pytest.raises(AlbertException, match="missing or not a list"):
+        ProjectCollection._parse_reference_projects({"Items": items}, project_id="PRO1")
+
+
 def test_parse_reference_projects_sets_the_project_id_on_each_item():
     """Test that each item carries the project that holds the references."""
     payload = {"Items": [{"refProjectId": "PRO2", "origin": "user"}]}

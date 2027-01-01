@@ -1581,10 +1581,10 @@ class ProjectCollection(BaseCollection):
         AlbertException
             If ``payload`` has no ``Items`` list.
         """
-        if not isinstance(payload, dict) or "Items" not in payload:
+        if not isinstance(payload, dict) or not isinstance(payload.get("Items"), list):
             raise AlbertException(
                 f"Unexpected response when listing reference projects of {project_id}: "
-                "the 'Items' list is missing."
+                "the 'Items' list is missing or not a list."
             )
         return [ReferenceProject(**{**item, "projectId": project_id}) for item in payload["Items"]]
 
