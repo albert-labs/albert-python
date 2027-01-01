@@ -1,23 +1,53 @@
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 
 import pytest
 
 from albert.client import Albert
 from albert.core.shared.enums import Status
-from albert.exceptions import NotFoundError
+from albert.exceptions import BadRequestError, NotFoundError
 from albert.resources.data_templates import DataTemplate
 from albert.resources.parameter_groups import ParameterCategory
 from albert.resources.parameters import Parameter, SpecialParameterType
 from albert.resources.targets import (
     ComparisonOperator,
     Criterion,
+    LabelCountSubject,
     NumericRange,
     Target,
+    TargetCategory,
     TargetParameter,
     TargetType,
+    TargetWhen,
+    UserIntentSource,
 )
 
 pytestmark = pytest.mark.xdist_group("datatemplates")
+
+
+@contextmanager
+def skip_when_extended_types_off(*, new_fields: tuple[str, ...]):
+    """Skip the test when the extended target types are not available.
+
+    Skips when the feature is not enabled for the tenant. It also skips on an
+    "additional properties" 400, but only when the error lists as many of them as
+    ``new_fields``. The platform does not name the property, it adds one entry per
+    unknown top-level property. One entry more means the SDK sent another unknown
+    field, and the test fails.
+
+    Parameters
+    ----------
+    new_fields : tuple[str, ...]
+        The new top-level wire fields this call sends, for example
+        ``("Subject", "When", "category")``. Pass ``()`` for a call that sends none.
+    """
+    try:
+        yield
+    except BadRequestError as e:
+        if "not enabled" in str(e):
+            pytest.skip(f"extended target types are not enabled on this tenant: {e}")
+        if new_fields and str(e).count("additional properties") == len(new_fields):
+            pytest.skip(f"this environment does not know the new target fields: {e}")
+        raise
 
 
 def test_target_create(
@@ -182,6 +212,63 @@ def test_target_create_with_special_type_parameter(
         assert [(p.id, p.category, p.sequence) for p in fetched.parameters] == [
             (static_consumeable_parameter.id, ParameterCategory.SPECIAL, "ROW1")
         ]
+    finally:
+        with suppress(NotFoundError):
+            client.targets.delete(id=created.id)
+
+
+def test_target_create_calculated(client: Albert, seed_prefix: str):
+    """Test creating a calculated target with a subject and a condition, then reading it back."""
+    with skip_when_extended_types_off(new_fields=("Subject", "When", "category")):
+        created = client.targets.create(
+            target=Target(
+                name=f"{seed_prefix} - Calculated Target",
+                type=TargetType.CALCULATED,
+                subject=LabelCountSubject(),
+                target_value=Criterion(operator=ComparisonOperator.MINIMIZE),
+                when=TargetWhen(
+                    not_=TargetWhen(
+                        subject=LabelCountSubject(),
+                        target_value=Criterion(operator=ComparisonOperator.GT, value=5),
+                    )
+                ),
+                category=TargetCategory.COMMERCIAL,
+                is_required=False,
+            )
+        )
+    try:
+        fetched = client.targets.get_by_id(id=created.id)
+
+        assert fetched.type == TargetType.CALCULATED
+        assert fetched.subject == LabelCountSubject()
+        assert fetched.target_value.operator == ComparisonOperator.MINIMIZE
+        assert fetched.target_value.value is None
+        assert fetched.when.not_.target_value.value == 5
+        assert fetched.category == TargetCategory.COMMERCIAL
+    finally:
+        with suppress(NotFoundError):
+            client.targets.delete(id=created.id)
+
+
+def test_target_create_unstructured(client: Albert, seed_prefix: str):
+    """Test creating an unstructured target with its intent and source, then reading it back."""
+    with skip_when_extended_types_off(new_fields=("intent", "IntentSource")):
+        created = client.targets.create(
+            target=Target(
+                name=f"{seed_prefix} - Unstructured Target",
+                type=TargetType.UNSTRUCTURED,
+                intent="The coating must be safe for food contact.",
+                intent_source=UserIntentSource(),
+                is_required=True,
+            )
+        )
+    try:
+        fetched = client.targets.get_by_id(id=created.id)
+
+        assert fetched.type == TargetType.UNSTRUCTURED
+        assert fetched.intent == "The coating must be safe for food contact."
+        assert fetched.intent_source == UserIntentSource()
+        assert fetched.target_value is None
     finally:
         with suppress(NotFoundError):
             client.targets.delete(id=created.id)

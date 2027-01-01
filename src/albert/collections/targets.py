@@ -13,12 +13,15 @@ _IDS_CHUNK_SIZE = 300
 class TargetCollection(BaseCollection):
     """Manage Targets in the Albert platform (🧪 Beta).
 
-    A Target is a desired value or acceptable range for a measured property. It
-    ties a data template and data column (the property being measured) to a
-    target value constraint ([`Criterion`][albert.resources.targets.Criterion], e.g.
-    "greater than or equal to 90" or "between 10 and 20"), optionally scoped to a
-    project and to specific parameter conditions. Targets let you express the
-    performance a formulation is aiming for and compare results against it.
+    A Target is a desired value, acceptable range or requirement for a formulation.
+    A ``performance`` target ties a data template and data column (the property
+    being measured) to a target value constraint
+    ([`Criterion`][albert.resources.targets.Criterion], e.g. "greater than or equal
+    to 90" or "between 10 and 20"), optionally scoped to a project and to specific
+    parameter conditions. A ``calculated`` target (🧪 Beta) sets a constraint on a
+    value computed from the formulation. An ``unstructured`` target (🧪 Beta) states
+    a requirement in words. Targets let you express what a formulation is aiming
+    for and compare results against it.
 
     Targets are referenced by their Target ID (format ``TAR...``, e.g. ``"TAR1"``).
 
@@ -73,6 +76,11 @@ class TargetCollection(BaseCollection):
 
     def create(self, *, target: Target) -> Target:
         """Create a new target.
+
+        Performance, calculated (🧪 Beta) and unstructured (🧪 Beta) targets are
+        supported. The calculated and unstructured types, and the ``minimize`` and
+        ``maximize`` operators, must be enabled for the tenant. Which fields each
+        type needs is described on [`Target`][albert.resources.targets.Target].
 
         !!! example
             ```python

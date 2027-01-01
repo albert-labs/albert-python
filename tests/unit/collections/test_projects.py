@@ -14,12 +14,134 @@ import responses
 
 from albert.collections.projects import ProjectCollection
 from albert.core.shared.models.base import EntityLink
-from albert.exceptions import BadRequestError
+from albert.exceptions import AlbertException, BadRequestError
 from albert.resources.acls import ACL, AccessControlLevel
 from albert.resources.locations import Location
 from albert.resources.personalization import Personalization, PersonalizationCategory
-from albert.resources.projects import Project, ProjectClass, ReferenceFormulaType
+from albert.resources.projects import (
+    Project,
+    ProjectClass,
+    ProjectGoal,
+    ProjectGoalRef,
+    ReferenceFormulaType,
+)
 from tests.unit.conftest import UNIT_BASE_URL
+
+# --- _project_from_platform ---
+
+
+def test_project_from_platform_snapshots_the_project_type_and_goal(offline_session) -> None:
+    """Test that the snapshot holds the project type and goal as the platform returned them."""
+    project = ProjectCollection(session=offline_session)._project_from_platform(
+        {
+            "description": "Coatings",
+            "albertId": "PRO1",
+            "projectType": "reformulation",
+            "Goal": {
+                "content": "Cut cost",
+                "types": ["costOptimization"],
+                "refs": [{"id": "INV1", "entityType": "inventory"}],
+            },
+        }
+    )
+
+    snapshot = project._intent_snapshot
+    assert snapshot is not None
+    assert snapshot.project_type == "reformulation"
+    assert snapshot.goal.content == "Cut cost"
+    assert snapshot.goal.types == ["costOptimization"]
+    assert [ref.id for ref in snapshot.goal.refs] == ["INV1"]
+
+
+def test_project_from_platform_snapshot_ignores_later_goal_changes(offline_session) -> None:
+    """Test that editing the returned project's goal in place leaves the snapshot unchanged."""
+    project = ProjectCollection(session=offline_session)._project_from_platform(
+        {
+            "description": "Coatings",
+            "albertId": "PRO1",
+            "Goal": {
+                "content": "Cut cost",
+                "types": [],
+                "refs": [{"id": "INV1", "entityType": "inventory"}],
+            },
+        }
+    )
+
+    project.goal.content = "Cut cost by 10%"
+    project.goal.refs.append(ProjectGoalRef(id="INV2", entity_type="inventory"))
+
+    snapshot = project._intent_snapshot
+    assert snapshot.goal.content == "Cut cost"
+    assert [ref.id for ref in snapshot.goal.refs] == ["INV1"]
+
+
+def test_project_from_platform_snapshots_no_goal_as_none(offline_session) -> None:
+    """Test that a project without a goal gets a snapshot whose goal is None."""
+    project = ProjectCollection(session=offline_session)._project_from_platform(
+        {"description": "Coatings", "albertId": "PRO1"}
+    )
+
+    snapshot = project._intent_snapshot
+    assert snapshot is not None
+    assert snapshot.project_type is None
+    assert snapshot.goal is None
+
+
+# --- _build_patch_sends ---
+
+
+def test_build_patch_sends_splits_main_operations_into_chunks_in_order() -> None:
+    """Test that 101 operations go out as two chunks of 100 and 1, in order."""
+    url = f"{UNIT_BASE_URL}/api/v3/projects/PRO1"
+    operations = [
+        {"attribute": "Goal.types", "operation": "add", "newValue": f"t{n}"} for n in range(101)
+    ]
+
+    sends = ProjectCollection._build_patch_sends(
+        url=url,
+        patch_payload={"data": operations},
+        location_removals=[],
+        acl_operations=[],
+    )
+
+    assert [(send_url, len(body["data"])) for send_url, body in sends] == [(url, 100), (url, 1)]
+    assert [op for _, body in sends for op in body["data"]] == operations
+
+
+def test_build_patch_sends_orders_main_then_location_removal_then_acl() -> None:
+    """Test that main changes go first, then each location removal, then the access changes."""
+    url = f"{UNIT_BASE_URL}/api/v3/projects/PRO1"
+    main = {"attribute": "description", "operation": "update", "newValue": "Coatings"}
+    acl = {"operation": "add", "id": "USR1"}
+
+    sends = ProjectCollection._build_patch_sends(
+        url=url,
+        patch_payload={"data": [main]},
+        location_removals=["LOC2", "LOC3"],
+        acl_operations=[acl],
+    )
+
+    assert sends == [
+        (url, {"data": [main]}),
+        (url, {"data": [{"attribute": "locationId", "operation": "delete", "oldValue": "LOC2"}]}),
+        (url, {"data": [{"attribute": "locationId", "operation": "delete", "oldValue": "LOC3"}]}),
+        (f"{url}/acl", {"data": [acl]}),
+    ]
+
+
+def test_build_patch_sends_returns_nothing_when_there_is_nothing_to_send() -> None:
+    """Test that no operations, removals or access changes produce no sends."""
+    sends = ProjectCollection._build_patch_sends(
+        url=f"{UNIT_BASE_URL}/api/v3/projects/PRO1",
+        patch_payload={"data": []},
+        location_removals=[],
+        acl_operations=[],
+    )
+
+    assert sends == []
+
+
+# --- _generate_acl_patch_operations ---
 
 
 def test_no_acl_changes_emit_no_ops(offline_session) -> None:
@@ -319,6 +441,22 @@ def test_project_class_change_emits_update_op(offline_session) -> None:
             "newValue": "shared",
         }
     ]
+
+
+def test_project_type_and_goal_are_left_to_their_own_helper(offline_session) -> None:
+    """Test that the general differ emits nothing for project_type and goal."""
+    existing = Project(description="proj", project_type="reformulation")
+    updated = Project(
+        description="proj",
+        project_type="newProductDevelopment",
+        goal=ProjectGoal(content="Cut cost"),
+    )
+
+    payload = ProjectCollection(session=offline_session)._generate_patch_payload(
+        existing=existing, updated=updated
+    )
+
+    assert payload.data == []
 
 
 def test_reference_formula_path_in_project() -> None:
@@ -726,3 +864,30 @@ def _bad_request(body: object) -> BadRequestError:
 def test_is_already_starred_error(body: object, expected: bool) -> None:
     """Test that only the duplicate-star error is recognized as already starred."""
     assert ProjectCollection._is_already_starred_error(_bad_request(body)) is expected
+
+
+# --- parse_reference_projects ---
+
+
+def test_parse_reference_projects_raises_without_items():
+    """Test that an answer without an Items list raises instead of returning an empty list."""
+    with pytest.raises(AlbertException, match="Items"):
+        ProjectCollection._parse_reference_projects({"total": 0}, project_id="PRO1")
+
+
+@pytest.mark.parametrize("items", ["", None])
+def test_parse_reference_projects_raises_when_items_is_not_a_list(items):
+    """Test that an Items value that is not a list raises instead of being read as empty."""
+    with pytest.raises(AlbertException, match="missing or not a list"):
+        ProjectCollection._parse_reference_projects({"Items": items}, project_id="PRO1")
+
+
+def test_parse_reference_projects_sets_the_project_id_on_each_item():
+    """Test that each item carries the project that holds the references."""
+    payload = {"Items": [{"refProjectId": "PRO2", "origin": "user"}]}
+
+    parsed = ProjectCollection._parse_reference_projects(payload, project_id="PRO1")
+
+    assert [(r.project_id, r.ref_project_id, r.origin) for r in parsed] == [
+        ("PRO1", "PRO2", "user")
+    ]

@@ -1,24 +1,65 @@
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 
 import pytest
 
 from albert.client import Albert
 from albert.core.shared.models.base import EntityLink
-from albert.exceptions import NotFoundError
+from albert.exceptions import BadRequestError, ConflictError, NotFoundError
 from albert.resources.acls import ACL, AccessControlLevel
 from albert.resources.attachments import Attachment
 from albert.resources.inventory import InventoryCategory, InventoryItem
 from albert.resources.locations import Location
 from albert.resources.projects import (
     DocumentSearchItem,
+    GoalRefEntityType,
+    GoalRefRole,
     Project,
+    ProjectGoal,
+    ProjectGoalRef,
     ProjectSearchItem,
+    ProvenanceOrigin,
     ReferenceFormula,
     ReferenceFormulaType,
+    ReferenceProjectOrigin,
 )
 from tests.utils.wait import poll_until
 
 pytestmark = pytest.mark.xdist_group("projects")
+
+
+@contextmanager
+def skip_when_project_intent_off(*, new_fields: tuple[str, ...], reference_route: bool = False):
+    """Skip the test when project intent is not available.
+
+    Skips when the feature is not enabled for the tenant. It also skips on an
+    "additional properties" 400, but only when the error lists as many of them as
+    ``new_fields``. The platform does not name the property, it adds one entry per
+    unknown top-level property. One entry more means the SDK sent another unknown
+    field, and the test fails.
+
+    Parameters
+    ----------
+    new_fields : tuple[str, ...]
+        The new top-level wire fields this call sends, for example
+        ``("projectType", "Goal")``. Pass ``()`` for a call that sends none, so the
+        additional-properties skip cannot fire.
+    reference_route : bool
+        Set for calls to the reference project route. An HTML 404 from that route
+        means the environment does not have it yet.
+    """
+    try:
+        yield
+    except BadRequestError as e:
+        if "not enabled" in str(e):
+            pytest.skip(f"project intent is not enabled on this tenant: {e}")
+        if new_fields and str(e).count("additional properties") == len(new_fields):
+            pytest.skip(f"this environment does not know the project intent fields: {e}")
+        raise
+    except NotFoundError as e:
+        # An unknown route answers with an HTML page. A missing record answers with JSON.
+        if reference_route and "<!DOCTYPE html>" in str(e):
+            pytest.skip("this environment does not have the reference project route")
+        raise
 
 
 def assert_valid_project_items(returned_list: list, entity_type: type = Project):
@@ -513,3 +554,261 @@ def test_star_get_starred_and_unstar_project(client: Albert, seeded_locations, s
             client.projects.unstar(id=project.id)
         with suppress(NotFoundError):
             client.projects.delete(id=project.id)
+
+
+def test_create_project_with_type_and_goal(
+    client: Albert, seeded_locations, seeded_projects: list[Project], seed_prefix: str
+):
+    """Test creating a project with a type and goal, and reading back its provenance."""
+    with skip_when_project_intent_off(new_fields=("projectType", "Goal")):
+        created = client.projects.create(
+            project=Project(
+                description=f"{seed_prefix} - Project With Goal",
+                locations=[EntityLink(id=seeded_locations[0].id)],
+                project_type="reformulation",
+                goal=ProjectGoal(
+                    content="Cut the cost of the base formula.",
+                    types=["costOptimization"],
+                    refs=[
+                        ProjectGoalRef(
+                            id=seeded_projects[0].id,
+                            entity_type=GoalRefEntityType.PROJECT,
+                            role=GoalRefRole.INCLUDE,
+                        )
+                    ],
+                ),
+            )
+        )
+    try:
+        fetched = client.projects.get_by_id(id=created.id)
+
+        assert fetched.project_type == "reformulation"
+        assert fetched.goal.content == "Cut the cost of the base formula."
+        assert fetched.goal.types == ["costOptimization"]
+        assert [(r.id, r.entity_type, r.role) for r in fetched.goal.refs] == [
+            (seeded_projects[0].id, GoalRefEntityType.PROJECT, GoalRefRole.INCLUDE)
+        ]
+        assert fetched.provenance.project_type.origin == ProvenanceOrigin.USER
+        assert fetched.provenance.goal.content.origin == ProvenanceOrigin.USER
+    finally:
+        with suppress(NotFoundError):
+            client.projects.delete(id=created.id)
+
+
+def test_update_project_type_and_goal(
+    client: Albert, seeded_locations, seeded_projects: list[Project], seed_prefix: str
+):
+    """Test changing each part of the project type and goal with update()."""
+    ref_id = seeded_projects[0].id
+    with skip_when_project_intent_off(new_fields=("projectType", "Goal")):
+        project = client.projects.create(
+            project=Project(
+                description=f"{seed_prefix} - Project To Update Goal",
+                locations=[EntityLink(id=seeded_locations[1].id)],
+                project_type="reformulation",
+                goal=ProjectGoal(
+                    content="Cut the cost of the base formula.",
+                    types=["costOptimization"],
+                ),
+            )
+        )
+    try:
+        # Content only: types stay as they are.
+        updated = client.projects.update(
+            project=Project(
+                id=project.id,
+                description=project.description,
+                goal=ProjectGoal(content="Cut the cost by 5%."),
+            )
+        )
+        assert updated.goal.content == "Cut the cost by 5%."
+        assert updated.goal.types == ["costOptimization"]
+
+        # Add a type and a reference.
+        updated = client.projects.update(
+            project=Project(
+                id=project.id,
+                description=project.description,
+                goal=ProjectGoal(
+                    types=["costOptimization", "sustainability"],
+                    refs=[ProjectGoalRef(id=ref_id, entity_type="project", role="include")],
+                ),
+            )
+        )
+        assert updated.goal.types == ["costOptimization", "sustainability"]
+        assert [(r.id, r.role) for r in updated.goal.refs] == [(ref_id, GoalRefRole.INCLUDE)]
+
+        # Change the role of the reference, and delete a type.
+        updated = client.projects.update(
+            project=Project(
+                id=project.id,
+                description=project.description,
+                goal=ProjectGoal(
+                    types=["sustainability"],
+                    refs=[ProjectGoalRef(id=ref_id, entity_type="project", role="exclude")],
+                ),
+            )
+        )
+        assert updated.goal.types == ["sustainability"]
+        assert [(r.id, r.role) for r in updated.goal.refs] == [(ref_id, GoalRefRole.EXCLUDE)]
+
+        # Change the project type together with the types it allows, then delete the reference.
+        updated = client.projects.update(
+            project=Project(
+                id=project.id,
+                description=project.description,
+                project_type="newProductDevelopment",
+                goal=ProjectGoal(types=["newMarket"], refs=[]),
+            )
+        )
+        assert updated.project_type == "newProductDevelopment"
+        assert updated.goal.types == ["newMarket"]
+        assert updated.goal.refs == []
+        assert updated.goal.content == "Cut the cost by 5%."
+    finally:
+        with suppress(NotFoundError):
+            client.projects.delete(id=project.id)
+
+
+def test_update_keeps_a_goal_ref_another_copy_added_after_the_read(
+    client: Albert,
+    seeded_locations,
+    seeded_projects: list[Project],
+    seed_prefix: str,
+):
+    """Test that update() keeps a goal reference that a later-read copy added first."""
+    with skip_when_project_intent_off(new_fields=("Goal",)):
+        project = client.projects.create(
+            project=Project(
+                description=f"{seed_prefix} - Project With Two Readers",
+                locations=[EntityLink(id=seeded_locations[1].id)],
+                goal=ProjectGoal(content="Cut the cost of the base formula.", refs=[]),
+            )
+        )
+    try:
+        first = client.projects.get_by_id(id=project.id)
+        second = client.projects.get_by_id(id=project.id)
+
+        ref_b = ProjectGoalRef(id=seeded_projects[1].id, entity_type="project")
+        second.goal.refs.append(ref_b)
+        client.projects.update(project=second)
+
+        ref_a = ProjectGoalRef(id=seeded_projects[0].id, entity_type="project")
+        first.goal.refs.append(ref_a)
+        updated = client.projects.update(project=first)
+
+        assert {ref.id for ref in updated.goal.refs} == {ref_a.id, ref_b.id}
+    finally:
+        with suppress(NotFoundError):
+            client.projects.delete(id=project.id)
+
+
+def test_update_raises_conflict_when_the_goal_text_changed_after_the_read(
+    client: Albert, seeded_locations, seed_prefix: str
+):
+    """Test that update() raises ConflictError when another writer changed the goal text."""
+    with skip_when_project_intent_off(new_fields=("Goal",)):
+        project = client.projects.create(
+            project=Project(
+                description=f"{seed_prefix} - Project With Stale Goal Text",
+                locations=[EntityLink(id=seeded_locations[1].id)],
+                goal=ProjectGoal(content="Cut the cost of the base formula."),
+            )
+        )
+    try:
+        first = client.projects.get_by_id(id=project.id)
+        second = client.projects.get_by_id(id=project.id)
+
+        second.goal.content = "Cut the cost by 5%."
+        client.projects.update(project=second)
+
+        first.goal.content = "Cut the cost by 10%."
+        with pytest.raises(ConflictError):
+            client.projects.update(project=first)
+
+        assert client.projects.get_by_id(id=project.id).goal.content == "Cut the cost by 5%."
+    finally:
+        with suppress(NotFoundError):
+            client.projects.delete(id=project.id)
+
+
+def test_update_keeps_the_goal_change_when_a_later_acl_change_fails(
+    client: Albert, seeded_locations, seed_prefix: str
+):
+    """Test that update() raises when the ACL change fails and the goal change stays stored."""
+    with skip_when_project_intent_off(new_fields=("Goal",)):
+        project = client.projects.create(
+            project=Project(
+                description=f"{seed_prefix} - Project With Failed ACL Change",
+                locations=[EntityLink(id=seeded_locations[0].id)],
+                goal=ProjectGoal(content="Cut the cost of the base formula."),
+            )
+        )
+    try:
+        current = client.projects.get_by_id(id=project.id)
+        acl_before = [(entry.id, entry.fgc) for entry in current.acl or []]
+
+        current.goal.content = "Cut the cost by 10%."
+        # The platform refuses an ACL entry for a user that does not exist.
+        current.acl = [
+            *(current.acl or []),
+            ACL(id="USR999999999", fgc=AccessControlLevel.PROJECT_VIEWER),
+        ]
+        with pytest.raises(BadRequestError):
+            client.projects.update(project=current)
+
+        stored = client.projects.get_by_id(id=project.id)
+        assert stored.goal.content == "Cut the cost by 10%."
+        assert [(entry.id, entry.fgc) for entry in stored.acl or []] == acl_before
+    finally:
+        with suppress(NotFoundError):
+            client.projects.delete(id=project.id)
+
+
+def test_reference_projects_lifecycle(client: Albert, seeded_locations, seed_prefix: str):
+    """Test adding, listing and removing a reference project."""
+    host = client.projects.create(
+        project=Project(
+            description=f"{seed_prefix} - Reference Host Project",
+            locations=[EntityLink(id=seeded_locations[0].id)],
+        )
+    )
+    source = None
+    reference_added = False
+    try:
+        source = client.projects.create(
+            project=Project(
+                description=f"{seed_prefix} - Reference Source Project",
+                locations=[EntityLink(id=seeded_locations[0].id)],
+            )
+        )
+        with skip_when_project_intent_off(new_fields=(), reference_route=True):
+            added = client.projects.add_reference_project(
+                project_id=host.id, ref_project_id=source.id
+            )
+        reference_added = True
+        assert added.project_id == host.id
+        assert added.ref_project_id == source.id
+        assert added.origin == ReferenceProjectOrigin.USER
+
+        listed = client.projects.get_all_reference_projects(project_id=host.id)
+        assert [(r.ref_project_id, r.origin) for r in listed] == [
+            (source.id, ReferenceProjectOrigin.USER)
+        ]
+
+        with pytest.raises(ConflictError):
+            client.projects.add_reference_project(project_id=host.id, ref_project_id=source.id)
+
+        client.projects.delete_reference_project(project_id=host.id, ref_project_id=source.id)
+        assert client.projects.get_all_reference_projects(project_id=host.id) == []
+    finally:
+        if reference_added:
+            with suppress(NotFoundError):
+                client.projects.delete_reference_project(
+                    project_id=host.id, ref_project_id=source.id
+                )
+        for project in (host, source):
+            if project is None:
+                continue
+            with suppress(NotFoundError):
+                client.projects.delete(id=project.id)
