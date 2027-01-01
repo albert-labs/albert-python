@@ -33,11 +33,13 @@ class ComparisonOperator(str, Enum):
     EQ : str
         Equal to the target value.
     GT : str
-        At least the target value; the platform treats ``gt`` like ``gte``.
+        Greater than the value. As a target value, the platform treats ``gt`` like
+        ``gte``. As a parameter filter, the comparison is strict.
     GTE : str
         Greater than or equal to the target value.
     LT : str
-        At most the target value; the platform treats ``lt`` like ``lte``.
+        Less than the value. As a target value, the platform treats ``lt`` like
+        ``lte``. As a parameter filter, the comparison is strict.
     LTE : str
         Less than or equal to the target value.
     BETWEEN : str
