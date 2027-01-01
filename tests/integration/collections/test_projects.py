@@ -673,7 +673,7 @@ def test_update_project_type_and_goal(
 def test_update_keeps_a_goal_ref_another_copy_added_after_the_read(
     client: Albert,
     seeded_locations,
-    seeded_inventory: list[InventoryItem],
+    seeded_projects: list[Project],
     seed_prefix: str,
 ):
     """Test that update() keeps a goal reference that a later-read copy added first."""
@@ -689,11 +689,11 @@ def test_update_keeps_a_goal_ref_another_copy_added_after_the_read(
         first = client.projects.get_by_id(id=project.id)
         second = client.projects.get_by_id(id=project.id)
 
-        ref_b = ProjectGoalRef(id=seeded_inventory[1].id, entity_type="inventory")
+        ref_b = ProjectGoalRef(id=seeded_projects[1].id, entity_type="project")
         second.goal.refs.append(ref_b)
         client.projects.update(project=second)
 
-        ref_a = ProjectGoalRef(id=seeded_inventory[0].id, entity_type="inventory")
+        ref_a = ProjectGoalRef(id=seeded_projects[0].id, entity_type="project")
         first.goal.refs.append(ref_a)
         updated = client.projects.update(project=first)
 
