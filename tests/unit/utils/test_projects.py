@@ -678,6 +678,50 @@ def test_goal_patch_operations_without_a_base_compares_with_the_stored_project()
     ]
 
 
+def _inventory_refs(start: int, count: int) -> list[dict]:
+    return [_ref(f"INV{n}", "inventory") for n in range(start, start + count)]
+
+
+def _inventory_goal(start: int, count: int) -> ProjectGoal:
+    return ProjectGoal(
+        refs=[
+            ProjectGoalRef(id=f"INV{n}", entity_type="inventory")
+            for n in range(start, start + count)
+        ]
+    )
+
+
+def test_goal_patch_operations_raises_when_replacing_50_refs_with_51_others():
+    """Test that a goal of 51 references is refused before any operation is returned."""
+    existing = _existing(Goal={"refs": _inventory_refs(0, 50)})
+    updated = _updated(goal=_inventory_goal(100, 51))
+
+    with pytest.raises(ValueError, match="at most 50 references"):
+        goal_patch_operations(existing=existing, updated=updated)
+
+
+def test_goal_patch_operations_counts_a_ref_another_writer_added_toward_the_limit():
+    """Test that a reference another writer added counts, so the caller's addition is refused."""
+    base = _existing(Goal={"refs": _inventory_refs(0, 49)})
+    stored = _existing(Goal={"refs": _inventory_refs(0, 50)})
+    updated = _updated(goal=_inventory_goal(0, 49))
+    updated.goal.refs.append(ProjectGoalRef(id="INV100", entity_type="inventory"))
+
+    with pytest.raises(ValueError, match="at most 50 references"):
+        _based_ops(stored, updated, base)
+
+
+def test_goal_patch_operations_allows_exactly_50_refs():
+    """Test that a goal that ends with exactly 50 references returns its operations."""
+    existing = _existing(Goal={"refs": _inventory_refs(0, 49)})
+    updated = _updated(goal=_inventory_goal(0, 49))
+    updated.goal.refs.append(ProjectGoalRef(id="INV100", entity_type="inventory"))
+
+    assert _ops(existing, updated) == [
+        {"operation": "add", "attribute": "Goal.refs", "newValue": _ref("INV100", "inventory")}
+    ]
+
+
 # --- drop_empty_intent_values ---
 
 

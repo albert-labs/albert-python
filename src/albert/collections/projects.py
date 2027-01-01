@@ -245,6 +245,9 @@ class ProjectCollection(BaseCollection):
         ConflictError
             If another writer changed ``project_type`` or the goal text after
             you read the project.
+        ValueError
+            If the goal would hold more than 50 references after the update.
+            Nothing is changed in that case.
 
         Notes
         -----

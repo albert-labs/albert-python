@@ -27,6 +27,7 @@ _PROJECT_TYPE_ATTRIBUTE = "projectType"
 _GOAL_CONTENT_ATTRIBUTE = "Goal.content"
 _GOAL_TYPES_ATTRIBUTE = "Goal.types"
 _GOAL_REFS_ATTRIBUTE = "Goal.refs"
+_MAX_GOAL_REFS = 50
 
 
 def reference_formula_path(
@@ -271,7 +272,7 @@ def goal_patch_operations(
     ------
     ValueError
         If the update would clear the project type, the goal, or the
-        goal text.
+        goal text, or would leave the goal with more than 50 references.
     """
     base_type = base.project_type if base is not None else existing.project_type
     base_goal = base.goal if base is not None else existing.goal
@@ -345,6 +346,11 @@ def goal_patch_operations(
                     stored_refs=stored_goal.refs if stored_goal is not None else [],
                     new_refs=new.refs,
                 )
+                stored_count = len(stored_goal.refs) if stored_goal is not None else 0
+                if stored_count - len(removed_refs) + len(added_refs) > _MAX_GOAL_REFS:
+                    raise ValueError(
+                        f"A project goal supports at most {_MAX_GOAL_REFS} references."
+                    )
 
     return [
         *removed_types,
