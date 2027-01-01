@@ -732,6 +732,39 @@ def test_update_raises_conflict_when_the_goal_text_changed_after_the_read(
             client.projects.delete(id=project.id)
 
 
+def test_update_keeps_the_goal_change_when_a_later_acl_change_fails(
+    client: Albert, seeded_locations, seed_prefix: str
+):
+    """Test that update() raises when the ACL change fails and the goal change stays stored."""
+    with skip_when_project_intent_off(new_fields=("Goal",)):
+        project = client.projects.create(
+            project=Project(
+                description=f"{seed_prefix} - Project With Failed ACL Change",
+                locations=[EntityLink(id=seeded_locations[0].id)],
+                goal=ProjectGoal(content="Cut the cost of the base formula."),
+            )
+        )
+    try:
+        current = client.projects.get_by_id(id=project.id)
+        acl_before = [(entry.id, entry.fgc) for entry in current.acl or []]
+
+        current.goal.content = "Cut the cost by 10%."
+        # The platform refuses an ACL entry for a user that does not exist.
+        current.acl = [
+            *(current.acl or []),
+            ACL(id="USR999999999", fgc=AccessControlLevel.PROJECT_VIEWER),
+        ]
+        with pytest.raises(BadRequestError):
+            client.projects.update(project=current)
+
+        stored = client.projects.get_by_id(id=project.id)
+        assert stored.goal.content == "Cut the cost by 10%."
+        assert [(entry.id, entry.fgc) for entry in stored.acl or []] == acl_before
+    finally:
+        with suppress(NotFoundError):
+            client.projects.delete(id=project.id)
+
+
 def test_reference_projects_lifecycle(client: Albert, seeded_locations, seed_prefix: str):
     """Test adding, listing and removing a reference project."""
     host = client.projects.create(
