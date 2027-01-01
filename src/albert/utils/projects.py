@@ -27,6 +27,7 @@ _PROJECT_TYPE_ATTRIBUTE = "projectType"
 _GOAL_CONTENT_ATTRIBUTE = "Goal.content"
 _GOAL_TYPES_ATTRIBUTE = "Goal.types"
 _GOAL_REFS_ATTRIBUTE = "Goal.refs"
+# The platform accepts at most 50 references per project goal.
 _MAX_GOAL_REFS = 50
 
 
