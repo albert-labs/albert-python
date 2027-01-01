@@ -176,6 +176,16 @@ def test_inventory_edit_with_values_but_no_id_is_kept() -> None:
     assert [(row.id, row.batch_size) for row in template.data.inventories] == [(None, 2)]
 
 
+def test_data_template_inventory_serializes_albert_id_as_id():
+    """Test that an inventory ID accepted as albertId is serialized as id."""
+    inventory = DataTemplateInventory.model_validate({"albertId": "INV123", "batchSize": 2})
+
+    assert inventory.model_dump(mode="json", by_alias=True, exclude_none=True) == {
+        "id": "INV123",
+        "batchSize": 2.0,
+    }
+
+
 def test_data_template_inventory_wraps_a_single_sheet_id():
     """Test that a scalar sheet ID parses as a one-item sheet list."""
     inventory = DataTemplateInventory.model_validate({"id": "INV123", "sheet": "WKS840"})
